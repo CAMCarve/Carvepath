@@ -1,10 +1,22 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Carve</title>
-  <path d="M26 4L38 4L38 22L26 22Z" fill="#328bd3"/>
-  <path d="M32 4L38 4L38 22L32 22Z" fill="#236ead"/>
-  <path d="M26 4L38 4L38 22L26 22L26 4Z" fill="none" stroke="#34465b" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
-  <path d="M18 24L46 24L32 60Z" fill="#328bd3"/>
-  <path d="M32 30.3L46 24L32 60Z" fill="#236ead"/>
-  <path d="M18 24A14 6.3 0 1 0 46 24A14 6.3 0 1 0 18 24Z" fill="#b9ddf8" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-  <path d="M18 24L32 60L46 24" fill="none" stroke="#34465b" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M6 45.01L32 60.02L32 69.02L6 54.01Z" fill="#b8c3cf"/>
+  <path d="M58 45.01L32 60.02L32 69.02L58 54.01Z" fill="#8e9faf"/>
+  <path d="M32 30L58 45.01L32 60.02L6 45.01Z" fill="#e2e8ef"/>
+  <path d="M21.86 38.26L30.96 43.61L22.38 48.46L26.8 51.02L39.8 43.51L26.28 35.7Z" fill="#b9ddf8"/>
+  <path d="M30.7 33.15L48.64 43.41L31.22 53.57L26.8 51.02L39.8 43.51L26.28 35.7Z" fill="#328bd3"/>
+  <path d="M26.28 35.7L39.8 43.51L26.8 51.02" fill="none" stroke="#236ead" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M21.86 38.26L30.96 43.61L22.38 48.46L31.22 53.57L48.64 43.41L30.7 33.15Z" fill="none" stroke="#34465b" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 30L58 45.01L58 54.01L32 69.02L6 54.01L6 45.01L32 30Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M6 45.01L32 60.02L58 45.01" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 60.02L32 69.02" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M21.8 2L31.8 2L31.8 26.02L21.8 26.02Z" fill="#b8c3cf"/>
+  <path d="M26.8 2L31.8 2L31.8 26.02L26.8 26.02Z" fill="#8e9faf"/>
+  <path d="M21.8 2A5 2.25 0 1 0 31.8 2A5 2.25 0 1 0 21.8 2Z" fill="#e2e8ef" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M21.8 2L21.8 26.02" fill="none" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M31.8 2L31.8 26.02" fill="none" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M14.8 26.02L38.8 26.02L26.8 50.02Z" fill="#328bd3"/>
+  <path d="M26.8 31.42L38.8 26.02L26.8 50.02Z" fill="#236ead"/>
+  <path d="M14.8 26.02A12 5.4 0 1 0 38.8 26.02A12 5.4 0 1 0 14.8 26.02Z" fill="#b9ddf8" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M14.8 26.02L26.8 50.02L38.8 26.02" fill="none" stroke="#34465b" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
 </svg>

@@ -383,24 +383,68 @@ def toolpaths():
         ic.line([(24, y), (59, y)], "currentColor", 4.5)
     return ic
 
+def _shank(ic, x, top, bottom, r):
+    """The tool's plain shank, from top down to bottom (both screen y)."""
+    ic.fill([(x - r, top), (x + r, top), (x + r, bottom), (x - r, bottom)], P2)
+    ic.fill([(x, top), (x + r, top), (x + r, bottom), (x, bottom)], P3)
+    ic.ellipse(x, top, r, r * 0.45, fill=P1, stroke=INK, w=2)
+    ic.line([(x - r, top), (x - r, bottom)], INK, 2)
+    ic.line([(x + r, top), (x + r, bottom)], INK, 2)
+
+
 def fam_cut():
-    ic = Icon("Cut")
-    endmill(ic, 32, 54, 40, 11)
+    """An end mill, fluted and flat-ended, finishing a square pocket."""
+    ic, g = Icon("Cut"), Iso(cx=32, cy=30, s=26, t=9)
+    slab(ic, g)
+    pocket(ic, g, 0.12, 0.88, 0.12, 0.88, 0.8)
+    slab_lines(ic, g)
+    x, y = g.p(0.6, 0.6, -0.8)
+    y -= 1
+    r = 9
+    _shank(ic, x, 2, y - 14, 5)
+    # Fluted body: blue, with helical flute lines and a flat end.
+    ry = r * 0.42
+    ic.fill([(x - r, y - 14), (x + r, y - 14), (x + r, y), (x - r, y)], A2)
+    ic.fill([(x, y - 14), (x + r, y - 14), (x + r, y), (x, y + ry)], A3)
+    ic.ellipse(x, y, r, ry, fill=A2)
+    for k in range(3):
+        y0 = y - 2 - k * 4.4
+        ic.line([(x - r, y0 + 2), (x + r, y0 - 3)], INK, 2)
+    ic.ellipse(x, y - 14, r, ry, fill=A1, stroke=INK, w=2)
+    ic.line([(x - r, y - 14), (x - r, y)], INK, 2.2)
+    ic.line([(x + r, y - 14), (x + r, y)], INK, 2.2)
+    ic.parts.append(f'<path d="M{f(x - r)} {f(y)}A{f(r)} {f(ry)} 0 0 0 {f(x + r)} {f(y)}" fill="none" stroke="{INK}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>')
     return ic
 
 
 def fam_carve():
-    ic = Icon("Carve")
-    ic.fill([(26, 4), (38, 4), (38, 22), (26, 22)], A2)
-    ic.fill([(32, 4), (38, 4), (38, 22), (32, 22)], A3)
-    ic.line([(26, 4), (38, 4), (38, 22), (26, 22), (26, 4)], INK, 2.2, close=True)
-    vbit(ic, 32, 60, 36, 14)
+    """A V-bit at the end of the V-groove it has cut."""
+    ic, g = Icon("Carve"), Iso(cx=32, cy=30, s=26, t=9)
+    slab(ic, g)
+    vgroove(ic, g, [(0.08, 0.3), (0.6, 0.3), (0.6, 0.8)], 0.17)
+    slab_lines(ic, g)
+    x, tip = g.p(0.6, 0.8)
+    tip -= 1
+    _shank(ic, x, 2, tip - 24, 5)
+    vbit(ic, x, tip, 24, 12)
     return ic
 
 
 def fam_relief():
-    ic = Icon("Relief")
-    ballnose(ic, 32, 60, 34, 11)
+    """A ball nose over the curved surface it is finishing."""
+    ic, g = Icon("Relief"), Iso(cx=32, cy=30, s=26, t=9)
+    slab(ic, g)
+    def z(u, v):
+        return 1.25 * math.sin(math.pi * u) ** 2 * (0.5 + 0.5 * math.sin(math.pi * v))
+    n = 20
+    for r in [0.06 + 0.88 * i / 6 for i in range(7)]:
+        line = [g.p(u, r, z(u, r)) for u in [i / n for i in range(n + 1)]]
+        ic.fill(line + [g.p(1, r + 0.15), g.p(0, r + 0.15)], A1)
+        ic.line(line, A3, 1.9)
+    slab_lines(ic, g)
+    x, y = g.p(0.5, 0.5, z(0.5, 0.5))
+    _shank(ic, x, 2, y - 18, 5)
+    ballnose(ic, x, y, 8, 8)
     return ic
 
 
