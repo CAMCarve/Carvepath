@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Carve</title>
+  <path d="M26 4L38 4L38 22L26 22Z" fill="#328bd3"/>
+  <path d="M32 4L38 4L38 22L32 22Z" fill="#236ead"/>
+  <path d="M26 4L38 4L38 22L26 22L26 4Z" fill="none" stroke="#34465b" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M18 24L46 24L32 60Z" fill="#328bd3"/>
+  <path d="M32 30.3L46 24L32 60Z" fill="#236ead"/>
+  <path d="M18 24A14 6.3 0 1 0 46 24A14 6.3 0 1 0 18 24Z" fill="#b9ddf8" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M18 24L32 60L46 24" fill="none" stroke="#34465b" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

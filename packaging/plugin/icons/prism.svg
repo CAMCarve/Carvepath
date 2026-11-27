@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Prism</title>
+  <path d="M4 38.17L32 54.33L32 64.33L4 48.17Z" fill="#b8c3cf"/>
+  <path d="M60 38.17L32 54.33L32 64.33L60 48.17Z" fill="#8e9faf"/>
+  <path d="M32 22L60 38.17L32 54.33L4 38.17Z" fill="#e2e8ef"/>
+  <path d="M32 22L60 38.17L60 48.17L32 64.33L4 48.17L4 38.17L32 22Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M4 38.17L32 54.33L60 38.17" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 54.33L32 64.33" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M27.8 29.27L47.4 40.59L36.2 32.09L27.8 27.24Z" fill="#b9ddf8"/>
+  <path d="M27.8 29.27L16.6 35.74L27.8 27.24Z" fill="#236ead"/>
+  <path d="M16.6 35.74L36.2 47.06L36.2 32.09L27.8 27.24Z" fill="#328bd3"/>
+  <path d="M47.4 40.59L36.2 47.06L36.2 32.09Z" fill="#236ead"/>
+  <path d="M27.8 29.27L47.4 40.59L36.2 47.06L16.6 35.74Z" fill="none" stroke="#34465b" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M16.6 35.74L27.8 27.24L36.2 32.09L36.2 47.06" fill="none" stroke="#34465b" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M27.8 29.27L27.8 27.24" fill="none" stroke="#34465b" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M47.4 40.59L36.2 32.09" fill="none" stroke="#34465b" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

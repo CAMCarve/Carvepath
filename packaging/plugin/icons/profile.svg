@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Profile</title>
+  <path d="M4 30.17L32 46.33L32 57.97L4 41.81Z" fill="#b8c3cf"/>
+  <path d="M60 30.17L32 46.33L32 57.97L60 41.81Z" fill="#8e9faf"/>
+  <path d="M32 14L60 30.17L32 46.33L4 30.17Z" fill="#e2e8ef"/>
+  <path d="M32 18.2L52.72 30.17L32 42.13L11.28 30.17Z" fill="#236ead"/>
+  <path d="M32 22.73L44.88 30.17L32 37.6L19.12 30.17Z" fill="#b9ddf8"/>
+  <path d="M32 18.2L52.72 30.17L32 42.13L11.28 30.17Z" fill="none" stroke="#34465b" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 22.73L44.88 30.17L32 37.6L19.12 30.17Z" fill="none" stroke="#34465b" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 20.47L48.8 30.17L32 39.87L15.2 30.17Z" fill="none" stroke="#b9ddf8" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 14L60 30.17L60 41.81L32 57.97L4 41.81L4 30.17L32 14Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M4 30.17L32 46.33L60 30.17" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 46.33L32 57.97" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

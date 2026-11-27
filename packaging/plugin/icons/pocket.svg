@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Pocket</title>
+  <defs><clipPath id="c1"><path d="M32 20.47L48.8 30.17L32 39.87L15.2 30.17Z"/></clipPath></defs><path d="M4 30.17L32 46.33L32 57.97L4 41.81Z" fill="#b8c3cf"/>
+  <path d="M60 30.17L32 46.33L32 57.97L60 41.81Z" fill="#8e9faf"/>
+  <path d="M32 14L60 30.17L32 46.33L4 30.17Z" fill="#e2e8ef"/>
+  <g clip-path="url(#c1)">
+  <path d="M32 26.87L48.8 36.57L32 46.27L15.2 36.57Z" fill="#b9ddf8"/>
+  <path d="M32 20.47L48.8 30.17L48.8 36.57L32 26.87Z" fill="#328bd3"/>
+  <path d="M32 20.47L15.2 30.17L15.2 36.57L32 26.87Z" fill="#236ead"/>
+  <path d="M32 26.87L48.8 36.57" fill="none" stroke="#34465b" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 26.87L15.2 36.57" fill="none" stroke="#34465b" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 20.47L32 26.87" fill="none" stroke="#34465b" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+  </g>
+  <path d="M32 20.47L48.8 30.17L32 39.87L15.2 30.17Z" fill="none" stroke="#34465b" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 14L60 30.17L60 41.81L32 57.97L4 41.81L4 30.17L32 14Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M4 30.17L32 46.33L60 30.17" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 46.33L32 57.97" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

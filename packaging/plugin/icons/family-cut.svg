@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Cut</title>
+  <path d="M21 14L43 14L43 54L21 54Z" fill="#328bd3"/>
+  <path d="M21 54A11 4.95 0 1 0 43 54A11 4.95 0 1 0 21 54Z" fill="#328bd3"/>
+  <path d="M32 14L43 14L43 54L32 58.95Z" fill="#236ead"/>
+  <path d="M21 48L43 43.2" fill="none" stroke="#34465b" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M21 39.2L43 34.4" fill="none" stroke="#34465b" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M21 30.4L43 25.6" fill="none" stroke="#34465b" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M21 14A11 4.95 0 1 0 43 14A11 4.95 0 1 0 21 14Z" fill="#b9ddf8" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M21 14L21 54" fill="none" stroke="#34465b" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M43 14L43 54" fill="none" stroke="#34465b" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M21 54A11 4.95 0 0 0 43 54" fill="none" stroke="#34465b" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

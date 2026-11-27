@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Quick Engrave</title>
+  <path d="M4 30.17L32 46.33L32 57.97L4 41.81Z" fill="#b8c3cf"/>
+  <path d="M60 30.17L32 46.33L32 57.97L60 41.81Z" fill="#8e9faf"/>
+  <path d="M32 14L60 30.17L32 46.33L4 30.17Z" fill="#e2e8ef"/>
+  <path d="M22.2 24.51L21.42 25.9L20.75 27.23L20.29 28.44L20.13 29.47L20.33 30.3L20.94 30.89L21.97 31.24L23.4 31.36L25.19 31.27L27.29 31L29.59 30.61L32 30.17L34.41 29.72L36.71 29.33L38.81 29.07L40.6 28.97L42.03 29.09L43.06 29.44L43.67 30.03L43.87 30.86L43.71 31.89L43.25 33.1L42.58 34.43L41.8 35.82" fill="none" stroke="#236ead" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M18.56 31.46L20 31.92L21.32 32.45L22.47 33.08L23.42 33.83L24.24 34.65L25.03 35.48L25.91 36.27L26.96 36.95L28.21 37.53L29.6 38.02" fill="none" stroke="#236ead" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 14L60 30.17L60 41.81L32 57.97L4 41.81L4 30.17L32 14Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M4 30.17L32 46.33L60 30.17" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 46.33L32 57.97" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

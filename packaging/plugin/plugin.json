@@ -113,7 +113,8 @@
               "default": true,
               "description": "Draw the toolpath as a 3D sketch"
             }
-          }
+          },
+          "x-solidcraft-icon": "icons/v-carve.svg"
         },
         "slots": [
           {
@@ -222,7 +223,8 @@
               "default": true,
               "description": "Draw the toolpath as a 3D sketch"
             }
-          }
+          },
+          "x-solidcraft-icon": "icons/profile.svg"
         },
         "slots": [
           {
@@ -316,7 +318,8 @@
               "default": true,
               "description": "Draw the toolpath as a 3D sketch"
             }
-          }
+          },
+          "x-solidcraft-icon": "icons/pocket.svg"
         },
         "slots": [
           {
@@ -401,7 +404,8 @@
               "default": true,
               "description": "Draw the toolpath as a 3D sketch"
             }
-          }
+          },
+          "x-solidcraft-icon": "icons/drilling.svg"
         },
         "slots": [
           {
@@ -489,7 +493,8 @@
               "default": true,
               "description": "Draw the toolpath as a 3D sketch"
             }
-          }
+          },
+          "x-solidcraft-icon": "icons/chamfer.svg"
         },
         "slots": [
           {
@@ -599,7 +604,8 @@
               "default": true,
               "description": "Draw the toolpath as a 3D sketch"
             }
-          }
+          },
+          "x-solidcraft-icon": "icons/v-carve-inlay.svg"
         },
         "slots": [
           {
@@ -698,7 +704,8 @@
               "default": true,
               "description": "Draw the toolpath as a 3D sketch"
             }
-          }
+          },
+          "x-solidcraft-icon": "icons/quick-engrave.svg"
         },
         "slots": [
           {
@@ -799,7 +806,8 @@
               "default": true,
               "description": "Draw the toolpath as a 3D sketch"
             }
-          }
+          },
+          "x-solidcraft-icon": "icons/fluting.svg"
         },
         "slots": [
           {
@@ -878,7 +886,8 @@
               "default": true,
               "description": "Draw the toolpath as a 3D sketch"
             }
-          }
+          },
+          "x-solidcraft-icon": "icons/prism.svg"
         },
         "slots": [
           {
@@ -986,7 +995,8 @@
               "default": true,
               "description": "Draw the toolpath as a 3D sketch"
             }
-          }
+          },
+          "x-solidcraft-icon": "icons/thread-milling.svg"
         },
         "slots": [
           {
@@ -1121,7 +1131,8 @@
               "default": true,
               "description": "Draw the toolpath as a 3D sketch"
             }
-          }
+          },
+          "x-solidcraft-icon": "icons/3d-roughing.svg"
         },
         "slots": [
           {
@@ -1261,7 +1272,8 @@
               "default": true,
               "description": "Draw the toolpath as a 3D sketch"
             }
-          }
+          },
+          "x-solidcraft-icon": "icons/3d-finishing.svg"
         },
         "slots": [
           {
@@ -1366,7 +1378,8 @@
               "default": true,
               "description": "Draw the toolpath as a 3D sketch"
             }
-          }
+          },
+          "x-solidcraft-icon": "icons/photo-v-carve.svg"
         },
         "slots": [
           {
@@ -1407,7 +1420,8 @@
               "default": 1,
               "description": "New position in the list (move)"
             }
-          }
+          },
+          "x-solidcraft-icon": "icons/toolpaths.svg"
         },
         "slots": [
           {
@@ -1430,7 +1444,8 @@
           "drilling",
           "chamfer",
           "thread-milling"
-        ]
+        ],
+        "icon": "icons/family-cut.svg"
       },
       {
         "label": "Carve",
@@ -1441,14 +1456,16 @@
           "fluting",
           "prism",
           "photo-v-carve"
-        ]
+        ],
+        "icon": "icons/family-carve.svg"
       },
       {
         "label": "Relief",
         "entries": [
           "3d-roughing",
           "3d-finishing"
-        ]
+        ],
+        "icon": "icons/family-relief.svg"
       }
     ]
   }

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Relief</title>
+  <path d="M21 15L43 15L43 49L21 49Z" fill="#328bd3"/>
+  <path d="M21 49A11 11 0 0 0 43 49Z" fill="#328bd3"/>
+  <path d="M32 15L43 15L43 49A11 11 0 0 1 32 60Z" fill="#236ead"/>
+  <path d="M21 15A11 4.95 0 1 0 43 15A11 4.95 0 1 0 21 15Z" fill="#b9ddf8" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M21 15L21 49A11 11 0 0 0 43 49L43 15" fill="none" stroke="#34465b" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>
