@@ -119,6 +119,10 @@
           {
             "kind": "ribbon",
             "name": "V-carve"
+          },
+          {
+            "kind": "menu",
+            "name": "V-carve"
           }
         ]
       },
@@ -224,6 +228,10 @@
           {
             "kind": "ribbon",
             "name": "Profile"
+          },
+          {
+            "kind": "menu",
+            "name": "Profile"
           }
         ]
       },
@@ -314,6 +322,10 @@
           {
             "kind": "ribbon",
             "name": "Pocket"
+          },
+          {
+            "kind": "menu",
+            "name": "Pocket"
           }
         ]
       },
@@ -394,6 +406,10 @@
         "slots": [
           {
             "kind": "ribbon",
+            "name": "Drilling"
+          },
+          {
+            "kind": "menu",
             "name": "Drilling"
           }
         ]
@@ -478,6 +494,10 @@
         "slots": [
           {
             "kind": "ribbon",
+            "name": "Chamfer"
+          },
+          {
+            "kind": "menu",
             "name": "Chamfer"
           }
         ]
@@ -585,6 +605,10 @@
           {
             "kind": "ribbon",
             "name": "Inlay"
+          },
+          {
+            "kind": "menu",
+            "name": "Inlay"
           }
         ]
       },
@@ -679,6 +703,10 @@
         "slots": [
           {
             "kind": "ribbon",
+            "name": "Quick Engrave"
+          },
+          {
+            "kind": "menu",
             "name": "Quick Engrave"
           }
         ]
@@ -777,6 +805,10 @@
           {
             "kind": "ribbon",
             "name": "Fluting"
+          },
+          {
+            "kind": "menu",
+            "name": "Fluting"
           }
         ]
       },
@@ -851,6 +883,10 @@
         "slots": [
           {
             "kind": "ribbon",
+            "name": "Prism"
+          },
+          {
+            "kind": "menu",
             "name": "Prism"
           }
         ]
@@ -955,6 +991,10 @@
         "slots": [
           {
             "kind": "ribbon",
+            "name": "Thread Milling"
+          },
+          {
+            "kind": "menu",
             "name": "Thread Milling"
           }
         ]
@@ -1086,6 +1126,10 @@
         "slots": [
           {
             "kind": "ribbon",
+            "name": "3D Roughing"
+          },
+          {
+            "kind": "menu",
             "name": "3D Roughing"
           }
         ]
@@ -1223,6 +1267,10 @@
           {
             "kind": "ribbon",
             "name": "3D Finishing"
+          },
+          {
+            "kind": "menu",
+            "name": "3D Finishing"
           }
         ]
       },
@@ -1324,6 +1372,10 @@
           {
             "kind": "ribbon",
             "name": "Photo V-carve"
+          },
+          {
+            "kind": "menu",
+            "name": "Photo V-carve"
           }
         ]
       },
@@ -1361,7 +1413,41 @@
           {
             "kind": "ribbon",
             "name": "Toolpaths"
+          },
+          {
+            "kind": "menu",
+            "name": "Toolpaths"
           }
+        ]
+      }
+    ],
+    "ribbon_groups": [
+      {
+        "label": "Cut",
+        "entries": [
+          "profile",
+          "pocket",
+          "drilling",
+          "chamfer",
+          "thread-milling"
+        ]
+      },
+      {
+        "label": "Carve",
+        "entries": [
+          "v-carve",
+          "v-carve-inlay",
+          "quick-engrave",
+          "fluting",
+          "prism",
+          "photo-v-carve"
+        ]
+      },
+      {
+        "label": "Relief",
+        "entries": [
+          "3d-roughing",
+          "3d-finishing"
         ]
       }
     ]
