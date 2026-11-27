@@ -438,6 +438,10 @@ fn geo_round(v: f64) -> f64 {
 
 /// Open the Tool Database panel. The library file is written the first time, from the starter set.
 pub fn open() -> Result<Value, PluginError> {
+    // The ribbon's dialog previews this run without folder grants: there is nothing to preview.
+    if in_preview() {
+        return Ok(json!({ "note": "opens the Tool Database panel" }));
+    }
     let lib = read()?;
     if files::read_file(GRANT, library::FILE_NAME).is_err() {
         write(&lib)?;

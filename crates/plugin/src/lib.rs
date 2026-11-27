@@ -444,6 +444,14 @@ fn migrated_metadata() -> Result<(Value, serde_json::Map<String, Value>), Plugin
 /// the other images the job uses and keep it in the design, where the
 /// exporter finds it.
 fn read_image(place: &ImagePlace, job: &Job, replacing: &str) -> Result<Gray, PluginError> {
+    // A dialog's live preview runs without folder grants (and a refused read ends the run): use the
+    // copy of the picture kept in the design.
+    if tooldb::in_preview() {
+        let meta = run("document.metadata", json!({}))?["metadata"].clone();
+        return img::kept_image(&meta, &img::image_key(&place.image)).ok_or_else(|| {
+            bad("image", format!("the preview can't open {} from the images folder; press OK to make the toolpath, and later previews use the copy kept in the design", place.image))
+        });
+    }
     let bytes = craft::plugin::files::read_file("images", place.image.trim()).map_err(|e| match e {
         PluginError::LimitExceeded(m) => bad("image", format!("{}: too big to read ({m}); a plugin reads files up to about 1 MiB: save it smaller (or as JPEG)", place.image)),
         other => other,

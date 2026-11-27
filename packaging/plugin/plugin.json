@@ -1,7 +1,7 @@
 {
   "id": "carvepath",
   "name": "Carvepath",
-  "version": "0.14.4",
+  "version": "0.14.6",
   "description": "CNC router toolpaths kept in the design, with its job and material setup: V-carve, inlay, profile, pocket, drilling, chamfer, engraving, fluting, prism, thread milling, 3D roughing and finishing, photo V-carving.",
   "capabilities": [
     "commands@0.2",
@@ -3129,23 +3129,7 @@
         "effect": "edit",
         "input_schema": {
           "type": "object",
-          "properties": {
-            "units": {
-              "type": "string",
-              "default": "mm",
-              "oneOf": [
-                {
-                  "const": "mm",
-                  "title": "Millimetres"
-                },
-                {
-                  "const": "in",
-                  "title": "Inches"
-                }
-              ],
-              "description": "Units for this form's lengths and feeds (the Job Setup's, unless changed here)"
-            }
-          },
+          "properties": {},
           "description": "Open the Tool Database panel",
           "x-solidcraft-icon": "icons/tool-database.svg",
           "x-solidcraft-field-order": "declared",
@@ -3161,7 +3145,7 @@
             "name": "Tool Database"
           }
         ],
-        "dialog_hook": true
+        "dialog_hook": false
       },
       {
         "name": "tool-new",
