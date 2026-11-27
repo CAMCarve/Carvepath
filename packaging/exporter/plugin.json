@@ -1,14 +1,14 @@
 {
-  "id": "vcarve-gcode",
-  "name": "V-Carve G-code",
-  "version": "0.7.3",
-  "description": "Export G-code for the design's V-Carve toolpath list, 3D toolpaths included (or V-carve its sketches).",
+  "id": "carvepath-gcode",
+  "name": "Carvepath G-code",
+  "version": "0.8.0",
+  "description": "Export G-code for the design's Carvepath toolpath list, 3D toolpaths included (or V-carve its sketches).",
   "capabilities": [
     "formats@0.2",
     "commands@0.2"
   ],
   "runtime": {
-    "module": "vcarve-gcode.wasm",
+    "module": "carvepath-gcode.wasm",
     "commands": [
       "document.inspect",
       "sketch.inspect",
@@ -33,7 +33,7 @@
         "name": "gcode",
         "kind": "exporter",
         "effect": "read",
-        "label": "V-Carve G-code",
+        "label": "Carvepath G-code",
         "extensions": [
           "nc",
           "gcode"

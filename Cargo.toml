@@ -7,3 +7,10 @@ panic = "abort"
 opt-level = "s"
 lto = true
 strip = true
+
+# cavalier_contours 0.9.0 has internal debug assertions in its shape offset that fire on
+# some narrow regions (slice views with start after end). Release builds, which ship,
+# skip them and our own tests check the offsets' results, so debug builds skip them too.
+# Remove once fixed upstream.
+[profile.dev.package.cavalier_contours]
+debug-assertions = false

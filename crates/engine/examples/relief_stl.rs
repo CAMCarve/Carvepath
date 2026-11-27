@@ -1,8 +1,8 @@
 //! Sample an STL from above (as view.pick does), then rough and finish it.
 //! cargo run --release --example relief_stl -- model.stl out-prefix [scale] [rough_d] [finish_d]
 use std::time::Instant;
-use vcarve_core::ops::{job_gcode, Operation, Tool, ToolKind};
-use vcarve_core::relief::*;
+use carvepath_engine::ops::{job_gcode, Operation, Tool, ToolKind};
+use carvepath_engine::relief::*;
 
 fn main() {
     let a: Vec<String> = std::env::args().collect();

@@ -1,8 +1,8 @@
 //! cargo run --release --example image_job -- image out-prefix width depth
 use std::time::Instant;
-use vcarve_core::image::*;
-use vcarve_core::ops::{job_gcode, Tool, ToolKind};
-use vcarve_core::relief::*;
+use carvepath_engine::image::*;
+use carvepath_engine::ops::{job_gcode, Tool, ToolKind};
+use carvepath_engine::relief::*;
 
 fn main() {
     let a: Vec<String> = std::env::args().collect();

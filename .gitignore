@@ -2,3 +2,4 @@ target/
 *.wasm
 *.zip
 *.nc
+dist/

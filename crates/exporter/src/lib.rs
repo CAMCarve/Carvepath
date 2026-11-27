@@ -1,4 +1,4 @@
-//! SolidCraft exporter: "V-Carve G-code" (.nc / .gcode).
+//! SolidCraft exporter: "Carvepath G-code" (.nc / .gcode).
 //! Carves the closed profiles of one named sketch, or of every sketch that has
 //! any, and writes GRBL-style G-code. Sketches must lie parallel to world XY;
 //! Z0 is each sketch's plane (the top of the stock).
@@ -7,7 +7,7 @@ wit_bindgen::generate!({ world: "gcode", path: "wit" });
 
 use craft::plugin::commands::{self, CommandFailure, FieldProblem, PluginError};
 use serde_json::{json, Value};
-use vcarve_core::{gcode_tools, parse_sketch, vcarve, Params, Stats, Toolpath, Tools};
+use carvepath_engine::{gcode_tools, parse_sketch, vcarve, Params, Stats, Toolpath, Tools};
 
 struct Exporter;
 
@@ -118,16 +118,16 @@ fn export(options: &Value) -> Result<String, PluginError> {
 }
 
 /// The design's toolpath list, if it has one with entries.
-fn stored_job() -> Result<Option<(vcarve_core::job::Job, Value, Value)>, PluginError> {
+fn stored_job() -> Result<Option<(carvepath_engine::job::Job, Value, Value)>, PluginError> {
     // Exporters may only read the design: document.inspect carries its metadata.
     let doc = run("document.inspect", json!({ "timeline": false, "bodies": false }))?;
     // Kept height maps and images live across several metadata keys.
     let cached = doc["metadata"].clone();
     let images = doc["metadata"].clone();
-    match doc["metadata"].get(vcarve_core::job::METADATA_KEY) {
+    match carvepath_engine::job::stored(&doc["metadata"]) {
         None | Some(Value::Null) => Ok(None),
         Some(v) => {
-            let job: vcarve_core::job::Job = serde_json::from_value(v.clone())
+            let job: carvepath_engine::job::Job = serde_json::from_value(v.clone())
                 .map_err(|e| bad("toolpaths", format!("the design's toolpath list can't be read: {e}")))?;
             Ok((!job.toolpaths.is_empty()).then_some((job, cached, images)))
         }
@@ -135,8 +135,8 @@ fn stored_job() -> Result<Option<(vcarve_core::job::Job, Value, Value)>, PluginE
 }
 
 /// Write the stored toolpath list, recomputed from the sketches as they are now.
-fn export_job(job: &vcarve_core::job::Job, options: &Value, cached: &Value, images: &Value) -> Result<String, PluginError> {
-    use vcarve_core::job::{compute, to_machine};
+fn export_job(job: &carvepath_engine::job::Job, options: &Value, cached: &Value, images: &Value) -> Result<String, PluginError> {
+    use carvepath_engine::job::{compute, to_machine};
     let safe_z = num(options, "safe_z", 5.0)?;
     let wanted: Vec<String> = options
         .get("toolpaths")
@@ -151,27 +151,27 @@ fn export_job(job: &vcarve_core::job::Job, options: &Value, cached: &Value, imag
     }
     let mut ops = Vec::new();
     // Height maps already read in this export: (body, placement, tool) -> map.
-    let mut models: std::collections::HashMap<String, vcarve_core::relief::Heightmap> = std::collections::HashMap::new();
+    let mut models: std::collections::HashMap<String, carvepath_engine::relief::Heightmap> = std::collections::HashMap::new();
     for def in job.toolpaths.iter().filter(|t| wanted.is_empty() || wanted.contains(&t.name)) {
         if let Some(place) = def.kind.image() {
-            let key = vcarve_core::image::image_key(&place.image);
-            let g = vcarve_core::image::kept_image(images, &key).ok_or_else(|| {
+            let key = carvepath_engine::image::image_key(&place.image);
+            let g = carvepath_engine::image::kept_image(images, &key).ok_or_else(|| {
                 bad("toolpaths", format!("{}: the image '{}' isn't kept in the design; run the toolpath's command again to read it", def.name, place.image))
             })?;
-            ops.extend(vcarve_core::job::compute_image(def, &g).map_err(|e| bad("toolpaths", e.to_string()))?);
+            ops.extend(carvepath_engine::job::compute_image(def, &g).map_err(|e| bad("toolpaths", e.to_string()))?);
             continue;
         }
         if let Some((src, tool_d)) = def.kind.relief() {
             let key = format!("{}|{}|{}", def.sketch, serde_json::to_string(src).unwrap_or_default(), tool_d);
             if !models.contains_key(&key) {
-                let hm = vcarve_core::relief::read_body(src, &def.sketch, tool_d, cached, |cmd, params| {
-                    run(cmd, params).map_err(|e| vcarve_core::Error(format!("{cmd}: {e:?}")))
+                let hm = carvepath_engine::relief::read_body(src, &def.sketch, tool_d, cached, |cmd, params| {
+                    run(cmd, params).map_err(|e| carvepath_engine::Error(format!("{cmd}: {e:?}")))
                 })
                 .map_err(|e| bad("toolpaths", format!("{} ({}): {}", def.name, def.sketch, e.0)))?
                 .map;
                 models.insert(key.clone(), hm);
             }
-            let o = vcarve_core::job::compute_relief(def, &models[&key]).map_err(|e| bad("toolpaths", e.to_string()))?;
+            let o = carvepath_engine::job::compute_relief(def, &models[&key]).map_err(|e| bad("toolpaths", e.to_string()))?;
             ops.extend(o);
             continue;
         }
@@ -187,7 +187,7 @@ fn export_job(job: &vcarve_core::job::Job, options: &Value, cached: &Value, imag
         ops.extend(o);
     }
     // Which tool: all, a number in running order (1, 2, ...), or a tool name.
-    let tools = vcarve_core::ops::job_tools(&ops);
+    let tools = carvepath_engine::ops::job_tools(&ops);
     let only: Option<String> = match options.get("tool").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty() && *s != "all") {
         None => None,
         Some(t) => match t.parse::<usize>() {
@@ -197,8 +197,8 @@ fn export_job(job: &vcarve_core::job::Job, options: &Value, cached: &Value, imag
             Err(_) => return Err(bad("tool", format!("no tool '{t}' in this job: {}", tools.join(", ")))),
         },
     };
-    let title = if wanted.is_empty() { "V-Carve job".to_string() } else { format!("V-Carve job: {}", wanted.join(", ")) };
-    Ok(vcarve_core::ops::job_gcode(&ops, &title, safe_z, only.as_deref()))
+    let title = if wanted.is_empty() { "Carvepath job".to_string() } else { format!("Carvepath job: {}", wanted.join(", ")) };
+    Ok(carvepath_engine::ops::job_gcode(&ops, &title, safe_z, only.as_deref()))
 }
 
 impl exports::craft::plugin::formats_provider::Guest for Exporter {

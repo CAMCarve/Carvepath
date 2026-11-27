@@ -1,13 +1,13 @@
 {
-  "id": "vcarve",
-  "name": "V-Carve",
-  "version": "0.7.4",
-  "description": "VCarve-style toolpaths kept in the design: V-Carve, Profile, Pocket, Drilling, Chamfer, Inlay, Quick Engrave, Fluting, Prism, Thread Milling, 3D Roughing/Finishing (body or grayscale image) and Photo V-Carve.",
+  "id": "carvepath",
+  "name": "Carvepath",
+  "version": "0.8.0",
+  "description": "CNC router toolpaths kept in the design: V-carve, inlay, profile, pocket, drilling, chamfer, engraving, fluting, prism, thread milling, 3D roughing and finishing (body or image) and photo V-carving.",
   "capabilities": [
     "commands@0.2"
   ],
   "runtime": {
-    "module": "vcarve.wasm",
+    "module": "carvepath.wasm",
     "commands": [
       "document.inspect",
       "document.metadata",
@@ -118,7 +118,7 @@
         "slots": [
           {
             "kind": "ribbon",
-            "name": "V-Carve"
+            "name": "V-carve"
           }
         ]
       },
@@ -223,7 +223,7 @@
         "slots": [
           {
             "kind": "ribbon",
-            "name": "V-Carve"
+            "name": "Profile"
           }
         ]
       },
@@ -313,7 +313,7 @@
         "slots": [
           {
             "kind": "ribbon",
-            "name": "V-Carve"
+            "name": "Pocket"
           }
         ]
       },
@@ -394,7 +394,7 @@
         "slots": [
           {
             "kind": "ribbon",
-            "name": "V-Carve"
+            "name": "Drilling"
           }
         ]
       },
@@ -478,7 +478,7 @@
         "slots": [
           {
             "kind": "ribbon",
-            "name": "V-Carve"
+            "name": "Chamfer"
           }
         ]
       },
@@ -584,7 +584,7 @@
         "slots": [
           {
             "kind": "ribbon",
-            "name": "V-Carve"
+            "name": "Inlay"
           }
         ]
       },
@@ -679,7 +679,7 @@
         "slots": [
           {
             "kind": "ribbon",
-            "name": "V-Carve"
+            "name": "Quick Engrave"
           }
         ]
       },
@@ -776,7 +776,7 @@
         "slots": [
           {
             "kind": "ribbon",
-            "name": "V-Carve"
+            "name": "Fluting"
           }
         ]
       },
@@ -851,7 +851,7 @@
         "slots": [
           {
             "kind": "ribbon",
-            "name": "V-Carve"
+            "name": "Prism"
           }
         ]
       },
@@ -955,7 +955,7 @@
         "slots": [
           {
             "kind": "ribbon",
-            "name": "V-Carve"
+            "name": "Thread Milling"
           }
         ]
       },
@@ -1086,7 +1086,7 @@
         "slots": [
           {
             "kind": "ribbon",
-            "name": "V-Carve"
+            "name": "3D Roughing"
           }
         ]
       },
@@ -1222,7 +1222,7 @@
         "slots": [
           {
             "kind": "ribbon",
-            "name": "V-Carve"
+            "name": "3D Finishing"
           }
         ]
       },
@@ -1237,7 +1237,7 @@
             "name": {
               "type": "string",
               "default": "",
-              "description": "Toolpath name (empty: a new one, e.g. 'Photo V-Carve 2'; an existing name replaces that toolpath)"
+              "description": "Toolpath name (empty: a new one, e.g. 'Photo V-carve 2'; an existing name replaces that toolpath)"
             },
             "image": {
               "type": "string",
@@ -1323,7 +1323,7 @@
         "slots": [
           {
             "kind": "ribbon",
-            "name": "V-Carve"
+            "name": "Photo V-carve"
           }
         ]
       },
@@ -1360,7 +1360,7 @@
         "slots": [
           {
             "kind": "ribbon",
-            "name": "V-Carve"
+            "name": "Toolpaths"
           }
         ]
       }

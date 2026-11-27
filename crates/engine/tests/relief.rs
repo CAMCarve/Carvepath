@@ -1,5 +1,5 @@
-use vcarve_core::ops::{Tool, ToolKind};
-use vcarve_core::relief::*;
+use carvepath_engine::ops::{Tool, ToolKind};
+use carvepath_engine::relief::*;
 
 /// A dome of radius 10 rising 4 mm from a floor at -5, centred at (15, 15),
 /// on a 30 x 30 map.
@@ -256,7 +256,7 @@ fn bodies_within_the_budget_are_read_as_meshes() {
     // Kept in the design, it isn't read again.
     let mut kept = serde_json::Value::Null;
     let v = cache_with(&kept, &r.key, &r.map);
-    vcarve_core::store::apply(&mut kept, &v);
+    carvepath_engine::store::apply(&mut kept, &v);
     let again = read_body(&ReliefSource { resolution: 0.2, ..Default::default() }, "Relief", 3.0, &kept, |cmd, _| {
         assert_eq!(cmd, "inspect.measure");
         Ok(big.clone())
@@ -290,7 +290,7 @@ fn height_maps_survive_encoding() {
     let mut c = serde_json::Value::Null;
     for k in 0..6 {
         let v = cache_with(&c, &format!("k{k}"), &hm);
-        vcarve_core::store::apply(&mut c, &v);
+        carvepath_engine::store::apply(&mut c, &v);
     }
     let keys: Vec<&str> = c[CACHE_KEY]["entries"].as_array().unwrap().iter().map(|e| e["name"].as_str().unwrap()).collect();
     // Newest first; as many as fit the budget (two of these 240 KB maps).

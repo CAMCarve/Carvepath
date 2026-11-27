@@ -1,5 +1,5 @@
-use vcarve_core::relief::*;
-use vcarve_core::clearing::inset;
+use carvepath_engine::relief::*;
+use carvepath_engine::clearing::inset;
 fn main() {
     let raw = std::fs::read("/tmp/tol-zc-flat.hm").unwrap();
     let nl = raw.iter().position(|&b| b == b'\n').unwrap();

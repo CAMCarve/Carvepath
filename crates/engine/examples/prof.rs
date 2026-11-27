@@ -1,6 +1,6 @@
 use std::time::Instant;
-use vcarve_core::ops::{Tool, ToolKind};
-use vcarve_core::relief::*;
+use carvepath_engine::ops::{Tool, ToolKind};
+use carvepath_engine::relief::*;
 fn main() {
     let raw = std::fs::read("/tmp/tol-model.hm").unwrap();
     let nl = raw.iter().position(|&b| b == b'\n').unwrap();
@@ -15,7 +15,7 @@ fn main() {
         let t0 = Instant::now(); let r = level_regions(&zc, l, 0.005); println!("regions {l} {:?} n={} pts={}", t0.elapsed(), r.len(), r.iter().map(|x| x.0.len() + x.1.iter().map(|h| h.len()).sum::<usize>()).sum::<usize>());
         let t0 = Instant::now();
         let mut rings = 0;
-        for (o, hs) in &r { rings += vcarve_core::clearing::pocket(o, hs, -1.5875, 1.5875, 1.27, 0.1).len(); }
+        for (o, hs) in &r { rings += carvepath_engine::clearing::pocket(o, hs, -1.5875, 1.5875, 1.27, 0.1).len(); }
         println!("  rings {rings} {:?}", t0.elapsed());
     }
     let b = Tool { kind: ToolKind::BallNose, diameter: 1.0, ..Tool::default() };
