@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Thread Milling</title>
+  <path d="M4 42.17L32 58.33L32 70.33L4 54.17Z" fill="#b8c3cf"/>
+  <path d="M60 42.17L32 58.33L32 70.33L60 54.17Z" fill="#8e9faf"/>
+  <path d="M32 26L60 42.17L32 58.33L4 42.17Z" fill="#e2e8ef"/>
+  <path d="M21.31 42.17A10.69 6.17 0 1 0 42.69 42.17A10.69 6.17 0 1 0 21.31 42.17Z" fill="#236ead"/>
+  <path d="M23.45 45.17A8.55 4.01 0 1 0 40.55 45.17A8.55 4.01 0 1 0 23.45 45.17Z" fill="#328bd3"/>
+  <path d="M22.38 42.17A9.62 4.94 0 0 1 41.62 44.17" fill="none" stroke="#b9ddf8" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M22.38 45.17A9.62 4.94 0 0 1 41.62 47.17" fill="none" stroke="#b9ddf8" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M21.31 42.17A10.69 6.17 0 1 0 42.69 42.17A10.69 6.17 0 1 0 21.31 42.17Z" fill="none" stroke="#34465b" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 26L60 42.17L60 54.17L32 70.33L4 54.17L4 42.17L32 26Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M4 42.17L32 58.33L60 42.17" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 58.33L32 70.33" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M33.74 0L37.74 0L37.74 43.17L33.74 43.17Z" fill="#328bd3"/>
+  <path d="M33.74 0L33.74 43.17" fill="none" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M37.74 0L37.74 43.17" fill="none" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M30.24 43.17A5.5 2.2 0 1 0 41.24 43.17A5.5 2.2 0 1 0 30.24 43.17Z" fill="#236ead" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

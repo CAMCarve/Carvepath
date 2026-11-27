@@ -28,7 +28,7 @@ pub fn put(meta: &Value, index_key: &str, name: &str, data: &str, keep: usize, b
     let slot = format!("{:08x}", fnv(name));
     let chunks = data.len().div_ceil(CHUNK).max(1);
     let mut values = Map::new();
-    let mut drop = |e: &Value, from: usize, values: &mut Map<String, Value>| {
+    let drop = |e: &Value, from: usize, values: &mut Map<String, Value>| {
         let s = e["slot"].as_str().unwrap_or("");
         for i in from..e["chunks"].as_u64().unwrap_or(0) as usize {
             values.insert(chunk_key(index_key, s, i), Value::Null);
@@ -106,6 +106,48 @@ pub fn get(meta: &Value, index_key: &str, name: &str) -> Option<String> {
     (out.len() as u64 == e["size"].as_u64()?).then_some(out)
 }
 
+/// The values that remove everything kept under `index_key`: its index and every chunk.
+pub fn drop_all(meta: &Value, index_key: &str) -> Map<String, Value> {
+    let mut values = Map::new();
+    if meta.get(index_key).is_none() {
+        return values;
+    }
+    for e in meta[index_key]["entries"].as_array().into_iter().flatten() {
+        let s = e["slot"].as_str().unwrap_or("");
+        for i in 0..e["chunks"].as_u64().unwrap_or(0) as usize {
+            values.insert(chunk_key(index_key, s, i), Value::Null);
+        }
+    }
+    values.insert(index_key.to_string(), Value::Null);
+    values
+}
+
+/// Moves every blob kept under `from` to `to` (the copy under `to` wins where a name is in
+/// both) and removes `from`. Returns the metadata as it will be and the values that make it so,
+/// for `document.metadata.set` in one call: the total stays as it was, so the app's size limit
+/// holds throughout.
+pub fn migrate(meta: &Value, from: &str, to: &str) -> (Value, Map<String, Value>) {
+    let mut after = meta.clone();
+    let mut values = Map::new();
+    let Some(list) = meta[from]["entries"].as_array() else { return (after, values) };
+    // Oldest first, so the newest ends up first in `to`, as `put` keeps them.
+    for e in list.iter().rev() {
+        let Some(name) = e["name"].as_str() else { continue };
+        if after[to]["entries"].as_array().is_some_and(|l| l.iter().any(|x| x["name"].as_str() == Some(name))) {
+            continue;
+        }
+        if let Some(data) = get(meta, from, name) {
+            let v = put(&after, to, name, &data, usize::MAX, usize::MAX);
+            apply(&mut after, &v);
+            values.extend(v);
+        }
+    }
+    let gone = drop_all(meta, from);
+    apply(&mut after, &gone);
+    values.extend(gone);
+    (after, values)
+}
+
 /// Apply `put`'s values to a metadata object, as the app does (for tests).
 pub fn apply(meta: &mut Value, values: &Map<String, Value>) {
     if !meta.is_object() {
@@ -113,7 +155,9 @@ pub fn apply(meta: &mut Value, values: &Map<String, Value>) {
     }
     for (k, v) in values {
         if v.is_null() {
-            meta.as_object_mut().unwrap().remove(k);
+            if let Some(m) = meta.as_object_mut() {
+                m.remove(k);
+            }
         } else {
             meta[k] = v.clone();
         }

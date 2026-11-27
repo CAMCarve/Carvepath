@@ -22,12 +22,14 @@ rm -rf dist && mkdir -p dist/carvepath dist/carvepath-gcode
 wasm-tools component new "$out/carvepath_plugin.wasm" -o dist/carvepath/carvepath.wasm
 wasm-tools component new "$out/carvepath_gcode.wasm" -o dist/carvepath-gcode/carvepath-gcode.wasm
 cp packaging/plugin/plugin.json dist/carvepath/
+cp -r packaging/plugin/icons dist/carvepath/
 cp packaging/exporter/plugin.json dist/carvepath-gcode/
 
 # The manifest names its component; refuse to package a mismatch.
 for p in carvepath carvepath-gcode; do
   module=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['runtime']['module'])" "dist/$p/plugin.json")
   test -f "dist/$p/$module" || { echo "dist/$p/plugin.json names $module, which was not built" >&2; exit 1; }
-  (cd "dist/$p" && zip -qX "../$p.zip" plugin.json "$module")
+  extra=(); [ -d "dist/$p/icons" ] && extra=(icons)
+  (cd "dist/$p" && zip -qXr "../$p.zip" plugin.json "$module" "${extra[@]}")
 done
 ls -l dist/*.zip

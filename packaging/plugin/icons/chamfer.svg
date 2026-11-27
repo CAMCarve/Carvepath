@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Chamfer</title>
+  <path d="M3 30.22L27.36 44.29L32 46.97L32 57.49L3 40.74Z" fill="#b8c3cf"/>
+  <path d="M61 30.22L32 46.97L32 57.49L61 40.74Z" fill="#8e9faf"/>
+  <path d="M32 10L56.36 24.06L32 38.13L7.64 24.06Z" fill="#e2e8ef"/>
+  <path d="M7.64 24.06L32 38.13L32 46.97L3 30.22Z" fill="#b9ddf8"/>
+  <path d="M56.36 24.06L61 30.22L32 46.97L32 38.13Z" fill="#328bd3"/>
+  <path d="M32 10L56.36 24.06L61 30.22L61 40.74L32 57.49L3 40.74L3 30.22L7.64 24.06L32 10Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M7.64 24.06L32 38.13L56.36 24.06" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 38.13L32 46.97" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M3 30.22L32 46.97L61 30.22" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 46.97L32 57.49" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

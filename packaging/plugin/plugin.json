@@ -1,7 +1,7 @@
 {
   "id": "carvepath",
   "name": "Carvepath",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "CNC router toolpaths kept in the design: V-carve, inlay, profile, pocket, drilling, chamfer, engraving, fluting, prism, thread milling, 3D roughing and finishing (body or image) and photo V-carving.",
   "capabilities": [
     "commands@0.2"
@@ -113,11 +113,16 @@
               "default": true,
               "description": "Draw the toolpath as a 3D sketch"
             }
-          }
+          },
+          "x-solidcraft-icon": "icons/v-carve.svg"
         },
         "slots": [
           {
             "kind": "ribbon",
+            "name": "V-carve"
+          },
+          {
+            "kind": "menu",
             "name": "V-carve"
           }
         ]
@@ -218,11 +223,16 @@
               "default": true,
               "description": "Draw the toolpath as a 3D sketch"
             }
-          }
+          },
+          "x-solidcraft-icon": "icons/profile.svg"
         },
         "slots": [
           {
             "kind": "ribbon",
+            "name": "Profile"
+          },
+          {
+            "kind": "menu",
             "name": "Profile"
           }
         ]
@@ -308,11 +318,16 @@
               "default": true,
               "description": "Draw the toolpath as a 3D sketch"
             }
-          }
+          },
+          "x-solidcraft-icon": "icons/pocket.svg"
         },
         "slots": [
           {
             "kind": "ribbon",
+            "name": "Pocket"
+          },
+          {
+            "kind": "menu",
             "name": "Pocket"
           }
         ]
@@ -389,11 +404,16 @@
               "default": true,
               "description": "Draw the toolpath as a 3D sketch"
             }
-          }
+          },
+          "x-solidcraft-icon": "icons/drilling.svg"
         },
         "slots": [
           {
             "kind": "ribbon",
+            "name": "Drilling"
+          },
+          {
+            "kind": "menu",
             "name": "Drilling"
           }
         ]
@@ -473,11 +493,16 @@
               "default": true,
               "description": "Draw the toolpath as a 3D sketch"
             }
-          }
+          },
+          "x-solidcraft-icon": "icons/chamfer.svg"
         },
         "slots": [
           {
             "kind": "ribbon",
+            "name": "Chamfer"
+          },
+          {
+            "kind": "menu",
             "name": "Chamfer"
           }
         ]
@@ -579,11 +604,16 @@
               "default": true,
               "description": "Draw the toolpath as a 3D sketch"
             }
-          }
+          },
+          "x-solidcraft-icon": "icons/v-carve-inlay.svg"
         },
         "slots": [
           {
             "kind": "ribbon",
+            "name": "Inlay"
+          },
+          {
+            "kind": "menu",
             "name": "Inlay"
           }
         ]
@@ -674,11 +704,16 @@
               "default": true,
               "description": "Draw the toolpath as a 3D sketch"
             }
-          }
+          },
+          "x-solidcraft-icon": "icons/quick-engrave.svg"
         },
         "slots": [
           {
             "kind": "ribbon",
+            "name": "Quick Engrave"
+          },
+          {
+            "kind": "menu",
             "name": "Quick Engrave"
           }
         ]
@@ -771,11 +806,16 @@
               "default": true,
               "description": "Draw the toolpath as a 3D sketch"
             }
-          }
+          },
+          "x-solidcraft-icon": "icons/fluting.svg"
         },
         "slots": [
           {
             "kind": "ribbon",
+            "name": "Fluting"
+          },
+          {
+            "kind": "menu",
             "name": "Fluting"
           }
         ]
@@ -846,11 +886,16 @@
               "default": true,
               "description": "Draw the toolpath as a 3D sketch"
             }
-          }
+          },
+          "x-solidcraft-icon": "icons/prism.svg"
         },
         "slots": [
           {
             "kind": "ribbon",
+            "name": "Prism"
+          },
+          {
+            "kind": "menu",
             "name": "Prism"
           }
         ]
@@ -950,11 +995,16 @@
               "default": true,
               "description": "Draw the toolpath as a 3D sketch"
             }
-          }
+          },
+          "x-solidcraft-icon": "icons/thread-milling.svg"
         },
         "slots": [
           {
             "kind": "ribbon",
+            "name": "Thread Milling"
+          },
+          {
+            "kind": "menu",
             "name": "Thread Milling"
           }
         ]
@@ -1081,11 +1131,16 @@
               "default": true,
               "description": "Draw the toolpath as a 3D sketch"
             }
-          }
+          },
+          "x-solidcraft-icon": "icons/3d-roughing.svg"
         },
         "slots": [
           {
             "kind": "ribbon",
+            "name": "3D Roughing"
+          },
+          {
+            "kind": "menu",
             "name": "3D Roughing"
           }
         ]
@@ -1217,11 +1272,16 @@
               "default": true,
               "description": "Draw the toolpath as a 3D sketch"
             }
-          }
+          },
+          "x-solidcraft-icon": "icons/3d-finishing.svg"
         },
         "slots": [
           {
             "kind": "ribbon",
+            "name": "3D Finishing"
+          },
+          {
+            "kind": "menu",
             "name": "3D Finishing"
           }
         ]
@@ -1318,11 +1378,16 @@
               "default": true,
               "description": "Draw the toolpath as a 3D sketch"
             }
-          }
+          },
+          "x-solidcraft-icon": "icons/photo-v-carve.svg"
         },
         "slots": [
           {
             "kind": "ribbon",
+            "name": "Photo V-carve"
+          },
+          {
+            "kind": "menu",
             "name": "Photo V-carve"
           }
         ]
@@ -1355,14 +1420,52 @@
               "default": 1,
               "description": "New position in the list (move)"
             }
-          }
+          },
+          "x-solidcraft-icon": "icons/toolpaths.svg"
         },
         "slots": [
           {
             "kind": "ribbon",
             "name": "Toolpaths"
+          },
+          {
+            "kind": "menu",
+            "name": "Toolpaths"
           }
         ]
+      }
+    ],
+    "ribbon_groups": [
+      {
+        "label": "Cut",
+        "entries": [
+          "profile",
+          "pocket",
+          "drilling",
+          "chamfer",
+          "thread-milling"
+        ],
+        "icon": "icons/family-cut.svg"
+      },
+      {
+        "label": "Carve",
+        "entries": [
+          "v-carve",
+          "v-carve-inlay",
+          "quick-engrave",
+          "fluting",
+          "prism",
+          "photo-v-carve"
+        ],
+        "icon": "icons/family-carve.svg"
+      },
+      {
+        "label": "Relief",
+        "entries": [
+          "3d-roughing",
+          "3d-finishing"
+        ],
+        "icon": "icons/family-relief.svg"
       }
     ]
   }

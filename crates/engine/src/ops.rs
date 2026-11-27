@@ -286,7 +286,7 @@ fn apply_tabs(pass: &[[f64; 3]], perimeter: f64, intervals: &[(f64, f64)], tab_t
                 }
             }
         }
-        cuts.sort_by(|x, y| x.partial_cmp(y).unwrap());
+        cuts.sort_by(|x, y| x.total_cmp(y));
         for c in cuts.windows(2) {
             let (t0, t1) = (c[0], c[1]);
             if t1 - t0 < 1e-12 {
@@ -521,7 +521,7 @@ fn raster_paths(loops: &[Vec<P2>], angle_deg: f64, spacing: f64) -> Vec<Vec<P2>>
                 }
             }
         }
-        xs.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        xs.sort_by(|a, b| a.total_cmp(b));
         rows.push(xs.chunks(2).filter(|c| c.len() == 2 && c[1] - c[0] > 1e-6).map(|c| (c[0], c[1])).collect());
     }
     let ys: Vec<f64> = (0..=lines).map(|k| (ymin + step * k as f64).clamp(ymin + 1e-6, ymax - 1e-6)).collect();
@@ -1139,9 +1139,9 @@ pub fn flute(paths: &[crate::Path], p: &FluteParams) -> Result<Operation, Error>
         }
         let mut s = vec![0.0];
         for w in pts.windows(2) {
-            s.push(s.last().unwrap() + len2(w[0], w[1]));
+            s.push(crate::end(&s) + len2(w[0], w[1]));
         }
-        let total = *s.last().unwrap();
+        let total = crate::end(&s);
         for d in pass_depths(p.depth, p.tool.pass_depth) {
             let pass: Vec<[f64; 3]> = pts.iter().zip(&s).map(|(q, &si)| [q[0], q[1], -d * flute_factor(si, total, p)]).collect();
             passes.push(Pass::cut(simplify(&pass, 0.002)));
