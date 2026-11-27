@@ -1,8 +1,8 @@
 {
   "id": "carvepath",
   "name": "Carvepath",
-  "version": "0.11.0",
-  "description": "CNC router toolpaths kept in the design, with the job's material, zero and machine setup: V-carve, inlay, profile, pocket, drilling, chamfer, engraving, fluting, prism, thread milling, 3D roughing and finishing, photo V-carving.",
+  "version": "0.12.0",
+  "description": "CNC router toolpaths kept in the design, with its job and material setup: V-carve, inlay, profile, pocket, drilling, chamfer, engraving, fluting, prism, thread milling, 3D roughing and finishing, photo V-carving.",
   "capabilities": [
     "commands@0.2",
     "dialog@0.1"
@@ -57,11 +57,13 @@
               "oneOf": [
                 {
                   "const": "single_sided",
-                  "title": "Single sided"
+                  "title": "Single sided",
+                  "x-solidcraft-icon": "icons/options/job-single.svg"
                 },
                 {
                   "const": "double_sided",
-                  "title": "Double sided"
+                  "title": "Double sided",
+                  "x-solidcraft-icon": "icons/options/job-double.svg"
                 }
               ],
               "description": "Cut from the top only, or from both sides, turning the material over in between",
@@ -112,11 +114,13 @@
               "oneOf": [
                 {
                   "const": "surface",
-                  "title": "Material surface"
+                  "title": "Material surface",
+                  "x-solidcraft-icon": "icons/options/z-surface.svg"
                 },
                 {
                   "const": "bed",
-                  "title": "Machine bed"
+                  "title": "Machine bed",
+                  "x-solidcraft-icon": "icons/options/z-bed.svg"
                 }
               ],
               "description": "Where Z0 is: where you touch off the tool",
@@ -139,23 +143,28 @@
               "oneOf": [
                 {
                   "const": "lower_left",
-                  "title": "Lower left corner"
+                  "title": "Lower left corner",
+                  "x-solidcraft-icon": "icons/options/datum-lower-left.svg"
                 },
                 {
                   "const": "lower_right",
-                  "title": "Lower right corner"
+                  "title": "Lower right corner",
+                  "x-solidcraft-icon": "icons/options/datum-lower-right.svg"
                 },
                 {
                   "const": "upper_left",
-                  "title": "Upper left corner"
+                  "title": "Upper left corner",
+                  "x-solidcraft-icon": "icons/options/datum-upper-left.svg"
                 },
                 {
                   "const": "upper_right",
-                  "title": "Upper right corner"
+                  "title": "Upper right corner",
+                  "x-solidcraft-icon": "icons/options/datum-upper-right.svg"
                 },
                 {
                   "const": "center",
-                  "title": "Center"
+                  "title": "Center",
+                  "x-solidcraft-icon": "icons/options/datum-center.svg"
                 }
               ],
               "description": "Where X0 Y0 is on the material: where you zero X and Y",
@@ -196,11 +205,13 @@
               "oneOf": [
                 {
                   "const": "end_over_end",
-                  "title": "End over end (about the X axis)"
+                  "title": "End over end (about the X axis)",
+                  "x-solidcraft-icon": "icons/options/flip-end.svg"
                 },
                 {
                   "const": "side_over_side",
-                  "title": "Side over side (about the Y axis)"
+                  "title": "Side over side (about the Y axis)",
+                  "x-solidcraft-icon": "icons/options/flip-side.svg"
                 }
               ],
               "description": "How the material is turned over for side 2",
@@ -232,15 +243,18 @@
               "oneOf": [
                 {
                   "const": "standard",
-                  "title": "Standard (fastest)"
+                  "title": "Standard (fastest)",
+                  "x-solidcraft-icon": "icons/options/res-standard.svg"
                 },
                 {
                   "const": "high",
-                  "title": "High (slower)"
+                  "title": "High (slower)",
+                  "x-solidcraft-icon": "icons/options/res-high.svg"
                 },
                 {
                   "const": "very_high",
-                  "title": "Very high (slowest)"
+                  "title": "Very high (slowest)",
+                  "x-solidcraft-icon": "icons/options/res-very-high.svg"
                 }
               ],
               "description": "How finely 3D toolpaths sample their model, unless a toolpath sets its own spacing",
@@ -269,45 +283,199 @@
         ]
       },
       {
-        "name": "machine-setup",
+        "name": "material-setup",
         "kind": "command",
         "effect": "edit",
         "dialog_hook": true,
         "input_schema": {
           "type": "object",
+          "x-solidcraft-field-order": "declared",
+          "x-solidcraft-icon": "icons/material-setup.svg",
           "properties": {
+            "units": {
+              "type": "string",
+              "title": "Units",
+              "default": "mm",
+              "oneOf": [
+                {
+                  "const": "mm",
+                  "title": "mm"
+                },
+                {
+                  "const": "in",
+                  "title": "in"
+                }
+              ],
+              "description": "Units for this form (the Job Setup's, unless changed here)",
+              "x-solidcraft-section": "Material"
+            },
+            "thickness": {
+              "type": "number",
+              "title": "Thickness",
+              "default": 18,
+              "description": "Material thickness (shared with the Job Setup)",
+              "x-solidcraft-unit-from": "units"
+            },
+            "xy_datum": {
+              "type": "string",
+              "title": "XY datum",
+              "default": "lower_left",
+              "oneOf": [
+                {
+                  "const": "lower_left",
+                  "title": "Lower left corner",
+                  "x-solidcraft-icon": "icons/options/datum-lower-left.svg"
+                },
+                {
+                  "const": "lower_right",
+                  "title": "Lower right corner",
+                  "x-solidcraft-icon": "icons/options/datum-lower-right.svg"
+                },
+                {
+                  "const": "upper_left",
+                  "title": "Upper left corner",
+                  "x-solidcraft-icon": "icons/options/datum-upper-left.svg"
+                },
+                {
+                  "const": "upper_right",
+                  "title": "Upper right corner",
+                  "x-solidcraft-icon": "icons/options/datum-upper-right.svg"
+                },
+                {
+                  "const": "center",
+                  "title": "Center",
+                  "x-solidcraft-icon": "icons/options/datum-center.svg"
+                }
+              ],
+              "description": "Where X0 Y0 is on the material (shared with the Job Setup)",
+              "x-solidcraft-section": "XY Datum"
+            },
+            "use_offset": {
+              "type": "boolean",
+              "title": "Use offset",
+              "default": false,
+              "description": "Move X0 Y0 from that point"
+            },
+            "datum_offset_x": {
+              "type": "number",
+              "title": "Offset X",
+              "default": 0,
+              "description": "X0 this far from the datum point",
+              "x-solidcraft-unit-from": "units",
+              "x-solidcraft-visible-when": {
+                "field": "use_offset",
+                "eq": true
+              }
+            },
+            "datum_offset_y": {
+              "type": "number",
+              "title": "Offset Y",
+              "default": 0,
+              "description": "Y0 this far from the datum point",
+              "x-solidcraft-unit-from": "units",
+              "x-solidcraft-visible-when": {
+                "field": "use_offset",
+                "eq": true
+              }
+            },
+            "summary": {
+              "type": "boolean",
+              "title": "Show detailed summary in the Toolpaths list",
+              "default": false,
+              "description": "The Toolpaths list starts with the material and setup"
+            },
+            "z_zero": {
+              "type": "string",
+              "title": "Z zero",
+              "default": "surface",
+              "oneOf": [
+                {
+                  "const": "surface",
+                  "title": "Material surface",
+                  "x-solidcraft-icon": "icons/options/z-surface.svg"
+                },
+                {
+                  "const": "bed",
+                  "title": "Machine bed",
+                  "x-solidcraft-icon": "icons/options/z-bed.svg"
+                }
+              ],
+              "description": "Where Z0 is for the side being cut (shared with the Job Setup)",
+              "x-solidcraft-section": "Side Z-Zero (Top)"
+            },
+            "model_position": {
+              "type": "string",
+              "title": "Position",
+              "default": "gap_above",
+              "oneOf": [
+                {
+                  "const": "gap_above",
+                  "title": "Gap above model",
+                  "x-solidcraft-icon": "icons/options/gap-above.svg"
+                },
+                {
+                  "const": "gap_below",
+                  "title": "Gap below model",
+                  "x-solidcraft-icon": "icons/options/gap-below.svg"
+                }
+              ],
+              "description": "Place 3D models by the gap above them or below them",
+              "x-solidcraft-section": "Model Position in Material"
+            },
+            "model_gap": {
+              "type": "number",
+              "title": "Gap",
+              "default": 0,
+              "description": "The gap above or below the model",
+              "x-solidcraft-unit-from": "units"
+            },
             "safe_z": {
               "type": "number",
+              "title": "Clearance (Z1)",
               "default": 5,
-              "description": "Rapid moves clear the material top by this much, mm",
-              "title": "Safe Z"
+              "description": "Rapid moves clear the material top by this much",
+              "x-solidcraft-unit-from": "units",
+              "x-solidcraft-section": "Rapid Z Gaps above Material"
+            },
+            "plunge_gap": {
+              "type": "number",
+              "title": "Plunge (Z2)",
+              "default": 2,
+              "description": "Rapid down to this far above the material, then plunge at the plunge rate",
+              "x-solidcraft-unit-from": "units"
             },
             "home_x": {
               "type": "number",
+              "title": "X",
               "default": 0,
-              "description": "Home position X, from X0, mm",
-              "title": "Home X"
+              "description": "Home X, from X0",
+              "x-solidcraft-unit-from": "units",
+              "x-solidcraft-section": "Home / Start Position"
             },
             "home_y": {
               "type": "number",
+              "title": "Y",
               "default": 0,
-              "description": "Home position Y, from Y0, mm",
-              "title": "Home Y"
+              "description": "Home Y, from Y0",
+              "x-solidcraft-unit-from": "units"
             },
             "home_z": {
               "type": "number",
+              "title": "Z gap above material",
               "default": 20,
-              "description": "Home position Z, above the material top, mm",
-              "title": "Home Z"
+              "description": "Home Z, above the material top",
+              "x-solidcraft-unit-from": "units"
             },
             "return_home": {
               "type": "boolean",
+              "title": "Return home at the end",
               "default": true,
-              "description": "Go back to the home position at the end",
-              "title": "Return home at the end"
+              "description": "Finish the program at the home position"
             },
-            "units": {
+            "output_units": {
               "type": "string",
+              "title": "Output units",
+              "default": "mm",
               "oneOf": [
                 {
                   "const": "mm",
@@ -318,12 +486,13 @@
                   "title": "Inches (G20)"
                 }
               ],
-              "default": "mm",
-              "description": "Units the program is written in",
-              "title": "Output units"
+              "description": "Units the G-code is written in",
+              "x-solidcraft-section": "Post Processor"
             },
             "tool_change": {
               "type": "string",
+              "title": "Tool change",
+              "default": "pause",
               "oneOf": [
                 {
                   "const": "pause",
@@ -334,28 +503,24 @@
                   "title": "Automatic tool changer (T.. M6)"
                 }
               ],
-              "default": "pause",
-              "description": "How tool changes are written",
-              "title": "Tool change"
+              "description": "How tool changes are written"
             },
             "spindle_delay_s": {
               "type": "number",
+              "title": "Spindle start wait (s)",
               "default": 0,
-              "description": "Wait after starting the spindle, seconds",
-              "title": "Spindle start wait (s)"
+              "description": "Wait after starting the spindle, seconds"
             }
-          },
-          "x-solidcraft-icon": "icons/machine-setup.svg",
-          "x-solidcraft-field-order": "declared"
+          }
         },
         "slots": [
           {
             "kind": "ribbon",
-            "name": "Machine Setup"
+            "name": "Material Setup"
           },
           {
             "kind": "menu",
-            "name": "Machine Setup"
+            "name": "Material Setup"
           }
         ]
       },
@@ -2875,7 +3040,7 @@
         "icon": "icons/family-setup.svg",
         "entries": [
           "job-setup",
-          "machine-setup"
+          "material-setup"
         ]
       },
       {

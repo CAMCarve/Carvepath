@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Machine bed</title>
+  <path d="M32 4L56 17.86L56 32.86L32 46.71L8 32.86L8 17.86L32 4Z" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M8 17.86L32 31.71L56 17.86" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 31.71L32 46.71" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M0.68 37.54L32 55.63L63.32 37.54L63.32 42.49L32 60.58L0.68 42.49Z" fill="currentColor"/>
+</svg>

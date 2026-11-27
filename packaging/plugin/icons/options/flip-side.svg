@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Flip</title>
+  <path d="M32 30L57 44.43L57 53.43L32 67.87L7 53.43L7 44.43L32 30Z" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M7 44.43L32 58.87L57 44.43" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 58.87L32 67.87" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M19.5 33.62L21.29 29.24L23.07 25.14L24.86 21.56L26.64 18.74L28.43 16.88L30.21 16.11L32 16.53L33.79 18.17L35.57 21L37.36 24.93L39.14 29.81L40.93 35.45" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M40.93 35.45L42.05 39.39" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M44.5 48.05L36.85 40.86L47.24 37.92Z" fill="currentColor"/>
+</svg>

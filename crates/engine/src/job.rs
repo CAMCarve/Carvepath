@@ -283,6 +283,27 @@ pub fn with_detail(def: &ToolpathDef, detail: f64) -> ToolpathDef {
     d
 }
 
+/// An image-made 3D toolpath placed by the Material Setup's model position (its image depth is
+/// the model's thickness). Body toolpaths are placed by lowering their height map instead
+/// (`setup::gap_for_map`), so a kept map needn't be read again.
+pub fn with_model_gap(def: &ToolpathDef, setup: &crate::setup::Setup) -> ToolpathDef {
+    let mut d = def.clone();
+    if let (Some(j), Some(m)) = (setup.job, setup.machine) {
+        match &mut d.kind {
+            Kind::Roughing3d(p) if p.image.is_some() => {
+                let depth = p.image.as_ref().map_or(0.0, |i| i.depth);
+                p.source.top_offset += m.model_gap_above(j.thickness, depth + p.source.top_offset);
+            }
+            Kind::Finishing3d(p) if p.image.is_some() => {
+                let depth = p.image.as_ref().map_or(0.0, |i| i.depth);
+                p.source.top_offset += m.model_gap_above(j.thickness, depth + p.source.top_offset);
+            }
+            _ => {}
+        }
+    }
+    d
+}
+
 /// Map an operation from its sketch plane to machine XY. The sketch must lie
 /// parallel to world XY; Z stays relative to the sketch plane (the stock top).
 pub fn to_machine(ops: &mut [Operation], origin: [f64; 3], x_dir: [f64; 3], y_dir: [f64; 3]) -> Result<(), Error> {

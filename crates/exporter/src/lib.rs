@@ -159,7 +159,7 @@ fn export_job(job: &carvepath_engine::job::Job, options: &Value, cached: &Value,
     // Height maps already read in this export: (body, placement, tool) -> map.
     let mut models: std::collections::HashMap<String, carvepath_engine::relief::Heightmap> = std::collections::HashMap::new();
     for def in job.toolpaths.iter().filter(|t| wanted.is_empty() || wanted.contains(&t.name)) {
-        let def = &carvepath_engine::job::with_detail(def, detail);
+        let def = &carvepath_engine::job::with_model_gap(&carvepath_engine::job::with_detail(def, detail), setup);
         let one = |o: Vec<carvepath_engine::ops::Operation>| o.into_iter().map(|o| (o, Side::One, def.name.clone())).collect::<Vec<_>>();
         if let Some(place) = def.kind.image() {
             let key = carvepath_engine::image::image_key(&place.image);
@@ -179,7 +179,11 @@ fn export_job(job: &carvepath_engine::job::Job, options: &Value, cached: &Value,
                 .map;
                 models.insert(key.clone(), hm);
             }
-            let o = carvepath_engine::job::compute_relief(def, &models[&key]).map_err(|e| bad("toolpaths", e.to_string()))?;
+            // The Material Setup's model position lowers the model in the material.
+            let mut hm = models[&key].clone();
+            let gap = carvepath_engine::setup::gap_for_map(&hm, src.top_offset, setup);
+            carvepath_engine::setup::lower_model(&mut hm, gap);
+            let o = carvepath_engine::job::compute_relief(def, &hm).map_err(|e| bad("toolpaths", e.to_string()))?;
             ops.extend(one(o));
             continue;
         }

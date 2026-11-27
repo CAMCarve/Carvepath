@@ -44,7 +44,7 @@ fn without_a_setup_the_program_is_unchanged() {
 fn machine_setup_writes_home_units_tool_changes_and_spindle_wait() {
     let job = JobSetup { thickness: 10.0, z_zero: ZZero::Bed, ..JobSetup::default() };
     let machine = MachineSetup { safe_z: 6.0, home_x: 0.0, home_y: 0.0, home_z: 25.4, units: Units::Inch, tool_change: ToolChange::M6, spindle_delay_s: 3.0, ..MachineSetup::default() };
-    let post = Post::from_setup(&Setup { job: Some(job), machine: Some(machine) }, 5.0);
+    let post = Post::from_setup(&Setup { job: Some(job), machine: Some(machine), model_thickness: None }, 5.0);
     assert_eq!(post.safe_z, 16.0);
     let mut a = op("A", &[[25.4, 50.8, -2.54]]);
     let b = Operation { tool: Tool { kind: ToolKind::VBit, angle_deg: 60.0, ..Tool::default() }, ..op("B", &[[0.0, 0.0, -1.0]]) };
@@ -64,7 +64,7 @@ fn machine_setup_writes_home_units_tool_changes_and_spindle_wait() {
 
 #[test]
 fn setup_is_found_in_a_large_reply_without_parsing_all_of_it() {
-    let s = Setup { job: Some(JobSetup { width: 123.0, ..JobSetup::default() }), machine: None };
+    let s = Setup { job: Some(JobSetup { width: 123.0, ..JobSetup::default() }), machine: None, model_thickness: None };
     let reply = serde_json::json!({ "metadata": { "org.carvepath.images-1-0": { "z": "x".repeat(100_000) }, setup::METADATA_KEY: s } }).to_string();
     assert_eq!(setup::stored_in_reply(&reply), s);
     assert_eq!(setup::stored_in_reply("{}"), Setup::default());
@@ -96,7 +96,7 @@ fn side_two_is_mirrored_for_the_flip_and_zeroed_on_the_right_face() {
     assert_eq!(cut(&JobSetup { z_zero: ZZero::Bed, ..j }, Side::Two)[2], 8.0);
     // Single-sided jobs ignore zero_same_side.
     assert_eq!(JobSetup { job_type: JobType::SingleSided, ..same }.z_shift_for(Side::Two), 0.0);
-    let post = Post::for_side(&Setup { job: Some(same), machine: None }, 5.0, Side::Two);
+    let post = Post::for_side(&Setup { job: Some(same), machine: None, model_thickness: None }, 5.0, Side::Two);
     assert_eq!((post.safe_z, post.surface_z), (15.0, 10.0));
 }
 
@@ -106,4 +106,24 @@ fn older_setups_read_with_the_new_fields_defaulted() {
     let s: Setup = serde_json::from_value(old).unwrap();
     let j = s.job.unwrap();
     assert_eq!((j.job_type, j.width, j.datum, j.z_zero), (JobType::SingleSided, 120.0, Datum::Center, ZZero::Bed));
+}
+
+#[test]
+fn plunge_gap_rapids_down_before_feeding_in() {
+    use carvepath_engine::setup::ModelPosition;
+    let m = MachineSetup { safe_z: 10.0, plunge_gap: Some(2.0), ..MachineSetup::default() };
+    let post = Post::from_setup(&Setup { job: Some(JobSetup { thickness: 12.0, z_zero: ZZero::Bed, ..JobSetup::default() }), machine: Some(m), model_thickness: None }, 5.0);
+    assert_eq!((post.safe_z, post.plunge_z), (22.0, Some(14.0)));
+    let mut ops = vec![op("A", &[[1.0, 1.0, -3.0], [2.0, 1.0, -3.0]])];
+    setup::place(&mut ops, &JobSetup { thickness: 12.0, z_zero: ZZero::Bed, ..JobSetup::default() });
+    let g = job_gcode_post(&ops, "t", &post, None);
+    assert!(g.contains("G0 X1.0000 Y1.0000\n( pass 1 )\nG0 Z14.0000\nG1 Z9.0000 F300"), "{g}");
+    // Without one, it feeds from the clearance height, as before.
+    let plain = job_gcode(&ops, "t", 22.0, None);
+    assert!(plain.contains("( pass 1 )\nG1 Z9.0000"), "{plain}");
+    // A gap above Z1 is refused; model gaps place the model's top.
+    assert!(MachineSetup { plunge_gap: Some(20.0), ..m }.check().is_err());
+    assert_eq!(MachineSetup { model_gap: 1.5, ..m }.model_gap_above(20.0, 4.0), 1.5);
+    assert_eq!(MachineSetup { model_position: ModelPosition::GapBelow, model_gap: 3.0, ..m }.model_gap_above(20.0, 4.0), 13.0);
+    assert_eq!(MachineSetup { model_position: ModelPosition::GapBelow, model_gap: 30.0, ..m }.model_gap_above(20.0, 4.0), 0.0);
 }

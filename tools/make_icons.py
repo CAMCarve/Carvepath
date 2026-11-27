@@ -497,7 +497,7 @@ def job_setup():
 
 def machine_setup():
     """A gantry router over the material: the machine and its moves."""
-    ic, g = Icon("Machine Setup"), Iso(cx=32, cy=24, s=26, t=6)
+    ic, g = Icon("Material Setup"), Iso(cx=32, cy=24, s=26, t=6)
     slab(ic, g)
     slab_lines(ic, g)
     # Uprights at either end, a beam across, and the spindle hanging from it.
@@ -526,12 +526,139 @@ def fam_setup():
     return ic
 
 
+# ---- option pictures for the setup forms ----
+# SolidCraft draws a choice's option icons in one colour at 16 px (as it does its own menu
+# icons), so these are line drawings: outlines, with only the point of each picture filled.
+
+C = "currentColor"
+LW = 4.2
+
+
+def _slab_outline(ic, g, top_fill=False, w=LW):
+    if top_fill:
+        ic.fill([g.p(0, 0), g.p(1, 0), g.p(1, 1), g.p(0, 1)], C)
+    ic.line([g.p(0, 0), g.p(1, 0), g.p(1, 0, -1), g.p(1, 1, -1), g.p(0, 1, -1), g.p(0, 1), g.p(0, 0)], C, w, close=True)
+    ic.line([g.p(0, 1), g.p(1, 1), g.p(1, 0)], C, w)
+    ic.line([g.p(1, 1), g.p(1, 1, -1)], C, w)
+
+
+def _arrow(ic, a, b, w=LW, head=8.0):
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    L = math.hypot(dx, dy) or 1
+    ux, uy = dx / L, dy / L
+    base = (b[0] - head * ux, b[1] - head * uy)
+    l = (base[0] - head * 0.6 * uy, base[1] + head * 0.6 * ux)
+    r = (base[0] + head * 0.6 * uy, base[1] - head * 0.6 * ux)
+    ic.line([a, base], C, w)
+    ic.fill([b, l, r], C)
+
+
+def opt_datum(fx, fy):
+    def make():
+        ic = Icon("XY datum")
+        x0, y0, x1, y1 = 9, 13, 55, 51
+        ic.line([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], C, LW, close=True)
+        pick = (x0 + fx * (x1 - x0), y1 - fy * (y1 - y0))
+        for q in [(x0, y1), (x1, y1), (x0, y0), (x1, y0), ((x0 + x1) / 2, (y0 + y1) / 2)]:
+            if abs(q[0] - pick[0]) > 0.1 or abs(q[1] - pick[1]) > 0.1:
+                ic.ellipse(q[0], q[1], 3.4, 3.4, stroke=C, w=3)
+        ic.ellipse(pick[0], pick[1], 8.5, 8.5, fill=C)
+        return ic
+    return make
+
+
+def opt_z_surface():
+    ic, g = Icon("Material surface"), Iso(cx=32, cy=8, s=27, t=18)
+    _slab_outline(ic, g, top_fill=True)
+    return ic
+
+
+def opt_z_bed():
+    ic, g = Icon("Machine bed"), Iso(cx=32, cy=4, s=24, t=15)
+    _slab_outline(ic, g)
+    b = Iso(cx=32, cy=4, s=29, t=15)
+    # The bed: a solid plate under the material.
+    ic.fill([b.p(-0.04, 1.04, -1.12), b.p(1.04, 1.04, -1.12), b.p(1.04, -0.04, -1.12), b.p(1.04, -0.04, -1.45), b.p(1.04, 1.04, -1.45), b.p(-0.04, 1.04, -1.45)], C)
+    return ic
+
+
+def opt_single():
+    ic, g = Icon("Single sided"), Iso(cx=32, cy=12, s=27, t=16)
+    _slab_outline(ic, g, top_fill=True)
+    return ic
+
+
+def opt_double():
+    ic = Icon("Double sided")
+    hi, lo = Iso(cx=32, cy=3, s=25, t=8), Iso(cx=32, cy=24, s=25, t=8)
+    _slab_outline(ic, lo)
+    ic.fill([lo.p(-0.15, 0.5, 1.15), lo.p(0.5, -0.15, 1.15), lo.p(1.15, 0.5, 1.15), lo.p(0.5, 1.15, 1.15)], C)
+    _slab_outline(ic, hi, top_fill=True)
+    return ic
+
+
+def opt_flip(axis):
+    def make():
+        ic, g = Icon("Flip"), Iso(cx=32, cy=30, s=25, t=9)
+        _slab_outline(ic, g)
+        n = 14
+        if axis == "x":
+            pts = [g.p(0.5, 1.0 - t, 0.4 + 2.7 * math.sin(math.pi * t)) for t in [i / n for i in range(n + 1)]]
+        else:
+            pts = [g.p(t, 0.5, 0.4 + 2.7 * math.sin(math.pi * t)) for t in [i / n for i in range(n + 1)]]
+        ic.line(pts[:-2], C, LW)
+        _arrow(ic, pts[-3], pts[-1], LW, 9)
+        return ic
+    return make
+
+
+def opt_resolution(n):
+    def make():
+        ic = Icon("Resolution")
+        x0, y0, x1, y1 = 9, 9, 55, 55
+        ic.line([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], C, LW, close=True)
+        step = (x1 - x0) / (n + 1)
+        r = max(1.6, 8.0 / n)
+        for i in range(1, n + 1):
+            for j in range(1, n + 1):
+                ic.ellipse(x0 + i * step, y0 + j * step, r, r, fill=C)
+        return ic
+    return make
+
+
+def opt_gap(where):
+    def make():
+        ic = Icon("Model position")
+        x0, x1, top, bot = 6, 40, 7, 57
+        my0, my1 = (28, 42) if where == "above" else (16, 30)
+        wave = [(x0 + (x1 - x0) * i / 12, my0 + 3.5 * math.sin(i / 12 * 2 * math.pi)) for i in range(13)]
+        ic.fill(wave + [(x1, my1), (x0, my1)], C)
+        ic.line([(x0, top), (x1, top), (x1, bot), (x0, bot)], C, LW, close=True)
+        a, b = (top, my0 - 3.5) if where == "above" else (my1, bot)
+        x = 52
+        m = (a + b) / 2
+        _arrow(ic, (x, m), (x, a), 3.6, 7)
+        _arrow(ic, (x, m), (x, b), 3.6, 7)
+        return ic
+    return make
+
+
+OPTIONS = {
+    "datum-lower-left": opt_datum(0, 0), "datum-lower-right": opt_datum(1, 0), "datum-upper-left": opt_datum(0, 1),
+    "datum-upper-right": opt_datum(1, 1), "datum-center": opt_datum(0.5, 0.5),
+    "z-surface": opt_z_surface, "z-bed": opt_z_bed, "job-single": opt_single, "job-double": opt_double,
+    "flip-end": opt_flip("x"), "flip-side": opt_flip("y"),
+    "res-standard": opt_resolution(3), "res-high": opt_resolution(5), "res-very-high": opt_resolution(8),
+    "gap-above": opt_gap("above"), "gap-below": opt_gap("below"),
+}
+
+
 ICONS = {
     "v-carve": v_carve, "profile": profile, "pocket": pocket_icon, "drilling": drilling,
     "chamfer": chamfer, "v-carve-inlay": inlay, "quick-engrave": quick_engrave, "fluting": fluting,
     "prism": prism, "thread-milling": thread_milling, "3d-roughing": roughing_3d,
     "3d-finishing": finishing_3d, "photo-v-carve": photo_v_carve, "toolpaths": toolpaths,
-    "job-setup": job_setup, "machine-setup": machine_setup, "family-setup": fam_setup,
+    "job-setup": job_setup, "material-setup": machine_setup, "family-setup": fam_setup,
     "family-cut": fam_cut, "family-carve": fam_carve, "family-relief": fam_relief,
 }
 
@@ -540,4 +667,7 @@ if __name__ == "__main__":
     os.makedirs(out, exist_ok=True)
     for name, make in ICONS.items():
         open(os.path.join(out, name + ".svg"), "w").write(make().svg())
-    print(f"{len(ICONS)} icons in {out}")
+    os.makedirs(os.path.join(out, "options"), exist_ok=True)
+    for name, make in OPTIONS.items():
+        open(os.path.join(out, "options", name + ".svg"), "w").write(make().svg())
+    print(f"{len(ICONS)} icons and {len(OPTIONS)} option pictures in {out}")

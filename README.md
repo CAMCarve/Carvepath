@@ -66,9 +66,19 @@ the material.
 Toolpaths are always defined in design coordinates with Z0 on the face they cut, so changing the
 setup never means redoing them.
 
-**Machine Setup** (to become Material Setup): safe Z, the home position and whether to return
-there, mm or inch output, tool changes as a pause (M0, for GRBL) or T.. M6, and a wait after the
-spindle starts.
+**Material Setup**, also in Vectric's sections:
+
+- **Material**: thickness (shared with the Job Setup).
+- **XY datum**: the datum point and offset (shared), and whether the Toolpaths list starts with a
+  detailed summary of the setup.
+- **Side Z-zero**: the material surface or the machine bed (shared).
+- **Model position in material**: the gap above or below 3D models, which places every 3D
+  toolpath's model in the material.
+- **Rapid Z gaps**: clearance (Z1) for rapid moves, and plunge (Z2): rapid down to Z2, then feed.
+- **Home / start position**: X, Y and the Z gap above the material, and whether to return there.
+- **Post processor**: mm or inch output, M0 or T.. M6 tool changes, and a spindle start wait.
+
+Every choice in both forms shows a small picture of each option.
 
 ## Build
 

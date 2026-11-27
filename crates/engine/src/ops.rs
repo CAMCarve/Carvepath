@@ -943,6 +943,10 @@ pub fn job_gcode_post(ops: &[Operation], title: &str, post: &crate::setup::Post,
                     if m.rapid {
                         let _ = writeln!(g, "G0 Z{:.4}", u(q[2]));
                     } else {
+                        // Rapid down to the plunge gap (Z2), then feed in.
+                        if let Some(z2) = post.plunge_z.filter(|z2| q[2] < *z2 && *z2 < post.safe_z) {
+                            let _ = writeln!(g, "G0 Z{:.4}", u(z2));
+                        }
                         let _ = writeln!(g, "G1 Z{:.4} F{}", u(q[2]), feed(o.tool.plunge_feed));
                     }
                     at = q;

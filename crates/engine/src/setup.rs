@@ -223,12 +223,33 @@ pub enum ToolChange {
     M6,
 }
 
-/// How the program moves the machine.
+/// Where a 3D model sits in the material's thickness.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ModelPosition {
+    /// The model's top is `model_gap` below the material top.
+    #[default]
+    GapAbove,
+    /// The model's bottom is `model_gap` above the material's underside.
+    GapBelow,
+}
+
+/// The Material Setup: how the program moves over the material, and where 3D models sit in it.
+/// (Its thickness, XY datum and Z zero are the Job Setup's, shared with it.)
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize, Serialize)]
 #[serde(default)]
 pub struct MachineSetup {
-    /// Rapid moves happen this far above the material top, mm.
+    /// Clearance (Z1): rapid moves happen this far above the material top, mm.
     pub safe_z: f64,
+    /// Plunge (Z2): rapid down to this far above the material, then plunge at the plunge feed,
+    /// mm. `None` (setups from before it existed): plunge from the clearance height.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plunge_gap: Option<f64>,
+    pub model_position: ModelPosition,
+    /// The gap above or below the model, mm.
+    pub model_gap: f64,
+    /// List the material and setup above the toolpaths in the Toolpaths list.
+    pub summary: bool,
     /// Home: where the program starts and, with `return_home`, ends. X and Y from X0 Y0; Z above
     /// the material top, mm.
     pub home_x: f64,
@@ -243,14 +264,46 @@ pub struct MachineSetup {
 
 impl Default for MachineSetup {
     fn default() -> Self {
-        MachineSetup { safe_z: 5.0, home_x: 0.0, home_y: 0.0, home_z: 20.0, return_home: true, units: Units::Mm, tool_change: ToolChange::Pause, spindle_delay_s: 0.0 }
+        MachineSetup {
+            safe_z: 5.0,
+            plunge_gap: None,
+            model_position: ModelPosition::GapAbove,
+            model_gap: 0.0,
+            summary: false,
+            home_x: 0.0,
+            home_y: 0.0,
+            home_z: 20.0,
+            return_home: true,
+            units: Units::Mm,
+            tool_change: ToolChange::Pause,
+            spindle_delay_s: 0.0,
+        }
     }
 }
 
 impl MachineSetup {
+    /// How far below the material top a model `model_thickness` thick has its top, for a
+    /// material `thickness` thick. Gap below: what is left above it; never above the top.
+    pub fn model_gap_above(&self, thickness: f64, model_thickness: f64) -> f64 {
+        match self.model_position {
+            ModelPosition::GapAbove => self.model_gap,
+            ModelPosition::GapBelow => (thickness - self.model_gap - model_thickness).max(0.0),
+        }
+    }
     pub fn check(&self) -> Result<(), String> {
         if !(self.safe_z.is_finite() && self.safe_z > 0.0) {
             return Err("safe Z must be above the material (more than 0)".into());
+        }
+        if let Some(z2) = self.plunge_gap {
+            if !(z2.is_finite() && z2 >= 0.0) {
+                return Err("the plunge gap (Z2) can't be below the material".into());
+            }
+            if z2 > self.safe_z {
+                return Err("the plunge gap (Z2) must not be above the clearance (Z1)".into());
+            }
+        }
+        if !(self.model_gap.is_finite() && self.model_gap >= 0.0) {
+            return Err("the model gap can't be negative".into());
         }
         if !(self.home_z.is_finite() && self.home_z > 0.0) {
             return Err("home Z must be above the material (more than 0)".into());
@@ -273,6 +326,9 @@ pub struct Setup {
     pub job: Option<JobSetup>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub machine: Option<MachineSetup>,
+    /// The 3D model's thickness as last read by a 3D toolpath, mm: shown in the Material Setup.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_thickness: Option<f64>,
 }
 
 /// The setup from the design's metadata object.
@@ -359,6 +415,8 @@ pub struct Post {
     pub z_zero: ZZero,
     /// Machine Z of the material top (0, or the thickness with Z0 on the bed), for depths.
     pub surface_z: f64,
+    /// Plunge (Z2), machine Z: rapid down to here before feeding into the material.
+    pub plunge_z: Option<f64>,
 }
 
 impl Post {
@@ -369,6 +427,9 @@ impl Post {
             let d = j.z_shift_for(side) - j.z_shift();
             post.safe_z += d;
             post.surface_z += d;
+            if let Some(z) = post.plunge_z.as_mut() {
+                *z += d;
+            }
             if let Some(h) = post.home.as_mut() {
                 h[2] += d;
             }
@@ -377,7 +438,7 @@ impl Post {
     }
     /// The program as Carvepath has always written it: mm, Z0 on the material top, no home moves.
     pub fn plain(safe_z: f64) -> Post {
-        Post { safe_z, home: None, return_home: false, units: Units::Mm, tool_change: ToolChange::Pause, spindle_delay_s: 0.0, z_zero: ZZero::Surface, surface_z: 0.0 }
+        Post { safe_z, home: None, return_home: false, units: Units::Mm, tool_change: ToolChange::Pause, spindle_delay_s: 0.0, z_zero: ZZero::Surface, surface_z: 0.0, plunge_z: None }
     }
     /// From the design's setup; `fallback_safe_z` when there is no Machine Setup.
     pub fn from_setup(setup: &Setup, fallback_safe_z: f64) -> Post {
@@ -395,7 +456,30 @@ impl Post {
                 spindle_delay_s: m.spindle_delay_s,
                 z_zero,
                 surface_z: dz,
+                plunge_z: m.plunge_gap.map(|g| g + dz),
             },
         }
+    }
+}
+
+/// How deep a height map's model goes below the material top (its deepest point), mm.
+pub fn model_depth(hm: &crate::relief::Heightmap) -> f64 {
+    hm.z.iter().copied().chain(std::iter::once(hm.floor)).map(|z| -z).fold(0.0, f64::max)
+}
+
+/// Lower a height map's model by `dz`, mm.
+pub fn lower_model(hm: &mut crate::relief::Heightmap, dz: f64) {
+    for z in &mut hm.z {
+        *z -= dz;
+    }
+    hm.floor -= dz;
+}
+
+/// How far to lower a body's height map for the Material Setup's model position: the map was
+/// read with the toolpath's own `top_offset`, which stays on top of the gap.
+pub fn gap_for_map(hm: &crate::relief::Heightmap, top_offset: f64, setup: &Setup) -> f64 {
+    match (setup.job, setup.machine) {
+        (Some(j), Some(m)) => m.model_gap_above(j.thickness, model_depth(hm) - top_offset),
+        _ => 0.0,
     }
 }
