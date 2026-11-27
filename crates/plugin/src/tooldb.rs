@@ -81,6 +81,15 @@ fn set_selected(id: &str) -> Result<(), PluginError> {
 /// The library tool a toolpath form names ("tool"), with the job's cutting data.
 pub fn lookup(p: &Value) -> Result<Option<Tool>, PluginError> {
     let Some(key) = crate::text(p, "tool") else { return Ok(None) };
+    // A dialog's live preview runs without folder grants, and a refused read ends the run: so ask
+    // first, and use the per-user copy of the tools in a preview.
+    if in_preview() {
+        let tools = remembered_tools();
+        return match find_remembered(&tools, key) {
+            Some((_, _, t)) => Ok(Some(t.clone())),
+            None => Err(bad("tool", format!("no tool '{key}' in the Tool Database"))),
+        };
+    }
     let lib = read()?;
     let (material, machine) = context(&lib, &crate::read_setup()?);
     let t = lib.find(key, &machine).ok_or_else(|| {
@@ -88,6 +97,33 @@ pub fn lookup(p: &Value) -> Result<Option<Tool>, PluginError> {
         bad("tool", format!("no tool '{key}' in the library (it has: {})", names.join(", ")))
     })?;
     Ok(Some(t.tool_for(&material, &machine)))
+}
+
+/// Whether this run is a dialog's live preview (which has no folder grants).
+pub fn in_preview() -> bool {
+    crate::run("plugin.preview", json!({})).ok().and_then(|v| v["preview"].as_bool()).unwrap_or(false)
+}
+
+/// The per-user copy of the tools: (id, name, tool with the cutting data for the job).
+fn remembered_tools() -> Vec<(String, String, Tool)> {
+    remembered()
+        .and_then(|mem| {
+            mem["tools"].as_array().map(|a| {
+                a.iter()
+                    .filter_map(|v| Some((v["id"].as_str()?.to_string(), v["name"].as_str()?.to_string(), serde_json::from_value::<Tool>(v["tool"].clone()).ok()?)))
+                    .collect()
+            })
+        })
+        .unwrap_or_default()
+}
+
+/// A tool by id, name or number (`T7`, `7`).
+fn find_remembered<'a>(tools: &'a [(String, String, Tool)], key: &str) -> Option<&'a (String, String, Tool)> {
+    let key = key.trim();
+    tools.iter().find(|(id, name, _)| id == key || name.eq_ignore_ascii_case(key)).or_else(|| {
+        let n = key.trim_start_matches(['T', 't', '#']).parse::<u32>().ok()?;
+        tools.iter().find(|(_, _, t)| t.number == Some(n))
+    })
 }
 
 /// Dialog defaults for a toolpath form: the named library tool's sizes, speeds and feeds in the
@@ -99,21 +135,8 @@ pub fn form_defaults(entry: &str, values: &Value, units: setup::JobUnits, out: &
     }
     let Some(mem) = remembered() else { return };
     let (material, machine) = (mem["material"].as_str().unwrap_or_default().to_string(), mem["machine"].as_str().unwrap_or_default().to_string());
-    let tools: Vec<(String, String, Tool)> = mem["tools"]
-        .as_array()
-        .map(|a| {
-            a.iter()
-                .filter_map(|v| Some((v["id"].as_str()?.to_string(), v["name"].as_str()?.to_string(), serde_json::from_value::<Tool>(v["tool"].clone()).ok()?)))
-                .collect()
-        })
-        .unwrap_or_default();
-    let find = |key: &str| -> Option<&(String, String, Tool)> {
-        let key = key.trim();
-        tools.iter().find(|(id, name, _)| id == key || name.eq_ignore_ascii_case(key)).or_else(|| {
-            let n = key.trim_start_matches(['T', 't', '#']).parse::<u32>().ok()?;
-            tools.iter().find(|(_, _, t)| t.number == Some(n))
-        })
-    };
+    let tools = remembered_tools();
+    let find = |key: &str| find_remembered(&tools, key);
     // The library's tools by number, for the hint (kept short).
     let mut listing = String::new();
     for (_, name, t) in &tools {
