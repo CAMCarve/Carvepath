@@ -82,7 +82,7 @@ Every choice in both forms shows a small picture of each option.
 
 ## Tool Database
 
-**Tool Database** (the **Tools** family) opens a panel holding exact tool geometry and cutting
+**Tool Database** (in the **Setup** family) opens a panel holding exact tool geometry and cutting
 data. It is stored as `carvepath-tools.json` in a folder you grant at install (`library`), so it can
 be backed up, shared and edited outside SolidCraft. A starter library is written the first time.
 
@@ -91,7 +91,7 @@ The panel docks along the bottom, in four columns side by side:
 - **The tool list**, in groups (End Mills, Ball Nose, Tapered Ball Nose, V-Bits, Engraving,
   Drills), with each tool's number and diameter. Click a tool to edit it: it is marked » in the
   list. Click a group to fold it. **New tool**, **Copy** and **Delete** work on the tool being
-  edited (and are also in the Tools family on the ribbon). New tools and copies take the next free
+  edited. New tools and copies take the next free
   tool number. Delete moves a tool to *Deleted tools*; deleting it from there removes it for good.
 - **Tool**: name, type, group (type a new group name to start a group) and tool number.
 - **Geometry**: diameter, angle, tip diameter, tip radius, corner radius, flutes and flute length.
@@ -125,7 +125,7 @@ cargo test -p carvepath-engine
 
 ## Status
 
-Carvepath works with SolidCraft 0.49.1 today. Next, in this order:
+Carvepath needs SolidCraft 0.51.1 or later. Next, in this order:
 
 1. Move to SolidCraft's official plugin interface and keep toolpaths in the design's own plugin
    storage, which ends today's size limits on kept images.

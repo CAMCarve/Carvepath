@@ -1,7 +1,7 @@
 {
   "id": "carvepath",
   "name": "Carvepath",
-  "version": "0.14.1",
+  "version": "0.14.2",
   "description": "CNC router toolpaths kept in the design, with its job and material setup: V-carve, inlay, profile, pocket, drilling, chamfer, engraving, fluting, prism, thread milling, 3D roughing and finishing, photo V-carving.",
   "capabilities": [
     "commands@0.2",
@@ -3166,12 +3166,7 @@
         "name": "tool-new",
         "kind": "command",
         "effect": "edit",
-        "slots": [
-          {
-            "kind": "menu",
-            "name": "New tool"
-          }
-        ],
+        "slots": [],
         "dialog_hook": false,
         "input_schema": {
           "type": "object",
@@ -3179,18 +3174,14 @@
           "description": "Add a tool to the Tool Database, in the group of the tool being edited",
           "x-solidcraft-icon": "icons/tool-new.svg",
           "additionalProperties": true
-        }
+        },
+        "model_group": false
       },
       {
         "name": "tool-copy",
         "kind": "command",
         "effect": "edit",
-        "slots": [
-          {
-            "kind": "menu",
-            "name": "Copy tool"
-          }
-        ],
+        "slots": [],
         "dialog_hook": false,
         "input_schema": {
           "type": "object",
@@ -3198,18 +3189,14 @@
           "description": "Copy the tool being edited in the Tool Database",
           "x-solidcraft-icon": "icons/tool-copy.svg",
           "additionalProperties": true
-        }
+        },
+        "model_group": false
       },
       {
         "name": "tool-delete",
         "kind": "command",
         "effect": "edit",
-        "slots": [
-          {
-            "kind": "menu",
-            "name": "Delete tool"
-          }
-        ],
+        "slots": [],
         "dialog_hook": false,
         "input_schema": {
           "type": "object",
@@ -3217,7 +3204,8 @@
           "description": "Move the tool being edited to Deleted tools; deleting it there removes it for good",
           "x-solidcraft-icon": "icons/tool-delete.svg",
           "additionalProperties": true
-        }
+        },
+        "model_group": false
       }
     ],
     "ribbon_groups": [
@@ -3226,17 +3214,8 @@
         "icon": "icons/family-setup.svg",
         "entries": [
           "job-setup",
-          "material-setup"
-        ]
-      },
-      {
-        "label": "Tools",
-        "icon": "icons/tool-database.svg",
-        "entries": [
-          "tool-database",
-          "tool-new",
-          "tool-copy",
-          "tool-delete"
+          "material-setup",
+          "tool-database"
         ]
       },
       {
@@ -3599,5 +3578,6 @@
       ],
       "workspaces": []
     }
-  }
+  },
+  "min_host_version": "0.51.1"
 }
