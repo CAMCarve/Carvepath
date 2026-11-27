@@ -448,11 +448,90 @@ def fam_relief():
     return ic
 
 
+def arrow(ic, a, b, color=A3, w=2.8, head=4.0):
+    """A line from a to b with an arrowhead at b."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    L = math.hypot(dx, dy) or 1
+    ux, uy = dx / L, dy / L
+    l = (b[0] - head * ux - head * 0.6 * uy, b[1] - head * uy + head * 0.6 * ux)
+    r = (b[0] - head * ux + head * 0.6 * uy, b[1] - head * uy - head * 0.6 * ux)
+    ic.line([a, b], color, w)
+    ic.fill([b, l, r], color)
+    ic.line([l, b, r], color, w * 0.6, close=True)
+
+
+def iso_box(ic, g, u0, u1, v0, v1, z0, z1, top=P1, left=P2, right=P3, w=2.2):
+    """A box in an Iso frame, seen from above-front."""
+    ic.fill([g.p(u0, v1, z0), g.p(u1, v1, z0), g.p(u1, v1, z1), g.p(u0, v1, z1)], left)
+    ic.fill([g.p(u1, v0, z0), g.p(u1, v1, z0), g.p(u1, v1, z1), g.p(u1, v0, z1)], right)
+    ic.fill([g.p(u0, v0, z1), g.p(u1, v0, z1), g.p(u1, v1, z1), g.p(u0, v1, z1)], top)
+    ic.line([g.p(u0, v0, z1), g.p(u1, v0, z1), g.p(u1, v0, z0), g.p(u1, v1, z0), g.p(u0, v1, z0), g.p(u0, v1, z1), g.p(u0, v0, z1)], INK, w, close=True)
+    ic.line([g.p(u0, v1, z1), g.p(u1, v1, z1), g.p(u1, v0, z1)], INK, w)
+    ic.line([g.p(u1, v1, z1), g.p(u1, v1, z0)], INK, w)
+
+
+def triad(ic, g, u, v, size, z=0.0, w=3.4, head=5.5, ball=3.6):
+    """X, Y and Z arrows from a point on the top face: X along u, Y along -v, Z up."""
+    o = g.p(u, v, z)
+    arrow(ic, o, g.p(u + size, v, z), A3, w, head)
+    arrow(ic, o, g.p(u, v - size, z), A3, w, head)
+    arrow(ic, o, g.p(u, v, z + size * g.s / g.t), A2, w, head)
+    ic.ellipse(o[0], o[1], ball, ball, fill=A1, stroke=INK, w=2.2)
+
+
+def job_setup():
+    """The material with its size marked and X0 Y0 Z0 at a corner."""
+    ic, g = Icon("Job Setup"), Iso(cx=34, cy=16, s=27, t=10)
+    slab(ic, g)
+    slab_lines(ic, g)
+    # Size: dimension lines along the two near edges, just off the block.
+    a, b = g.p(0, 1, -1), g.p(1, 1, -1)
+    off = (-2.5, 4.5)
+    da, db = (a[0] + off[0], a[1] + off[1]), (b[0] + off[0], b[1] + off[1])
+    ic.line([da, db], GUIDE, 1.6)
+    for q in (da, db):
+        ic.line([(q[0] - 1.6, q[1] - 2.8), (q[0] + 1.6, q[1] + 2.8)], GUIDE, 1.6)
+    triad(ic, g, 0.0, 1.0, 0.5)
+    return ic
+
+
+def machine_setup():
+    """A gantry router over the material: the machine and its moves."""
+    ic, g = Icon("Machine Setup"), Iso(cx=32, cy=24, s=26, t=6)
+    slab(ic, g)
+    slab_lines(ic, g)
+    # Uprights at either end, a beam across, and the spindle hanging from it.
+    iso_box(ic, g, 0.05, 0.2, 0.42, 0.58, 0, 3.0, w=2)
+    iso_box(ic, g, 0.8, 0.95, 0.42, 0.58, 0, 3.0, w=2)
+    iso_box(ic, g, 0.05, 0.95, 0.42, 0.58, 3.0, 3.9, top=A1, left=A2, right=A3, w=2)
+    x, y = g.p(0.5, 0.62, 3.0)
+    ic.fill([(x - 4, y - 2), (x + 4, y - 2), (x + 4, y + 9), (x - 4, y + 9)], P2)
+    ic.fill([(x, y - 2), (x + 4, y - 2), (x + 4, y + 9), (x, y + 9)], P3)
+    ic.line([(x - 4, y - 2), (x + 4, y - 2), (x + 4, y + 9), (x - 4, y + 9)], INK, 2, close=True)
+    vbit(ic, x, y + 17, 8, 3.2)
+    # The safe height: a dashed rapid line.
+    for k in range(3):
+        a = g.p(0.12 + k * 0.1, 0.8, 1.6)
+        b = g.p(0.17 + k * 0.1, 0.8, 1.6)
+        ic.line([a, b], GUIDE, 1.8)
+    return ic
+
+
+def fam_setup():
+    """A large X0 Y0 Z0 origin standing on the corner of the material."""
+    ic, g = Icon("Setup"), Iso(cx=40, cy=30, s=22, t=8)
+    slab(ic, g)
+    slab_lines(ic, g)
+    triad(ic, g, 0.0, 1.0, 0.95, w=4.2, head=7.5, ball=4.6)
+    return ic
+
+
 ICONS = {
     "v-carve": v_carve, "profile": profile, "pocket": pocket_icon, "drilling": drilling,
     "chamfer": chamfer, "v-carve-inlay": inlay, "quick-engrave": quick_engrave, "fluting": fluting,
     "prism": prism, "thread-milling": thread_milling, "3d-roughing": roughing_3d,
     "3d-finishing": finishing_3d, "photo-v-carve": photo_v_carve, "toolpaths": toolpaths,
+    "job-setup": job_setup, "machine-setup": machine_setup, "family-setup": fam_setup,
     "family-cut": fam_cut, "family-carve": fam_carve, "family-relief": fam_relief,
 }
 

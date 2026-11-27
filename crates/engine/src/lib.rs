@@ -21,6 +21,7 @@ pub mod ops;
 pub mod job;
 pub mod relief;
 pub mod image;
+pub mod setup;
 pub mod store;
 
 pub type P2 = [f64; 2];

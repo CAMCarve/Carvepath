@@ -1,7 +1,7 @@
 {
   "id": "carvepath-gcode",
   "name": "Carvepath G-code",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "Export G-code for the design's Carvepath toolpath list, 3D toolpaths included (or V-carve its sketches).",
   "capabilities": [
     "formats@0.2",
@@ -69,7 +69,7 @@
             "safe_z": {
               "type": "number",
               "default": 5,
-              "description": "Rapid height above the stock, mm"
+              "description": "Rapid height above the stock, mm (a Machine Setup in the design takes its place)"
             },
             "feed": {
               "type": "number",

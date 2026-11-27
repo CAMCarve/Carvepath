@@ -1,0 +1,69 @@
+use carvepath_engine::ops::{job_gcode, job_gcode_post, Move, Operation, Pass, Tool, ToolKind};
+use carvepath_engine::setup::{self, Datum, JobSetup, MachineSetup, Post, Setup, ToolChange, Units, ZZero};
+
+fn op(name: &str, pts: &[[f64; 3]]) -> Operation {
+    Operation {
+        name: name.into(),
+        tool: Tool { kind: ToolKind::EndMill, diameter: 6.0, ..Tool::default() },
+        passes: vec![Pass { moves: pts.iter().map(|&to| Move { to, rapid: false }).collect() }],
+        dwell_s: 0.0,
+    }
+}
+
+#[test]
+fn datum_points_and_bed_zero() {
+    let j = JobSetup { width: 100.0, height: 50.0, thickness: 12.0, x: 10.0, y: 20.0, ..JobSetup::default() };
+    assert_eq!(j.origin(), [10.0, 20.0]);
+    assert_eq!(JobSetup { datum: Datum::UpperRight, ..j }.origin(), [110.0, 70.0]);
+    assert_eq!(JobSetup { datum: Datum::Center, offset_x: 1.0, offset_y: -2.0, ..j }.origin(), [61.0, 43.0]);
+    let mut ops = vec![op("Profile 1", &[[10.0, 20.0, -3.0], [60.0, 45.0, -3.0]])];
+    setup::place(&mut ops, &JobSetup { datum: Datum::Center, z_zero: ZZero::Bed, ..j });
+    assert_eq!(ops[0].passes[0].moves[0].to, [-50.0, -25.0, 9.0]);
+    assert_eq!(ops[0].passes[0].moves[1].to, [0.0, 0.0, 9.0]);
+}
+
+#[test]
+fn warns_about_cutting_into_the_bed_and_off_the_material() {
+    let j = JobSetup { width: 100.0, height: 50.0, thickness: 6.0, ..JobSetup::default() };
+    let notes = setup::check_against(&[op("Through", &[[5.0, 5.0, -6.5]]), op("Wide", &[[-5.0, 5.0, -1.0], [20.0, 5.0, -1.0]]), op("Fine", &[[5.0, 5.0, -1.0]])], &j);
+    assert_eq!(notes.len(), 2, "{notes:?}");
+    assert!(notes[0].starts_with("Through cuts 0.50 mm into the bed"));
+    assert!(notes[1].starts_with("Wide goes outside the material"));
+}
+
+#[test]
+fn without_a_setup_the_program_is_unchanged() {
+    let ops = vec![op("A", &[[1.0, 2.0, -1.0], [3.0, 4.0, -1.0]])];
+    let post = Post::from_setup(&Setup::default(), 5.0);
+    assert_eq!(job_gcode_post(&ops, "t", &post, None), job_gcode(&ops, "t", 5.0, None));
+}
+
+#[test]
+fn machine_setup_writes_home_units_tool_changes_and_spindle_wait() {
+    let job = JobSetup { thickness: 10.0, z_zero: ZZero::Bed, ..JobSetup::default() };
+    let machine = MachineSetup { safe_z: 6.0, home_x: 0.0, home_y: 0.0, home_z: 25.4, units: Units::Inch, tool_change: ToolChange::M6, spindle_delay_s: 3.0, ..MachineSetup::default() };
+    let post = Post::from_setup(&Setup { job: Some(job), machine: Some(machine) }, 5.0);
+    assert_eq!(post.safe_z, 16.0);
+    let mut a = op("A", &[[25.4, 50.8, -2.54]]);
+    let b = Operation { tool: Tool { kind: ToolKind::VBit, angle_deg: 60.0, ..Tool::default() }, ..op("B", &[[0.0, 0.0, -1.0]]) };
+    a.tool.feed = 1270.0;
+    let mut ops = vec![a, b];
+    setup::place(&mut ops, &job);
+    let g = job_gcode_post(&ops, "t", &post, None);
+    assert!(g.contains("inches; Z0 = machine bed"), "{g}");
+    assert!(g.contains("G20 G90 G17\nG0 Z0.6299\nG0 X0.0000 Y0.0000"), "{g}");
+    assert!(g.contains("T1 M6\nM3 S18000\nG4 P3.0"), "{g}");
+    assert!(g.contains("T2 M6"), "{g}");
+    assert!(!g.contains("M0\n"), "{g}");
+    assert!(g.contains("G1 Z0.2937 F"), "{g}");
+    assert!(g.contains("( A - 6 mm end mill, deepest 2.540 mm )"), "{g}");
+    assert!(g.trim_end().ends_with("M5\nG0 Z1.3937\nG0 X0.0000 Y0.0000\nM30"), "{g}");
+}
+
+#[test]
+fn setup_is_found_in_a_large_reply_without_parsing_all_of_it() {
+    let s = Setup { job: Some(JobSetup { width: 123.0, ..JobSetup::default() }), machine: None };
+    let reply = serde_json::json!({ "metadata": { "org.carvepath.images-1-0": { "z": "x".repeat(100_000) }, setup::METADATA_KEY: s } }).to_string();
+    assert_eq!(setup::stored_in_reply(&reply), s);
+    assert_eq!(setup::stored_in_reply("{}"), Setup::default());
+}

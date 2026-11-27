@@ -1,10 +1,11 @@
 {
   "id": "carvepath",
   "name": "Carvepath",
-  "version": "0.9.0",
-  "description": "CNC router toolpaths kept in the design: V-carve, inlay, profile, pocket, drilling, chamfer, engraving, fluting, prism, thread milling, 3D roughing and finishing (body or image) and photo V-carving.",
+  "version": "0.10.0",
+  "description": "CNC router toolpaths kept in the design, with the job's material, zero and machine setup: V-carve, inlay, profile, pocket, drilling, chamfer, engraving, fluting, prism, thread milling, 3D roughing and finishing, photo V-carving.",
   "capabilities": [
-    "commands@0.2"
+    "commands@0.2",
+    "dialog@0.1"
   ],
   "runtime": {
     "module": "carvepath.wasm",
@@ -41,6 +42,192 @@
       "net": false
     },
     "entries": [
+      {
+        "name": "job-setup",
+        "kind": "command",
+        "effect": "edit",
+        "dialog_hook": true,
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "width": {
+              "type": "number",
+              "default": 300,
+              "description": "Material width, along X, mm"
+            },
+            "height": {
+              "type": "number",
+              "default": 200,
+              "description": "Material height, along Y, mm"
+            },
+            "thickness": {
+              "type": "number",
+              "default": 18,
+              "description": "Material thickness, mm"
+            },
+            "material_x": {
+              "type": "number",
+              "default": 0,
+              "description": "Material's lower-left corner in the design, X, mm"
+            },
+            "material_y": {
+              "type": "number",
+              "default": 0,
+              "description": "Material's lower-left corner in the design, Y, mm"
+            },
+            "xy_datum": {
+              "type": "string",
+              "oneOf": [
+                {
+                  "const": "lower_left",
+                  "title": "Lower left corner"
+                },
+                {
+                  "const": "lower_right",
+                  "title": "Lower right corner"
+                },
+                {
+                  "const": "upper_left",
+                  "title": "Upper left corner"
+                },
+                {
+                  "const": "upper_right",
+                  "title": "Upper right corner"
+                },
+                {
+                  "const": "center",
+                  "title": "Center"
+                }
+              ],
+              "default": "lower_left",
+              "description": "Where X0 Y0 is on the material: where you zero X and Y on the machine"
+            },
+            "datum_offset_x": {
+              "type": "number",
+              "default": 0,
+              "description": "Move X0 this far from that point, mm"
+            },
+            "datum_offset_y": {
+              "type": "number",
+              "default": 0,
+              "description": "Move Y0 this far from that point, mm"
+            },
+            "z_zero": {
+              "type": "string",
+              "oneOf": [
+                {
+                  "const": "surface",
+                  "title": "Top of the material"
+                },
+                {
+                  "const": "bed",
+                  "title": "Machine bed"
+                }
+              ],
+              "default": "surface",
+              "description": "Where Z0 is: where you touch off the tool"
+            },
+            "preview": {
+              "type": "boolean",
+              "default": true,
+              "description": "Draw the material and its zero as a 3D sketch"
+            }
+          },
+          "x-solidcraft-icon": "icons/job-setup.svg"
+        },
+        "slots": [
+          {
+            "kind": "ribbon",
+            "name": "Job Setup"
+          },
+          {
+            "kind": "menu",
+            "name": "Job Setup"
+          }
+        ]
+      },
+      {
+        "name": "machine-setup",
+        "kind": "command",
+        "effect": "edit",
+        "dialog_hook": true,
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "safe_z": {
+              "type": "number",
+              "default": 5,
+              "description": "Rapid moves clear the material top by this much, mm"
+            },
+            "home_x": {
+              "type": "number",
+              "default": 0,
+              "description": "Home position X, from X0, mm"
+            },
+            "home_y": {
+              "type": "number",
+              "default": 0,
+              "description": "Home position Y, from Y0, mm"
+            },
+            "home_z": {
+              "type": "number",
+              "default": 20,
+              "description": "Home position Z, above the material top, mm"
+            },
+            "return_home": {
+              "type": "boolean",
+              "default": true,
+              "description": "Go back to the home position at the end"
+            },
+            "units": {
+              "type": "string",
+              "oneOf": [
+                {
+                  "const": "mm",
+                  "title": "Millimetres (G21)"
+                },
+                {
+                  "const": "inch",
+                  "title": "Inches (G20)"
+                }
+              ],
+              "default": "mm",
+              "description": "Units the program is written in"
+            },
+            "tool_change": {
+              "type": "string",
+              "oneOf": [
+                {
+                  "const": "pause",
+                  "title": "Pause for a manual change (M0)"
+                },
+                {
+                  "const": "m6",
+                  "title": "Automatic tool changer (T.. M6)"
+                }
+              ],
+              "default": "pause",
+              "description": "How tool changes are written"
+            },
+            "spindle_delay_s": {
+              "type": "number",
+              "default": 0,
+              "description": "Wait after starting the spindle, seconds"
+            }
+          },
+          "x-solidcraft-icon": "icons/machine-setup.svg"
+        },
+        "slots": [
+          {
+            "kind": "ribbon",
+            "name": "Machine Setup"
+          },
+          {
+            "kind": "menu",
+            "name": "Machine Setup"
+          }
+        ]
+      },
       {
         "name": "v-carve",
         "kind": "command",
@@ -1436,6 +1623,14 @@
       }
     ],
     "ribbon_groups": [
+      {
+        "label": "Setup",
+        "icon": "icons/family-setup.svg",
+        "entries": [
+          "job-setup",
+          "machine-setup"
+        ]
+      },
       {
         "label": "Cut",
         "entries": [

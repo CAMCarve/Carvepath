@@ -445,6 +445,7 @@ world carvepath {
     import commands;
     import files;
     export entry;
+    export dialog-provider;
 }
 
 world carvepath-gcode {

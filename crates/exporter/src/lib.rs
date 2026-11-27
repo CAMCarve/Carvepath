@@ -120,24 +120,25 @@ fn export(options: &Value) -> Result<String, PluginError> {
 }
 
 /// The design's toolpath list, if it has one with entries.
-fn stored_job() -> Result<Option<(carvepath_engine::job::Job, Value, Value)>, PluginError> {
+fn stored_job() -> Result<Option<(carvepath_engine::job::Job, Value, Value, carvepath_engine::setup::Setup)>, PluginError> {
     // Exporters may only read the design: document.inspect carries its metadata.
     let doc = run("document.inspect", json!({ "timeline": false, "bodies": false }))?;
     // Kept height maps and images live across several metadata keys.
     let cached = doc["metadata"].clone();
     let images = doc["metadata"].clone();
+    let setup = carvepath_engine::setup::stored(&doc["metadata"]);
     match carvepath_engine::job::stored(&doc["metadata"]) {
         None | Some(Value::Null) => Ok(None),
         Some(v) => {
             let job: carvepath_engine::job::Job = serde_json::from_value(v.clone())
                 .map_err(|e| bad("toolpaths", format!("the design's toolpath list can't be read: {e}")))?;
-            Ok((!job.toolpaths.is_empty()).then_some((job, cached, images)))
+            Ok((!job.toolpaths.is_empty()).then_some((job, cached, images, setup)))
         }
     }
 }
 
 /// Write the stored toolpath list, recomputed from the sketches as they are now.
-fn export_job(job: &carvepath_engine::job::Job, options: &Value, cached: &Value, images: &Value) -> Result<String, PluginError> {
+fn export_job(job: &carvepath_engine::job::Job, options: &Value, cached: &Value, images: &Value, setup: &carvepath_engine::setup::Setup) -> Result<String, PluginError> {
     use carvepath_engine::job::{compute, to_machine};
     let safe_z = num(options, "safe_z", 5.0)?;
     let wanted: Vec<String> = options
@@ -188,6 +189,12 @@ fn export_job(job: &carvepath_engine::job::Job, options: &Value, cached: &Value,
         to_machine(&mut o, org, xd, yd).map_err(|e| bad("sketch", format!("{} ({}): {e}", def.name, def.sketch)))?;
         ops.extend(o);
     }
+    // Into the machine's coordinates, from the Job Setup; first, warnings against the material.
+    let mut warnings = Vec::new();
+    if let Some(j) = &setup.job {
+        warnings = carvepath_engine::setup::check_against(&ops, j);
+        carvepath_engine::setup::place(&mut ops, j);
+    }
     // Which tool: all, a number in running order (1, 2, ...), or a tool name.
     let tools = carvepath_engine::ops::job_tools(&ops);
     let only: Option<String> = match options.get("tool").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty() && *s != "all") {
@@ -200,7 +207,13 @@ fn export_job(job: &carvepath_engine::job::Job, options: &Value, cached: &Value,
         },
     };
     let title = if wanted.is_empty() { "Carvepath job".to_string() } else { format!("Carvepath job: {}", wanted.join(", ")) };
-    Ok(carvepath_engine::ops::job_gcode(&ops, &title, safe_z, only.as_deref()))
+    let post = carvepath_engine::setup::Post::from_setup(setup, safe_z);
+    let mut out = String::new();
+    for w in &warnings {
+        out.push_str(&format!("( WARNING: {} )\n", w.replace(['(', ')'], "")));
+    }
+    out.push_str(&carvepath_engine::ops::job_gcode_post(&ops, &title, &post, only.as_deref()));
+    Ok(out)
 }
 
 impl exports::craft::plugin::formats_provider::Guest for Exporter {
@@ -212,7 +225,7 @@ impl exports::craft::plugin::formats_provider::Guest for Exporter {
         };
         // The design's toolpath list when it has one; otherwise V-carve with the options.
         let text = match stored_job()? {
-            Some((job, cached, images)) => export_job(&job, &o, &cached, &images)?,
+            Some((job, cached, images, setup)) => export_job(&job, &o, &cached, &images, &setup)?,
             None => export(&o)?,
         };
         Ok(text.into_bytes())

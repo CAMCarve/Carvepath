@@ -13,7 +13,7 @@ use carvepath_engine::job::{self, compute, compute_relief, InlayPart, Job, Kind,
 use carvepath_engine::relief::{self, FinishParams, RasterDir, ReliefSource, RoughParams};
 use carvepath_engine::image::{self as img, Gray, ImagePlace, ImageRelief, PhotoParams};
 use carvepath_engine::ops::{self, Direction, Operation, PocketStyle, Side, Tool, ToolKind};
-use carvepath_engine::{parse_sketch, Params};
+use carvepath_engine::{parse_sketch, setup, Params};
 
 struct Plugin;
 
@@ -643,6 +643,155 @@ fn manage(p: &Value) -> Result<Value, PluginError> {
     }))
 }
 
+// ------------------------------------------------------------------ setup ----
+
+/// The design's setup, read without parsing the rest of its properties (kept images can be large).
+/// Through document.inspect: the dialog hook runs as a read entry, and SolidCraft 0.50.0 doesn't
+/// mark document.metadata as read-only.
+fn read_setup() -> Result<setup::Setup, PluginError> {
+    let raw = commands::run("document.inspect", &json!({ "timeline": false, "bodies": false }).to_string())?;
+    Ok(setup::stored_in_reply(&raw))
+}
+
+fn write_setup(s: &setup::Setup) -> Result<(), PluginError> {
+    run("document.metadata.set", json!({ "values": { setup::METADATA_KEY: s } }))?;
+    Ok(())
+}
+
+/// An enum's name as the forms spell it.
+fn word<T: serde::Serialize>(v: T) -> String {
+    serde_json::to_value(v).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default()
+}
+
+fn job_setup_from(p: &Value, base: &setup::JobSetup) -> Result<setup::JobSetup, PluginError> {
+    let j = setup::JobSetup {
+        width: num(p, "width", base.width)?,
+        height: num(p, "height", base.height)?,
+        thickness: num(p, "thickness", base.thickness)?,
+        x: num(p, "material_x", base.x)?,
+        y: num(p, "material_y", base.y)?,
+        datum: choice(p, "xy_datum", &word(base.datum), "lower_left, lower_right, upper_left, upper_right, center")?,
+        offset_x: num(p, "datum_offset_x", base.offset_x)?,
+        offset_y: num(p, "datum_offset_y", base.offset_y)?,
+        z_zero: choice(p, "z_zero", &word(base.z_zero), "surface, bed")?,
+    };
+    j.check().map_err(|e| bad("material", e))?;
+    Ok(j)
+}
+
+fn machine_setup_from(p: &Value, base: &setup::MachineSetup) -> Result<setup::MachineSetup, PluginError> {
+    let m = setup::MachineSetup {
+        safe_z: num(p, "safe_z", base.safe_z)?,
+        home_x: num(p, "home_x", base.home_x)?,
+        home_y: num(p, "home_y", base.home_y)?,
+        home_z: num(p, "home_z", base.home_z)?,
+        return_home: flag(p, "return_home", base.return_home),
+        units: choice(p, "units", &word(base.units), "mm, inch")?,
+        tool_change: choice(p, "tool_change", &word(base.tool_change), "pause, m6")?,
+        spindle_delay_s: num(p, "spindle_delay_s", base.spindle_delay_s)?,
+    };
+    m.check().map_err(|e| bad("machine", e))?;
+    Ok(m)
+}
+
+/// Draw the material as a box in a 3D sketch "Job material" (its top on the design's XY plane),
+/// with X and Y arrows at X0 Y0 and a Z mark at Z0, replacing an earlier one.
+fn draw_material(j: &setup::JobSetup) -> Result<Value, PluginError> {
+    const NAME: &str = "Job material";
+    let doc = run("document.inspect", json!({ "timeline": "summary", "bodies": false }))?;
+    if doc["timeline"].as_array().map_or(false, |t| t.iter().any(|f| f["name"].as_str() == Some(NAME))) {
+        run("timeline.delete", json!({ "feature": NAME }))?;
+    }
+    run("sketch.create", json!({ "plane": "XY", "name": NAME }))?;
+    run("sketch.options", json!({ "sketch_3d": true }))?;
+    let (x0, y0, x1, y1, t) = (j.x, j.y, j.x + j.width, j.y + j.height, j.thickness);
+    let rect = |z: f64| vec![[x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z], [x0, y0, z]];
+    let mut lines: Vec<Vec<[f64; 3]>> = vec![rect(0.0), rect(-t)];
+    for (x, y) in [(x0, y0), (x1, y0), (x1, y1), (x0, y1)] {
+        lines.push(vec![[x, y, 0.0], [x, y, -t]]);
+    }
+    let [ox, oy] = j.origin();
+    let oz = -j.z_shift();
+    let a = (j.width.min(j.height) * 0.2).max(1.0);
+    let h = a * 0.25;
+    lines.push(vec![[ox, oy, oz], [ox + a, oy, oz]]);
+    lines.push(vec![[ox + a - h, oy + h * 0.5, oz], [ox + a, oy, oz], [ox + a - h, oy - h * 0.5, oz]]);
+    lines.push(vec![[ox, oy, oz], [ox, oy + a, oz]]);
+    lines.push(vec![[ox - h * 0.5, oy + a - h, oz], [ox, oy + a, oz], [ox + h * 0.5, oy + a - h, oz]]);
+    lines.push(vec![[ox, oy, oz], [ox, oy, oz + a]]);
+    for pts in &lines {
+        run("sketch.line3d", json!({ "points": pts }))?;
+    }
+    run("sketch.finish", json!({}))?;
+    Ok(json!(NAME))
+}
+
+fn job_setup(p: &Value) -> Result<Value, PluginError> {
+    let mut s = read_setup()?;
+    let j = job_setup_from(p, &s.job.unwrap_or_default())?;
+    s.job = Some(j);
+    write_setup(&s)?;
+    let preview = if flag(p, "preview", true) { draw_material(&j)? } else { Value::Null };
+    let [ox, oy] = j.origin();
+    Ok(json!({
+        "material_mm": [j.width, j.height, j.thickness],
+        "material_corner": [j.x, j.y],
+        "x0_y0_at": [ox, oy],
+        "z0": match j.z_zero { setup::ZZero::Surface => "top of the material", setup::ZZero::Bed => "machine bed (underside of the material)" },
+        "preview": preview,
+        "note": "G-code from File › Export now uses this zero; existing toolpaths need no change.",
+    }))
+}
+
+fn machine_setup(p: &Value) -> Result<Value, PluginError> {
+    let mut s = read_setup()?;
+    let m = machine_setup_from(p, &s.machine.unwrap_or_default())?;
+    s.machine = Some(m);
+    write_setup(&s)?;
+    Ok(json!({
+        "safe_z_mm": m.safe_z,
+        "home": [m.home_x, m.home_y, m.home_z],
+        "return_home": m.return_home,
+        "units": word(m.units),
+        "tool_change": word(m.tool_change),
+        "spindle_delay_s": m.spindle_delay_s,
+        "note": if s.job.is_none() { "No Job Setup yet: X0 Y0 is the design's origin and Z0 the material top." } else { "" },
+    }))
+}
+
+impl exports::craft::plugin::dialog_provider::Guest for Plugin {
+    /// Fill the setup forms with what the design has, so reopening one shows the current setup.
+    fn update_fields(entry: String, _values: String) -> Result<String, PluginError> {
+        let s = read_setup()?;
+        let d = |v: Value| json!({ "default": v });
+        let out = match entry.as_str() {
+            "job-setup" => {
+                let j = s.job.unwrap_or_default();
+                let mut o = json!({
+                    "width": d(json!(j.width)), "height": d(json!(j.height)), "thickness": d(json!(j.thickness)),
+                    "material_x": d(json!(j.x)), "material_y": d(json!(j.y)),
+                    "xy_datum": d(json!(word(j.datum))), "datum_offset_x": d(json!(j.offset_x)), "datum_offset_y": d(json!(j.offset_y)),
+                    "z_zero": d(json!(word(j.z_zero))),
+                });
+                if s.job.is_none() {
+                    o["width"]["hint"] = json!("No setup yet: enter your material's size");
+                }
+                o
+            }
+            "machine-setup" => {
+                let m = s.machine.unwrap_or_default();
+                json!({
+                    "safe_z": d(json!(m.safe_z)), "home_x": d(json!(m.home_x)), "home_y": d(json!(m.home_y)), "home_z": d(json!(m.home_z)),
+                    "return_home": d(json!(m.return_home)), "units": d(json!(word(m.units))), "tool_change": d(json!(word(m.tool_change))),
+                    "spindle_delay_s": d(json!(m.spindle_delay_s)),
+                })
+            }
+            _ => json!({}),
+        };
+        Ok(out.to_string())
+    }
+}
+
 impl exports::craft::plugin::entry::Guest for Plugin {
     fn execute(entry: String, params: String) -> Result<String, PluginError> {
         let p: Value = if params.trim().is_empty() {
@@ -659,6 +808,8 @@ impl exports::craft::plugin::entry::Guest for Plugin {
         };
         let out = match kind {
             "toolpaths" => manage(&p)?,
+            "job-setup" => job_setup(&p)?,
+            "machine-setup" => machine_setup(&p)?,
             "carve" | "profile" | "pocket" | "drill" | "chamfer" | "inlay" | "quick-engrave" | "fluting" | "prism" | "thread-milling" => save_toolpath(kind, &p)?,
             "3d-roughing" | "3d-finishing" if text(&p, "image").is_some() => save_image_toolpath(kind, &p)?,
             "3d-roughing" | "3d-finishing" => save_relief(kind, &p)?,
