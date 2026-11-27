@@ -255,7 +255,7 @@ pub fn compute_image(def: &ToolpathDef, g: &crate::image::Gray) -> Result<Vec<Op
         Ok(vec![op])
     };
     let map = |img: &crate::image::ImageRelief, src: &crate::relief::ReliefSource, d: f64| {
-        img.heightmap(g, src.resolution, src.top_offset, d).map_err(|e| Error(format!("{}: {}", def.name, e.0)))
+        img.heightmap_detail(g, src.resolution, src.detail, src.top_offset, d).map_err(|e| Error(format!("{}: {}", def.name, e.0)))
     };
     match &def.kind {
         Kind::Roughing3d(p) => match &p.image {
@@ -269,6 +269,18 @@ pub fn compute_image(def: &ToolpathDef, g: &crate::image::Gray) -> Result<Vec<Op
         Kind::PhotoVcarve(p) => named(crate::image::photo_vcarve(g, p)),
         _ => err(format!("{} is not made from an image", def.name)),
     }
+}
+
+/// The toolpath with the job's modeling resolution applied to its model sampling (3D only;
+/// a toolpath with its own spacing keeps it).
+pub fn with_detail(def: &ToolpathDef, detail: f64) -> ToolpathDef {
+    let mut d = def.clone();
+    match &mut d.kind {
+        Kind::Roughing3d(p) => p.source.detail = detail,
+        Kind::Finishing3d(p) => p.source.detail = detail,
+        _ => {}
+    }
+    d
 }
 
 /// Map an operation from its sketch plane to machine XY. The sketch must lie

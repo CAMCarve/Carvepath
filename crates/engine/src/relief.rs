@@ -28,11 +28,14 @@ pub struct ReliefSource {
     /// Height-map spacing in toolpath mm (0: chosen from the size and tool:
     /// about 600 samples across, no finer than a 24th of the tool).
     pub resolution: f64,
+    /// With an automatic resolution: samples across, relative to the standard 600 (the job's
+    /// modeling resolution).
+    pub detail: f64,
 }
 
 impl Default for ReliefSource {
     fn default() -> Self {
-        ReliefSource { scale: 1.0, z_scale: 1.0, top_offset: 0.0, resolution: 0.0 }
+        ReliefSource { scale: 1.0, z_scale: 1.0, top_offset: 0.0, resolution: 0.0, detail: 1.0 }
     }
 }
 
@@ -88,7 +91,8 @@ impl ReliefSource {
             // About 600 samples across the model, but no finer than a 24th
             // of the tool: detail smaller than that is beyond the tool, and
             // the tool's reach in samples sets the cost.
-            (extent / 600.0).max(tool_diameter / 24.0).max(0.02)
+            let k = if self.detail > 0.0 { self.detail } else { 1.0 };
+            (extent / (600.0 * k)).max(tool_diameter / (24.0 * k)).max(0.02)
         };
         // Keep the sample count bounded.
         let count = |res: f64| ((w * self.scale / res).floor() as usize + 1) * ((h * self.scale / res).floor() as usize + 1);

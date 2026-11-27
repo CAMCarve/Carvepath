@@ -33,10 +33,78 @@ pub enum ZZero {
     Bed,
 }
 
+/// Cut from one side, or from both with the material turned over in between.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum JobType {
+    #[default]
+    SingleSided,
+    DoubleSided,
+}
+
+/// How the material is turned over for side 2: about its X axis (end over end: Y mirrors) or
+/// about its Y axis (side over side: X mirrors).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Flip {
+    #[default]
+    EndOverEnd,
+    SideOverSide,
+}
+
+/// The units the job's forms take. The engine and the design's own data stay in mm.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum JobUnits {
+    #[default]
+    Mm,
+    In,
+}
+
+impl JobUnits {
+    /// mm in one of these units.
+    pub fn mm(self) -> f64 {
+        match self {
+            JobUnits::Mm => 1.0,
+            JobUnits::In => 25.4,
+        }
+    }
+}
+
+/// How finely 3D toolpaths sample their model, unless a toolpath sets its own spacing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Resolution {
+    #[default]
+    Standard,
+    High,
+    VeryHigh,
+}
+
+impl Resolution {
+    /// Samples across the model, relative to Standard's.
+    pub fn detail(self) -> f64 {
+        match self {
+            Resolution::Standard => 1.0,
+            Resolution::High => 1.6,
+            Resolution::VeryHigh => 2.5,
+        }
+    }
+}
+
+/// Which face of the material a toolpath cuts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+pub enum Side {
+    One,
+    Two,
+}
+
 /// The material and where the machine's zero is on it.
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize, Serialize)]
 #[serde(default)]
 pub struct JobSetup {
+    pub job_type: JobType,
+    pub units: JobUnits,
     /// Material size along X and Y, and its thickness, mm.
     pub width: f64,
     pub height: f64,
@@ -45,15 +113,39 @@ pub struct JobSetup {
     pub x: f64,
     pub y: f64,
     pub datum: Datum,
+    /// Whether X0 Y0 is moved from the datum point by the offset.
+    pub use_offset: bool,
     /// X0 Y0 is this far from the datum point, mm.
     pub offset_x: f64,
     pub offset_y: f64,
     pub z_zero: ZZero,
+    /// Double-sided: Z0 is on the same face of the material for both sides (side 1's), rather
+    /// than on whichever face is up.
+    pub zero_same_side: bool,
+    /// Double-sided: how the material is turned over.
+    pub flip: Flip,
+    pub resolution: Resolution,
 }
 
 impl Default for JobSetup {
     fn default() -> Self {
-        JobSetup { width: 300.0, height: 200.0, thickness: 18.0, x: 0.0, y: 0.0, datum: Datum::LowerLeft, offset_x: 0.0, offset_y: 0.0, z_zero: ZZero::Surface }
+        JobSetup {
+            job_type: JobType::SingleSided,
+            units: JobUnits::Mm,
+            width: 300.0,
+            height: 200.0,
+            thickness: 18.0,
+            x: 0.0,
+            y: 0.0,
+            datum: Datum::LowerLeft,
+            use_offset: false,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            z_zero: ZZero::Surface,
+            zero_same_side: false,
+            flip: Flip::EndOverEnd,
+            resolution: Resolution::Standard,
+        }
     }
 }
 
@@ -67,13 +159,35 @@ impl JobSetup {
             Datum::UpperRight => (1.0, 1.0),
             Datum::Center => (0.5, 0.5),
         };
-        [self.x + fx * self.width + self.offset_x, self.y + fy * self.height + self.offset_y]
+        let (ox, oy) = if self.use_offset { (self.offset_x, self.offset_y) } else { (0.0, 0.0) };
+        [self.x + fx * self.width + ox, self.y + fy * self.height + oy]
     }
-    /// What to add to a Z measured from the material top to get machine Z.
+    /// What to add to a Z measured from the top of side 1 to get machine Z.
     pub fn z_shift(&self) -> f64 {
-        match self.z_zero {
+        self.z_shift_for(Side::One)
+    }
+    /// What to add to a Z measured from the face being cut (the one facing up) to get machine Z.
+    /// With `zero_same_side`, Z0 stays on the face it is on for side 1, which is underneath for
+    /// side 2 (Z0 on the surface) or on top (Z0 on the bed).
+    pub fn z_shift_for(&self, side: Side) -> f64 {
+        let normal = match self.z_zero {
             ZZero::Surface => 0.0,
             ZZero::Bed => self.thickness,
+        };
+        match side {
+            Side::Two if self.double_sided() && self.zero_same_side => self.thickness - normal,
+            _ => normal,
+        }
+    }
+    pub fn double_sided(&self) -> bool {
+        self.job_type == JobType::DoubleSided
+    }
+    /// A design point on side 2, as the machine sees it once the material is turned over:
+    /// mirrored across the material's middle.
+    pub fn flipped(&self, p: [f64; 2]) -> [f64; 2] {
+        match self.flip {
+            Flip::EndOverEnd => [p[0], 2.0 * self.y + self.height - p[1]],
+            Flip::SideOverSide => [2.0 * self.x + self.width - p[0], p[1]],
         }
     }
     pub fn check(&self) -> Result<(), String> {
@@ -176,15 +290,23 @@ pub fn stored_in_reply(reply: &str) -> Setup {
     serde_json::Deserializer::from_str(rest).into_iter::<Setup>().next().and_then(Result::ok).unwrap_or_default()
 }
 
-/// Move operations from design coordinates (Z0 on the material top) to the machine's.
+/// Move side-1 operations from design coordinates (Z0 on the material top) to the machine's.
 pub fn place(ops: &mut [Operation], job: &JobSetup) {
+    place_side(ops, job, Side::One);
+}
+
+/// Move operations for one side from design coordinates to the machine's. Their XY are design
+/// XY (as seen from above, side 1 up) and Z is measured from the face being cut. Side 2 is
+/// mirrored for the turned-over material, so the same datum point lands on the turned material.
+pub fn place_side(ops: &mut [Operation], job: &JobSetup, side: Side) {
     let [x0, y0] = job.origin();
-    let dz = job.z_shift();
+    let dz = job.z_shift_for(side);
     for o in ops {
         for p in &mut o.passes {
             for m in &mut p.moves {
-                m.to[0] -= x0;
-                m.to[1] -= y0;
+                let [x, y] = if side == Side::Two { job.flipped([m.to[0], m.to[1]]) } else { [m.to[0], m.to[1]] };
+                m.to[0] = x - x0;
+                m.to[1] = y - y0;
                 m.to[2] += dz;
             }
         }
@@ -240,6 +362,19 @@ pub struct Post {
 }
 
 impl Post {
+    /// With Z0 on the face for `side` (see [`JobSetup::z_shift_for`]).
+    pub fn for_side(setup: &Setup, fallback_safe_z: f64, side: Side) -> Post {
+        let mut post = Post::from_setup(setup, fallback_safe_z);
+        if let Some(j) = setup.job {
+            let d = j.z_shift_for(side) - j.z_shift();
+            post.safe_z += d;
+            post.surface_z += d;
+            if let Some(h) = post.home.as_mut() {
+                h[2] += d;
+            }
+        }
+        post
+    }
     /// The program as Carvepath has always written it: mm, Z0 on the material top, no home moves.
     pub fn plain(safe_z: f64) -> Post {
         Post { safe_z, home: None, return_home: false, units: Units::Mm, tool_change: ToolChange::Pause, spindle_delay_s: 0.0, z_zero: ZZero::Surface, surface_z: 0.0 }

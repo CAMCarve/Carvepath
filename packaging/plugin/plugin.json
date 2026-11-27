@@ -1,7 +1,7 @@
 {
   "id": "carvepath",
   "name": "Carvepath",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "description": "CNC router toolpaths kept in the design, with the job's material, zero and machine setup: V-carve, inlay, profile, pocket, drilling, chamfer, engraving, fluting, prism, thread milling, 3D roughing and finishing, photo V-carving.",
   "capabilities": [
     "commands@0.2",
@@ -49,34 +49,93 @@
         "dialog_hook": true,
         "input_schema": {
           "type": "object",
+          "x-solidcraft-field-order": "declared",
           "properties": {
+            "job_type": {
+              "type": "string",
+              "default": "single_sided",
+              "oneOf": [
+                {
+                  "const": "single_sided",
+                  "title": "Single sided"
+                },
+                {
+                  "const": "double_sided",
+                  "title": "Double sided"
+                }
+              ],
+              "description": "Cut from the top only, or from both sides, turning the material over in between",
+              "x-solidcraft-section": "Job Type",
+              "title": "Job type"
+            },
+            "units": {
+              "type": "string",
+              "default": "mm",
+              "oneOf": [
+                {
+                  "const": "mm",
+                  "title": "mm"
+                },
+                {
+                  "const": "in",
+                  "title": "in"
+                }
+              ],
+              "description": "Units for the job's sizes; every Carvepath form then takes these units",
+              "x-solidcraft-section": "Job Size",
+              "title": "Units"
+            },
             "width": {
               "type": "number",
               "default": 300,
-              "description": "Material width, along X, mm"
+              "description": "Width (X)",
+              "x-solidcraft-unit-from": "units",
+              "title": "Width (X)"
             },
             "height": {
               "type": "number",
               "default": 200,
-              "description": "Material height, along Y, mm"
+              "description": "Height (Y)",
+              "x-solidcraft-unit-from": "units",
+              "title": "Height (Y)"
             },
             "thickness": {
               "type": "number",
               "default": 18,
-              "description": "Material thickness, mm"
+              "description": "Thickness (Z)",
+              "x-solidcraft-unit-from": "units",
+              "title": "Thickness (Z)"
             },
-            "material_x": {
-              "type": "number",
-              "default": 0,
-              "description": "Material's lower-left corner in the design, X, mm"
+            "z_zero": {
+              "type": "string",
+              "default": "surface",
+              "oneOf": [
+                {
+                  "const": "surface",
+                  "title": "Material surface"
+                },
+                {
+                  "const": "bed",
+                  "title": "Machine bed"
+                }
+              ],
+              "description": "Where Z0 is: where you touch off the tool",
+              "x-solidcraft-section": "Z Zero Position",
+              "title": "Z zero"
             },
-            "material_y": {
-              "type": "number",
-              "default": 0,
-              "description": "Material's lower-left corner in the design, Y, mm"
+            "zero_same_side": {
+              "type": "boolean",
+              "default": false,
+              "description": "Zero off the same side: keep Z0 on side 1's face for side 2 too",
+              "x-solidcraft-visible-when": {
+                "field": "job_type",
+                "eq": "double_sided"
+              },
+              "title": "Zero off same side"
             },
             "xy_datum": {
               "type": "string",
+              "default": "lower_left",
               "oneOf": [
                 {
                   "const": "lower_left",
@@ -99,38 +158,101 @@
                   "title": "Center"
                 }
               ],
-              "default": "lower_left",
-              "description": "Where X0 Y0 is on the material: where you zero X and Y on the machine"
+              "description": "Where X0 Y0 is on the material: where you zero X and Y",
+              "x-solidcraft-section": "XY Datum Position",
+              "title": "XY datum"
+            },
+            "use_offset": {
+              "type": "boolean",
+              "default": false,
+              "description": "Use an offset from that point",
+              "title": "Use offset"
             },
             "datum_offset_x": {
               "type": "number",
               "default": 0,
-              "description": "Move X0 this far from that point, mm"
+              "description": "Offset X",
+              "x-solidcraft-unit-from": "units",
+              "x-solidcraft-visible-when": {
+                "field": "use_offset",
+                "eq": true
+              },
+              "title": "Offset X"
             },
             "datum_offset_y": {
               "type": "number",
               "default": 0,
-              "description": "Move Y0 this far from that point, mm"
+              "description": "Offset Y",
+              "x-solidcraft-unit-from": "units",
+              "x-solidcraft-visible-when": {
+                "field": "use_offset",
+                "eq": true
+              },
+              "title": "Offset Y"
             },
-            "z_zero": {
+            "flip": {
               "type": "string",
+              "default": "end_over_end",
               "oneOf": [
                 {
-                  "const": "surface",
-                  "title": "Top of the material"
+                  "const": "end_over_end",
+                  "title": "End over end (about the X axis)"
                 },
                 {
-                  "const": "bed",
-                  "title": "Machine bed"
+                  "const": "side_over_side",
+                  "title": "Side over side (about the Y axis)"
                 }
               ],
-              "default": "surface",
-              "description": "Where Z0 is: where you touch off the tool"
+              "description": "How the material is turned over for side 2",
+              "x-solidcraft-section": "Flip Direction Between Sides",
+              "x-solidcraft-visible-when": {
+                "field": "job_type",
+                "eq": "double_sided"
+              },
+              "title": "Flip direction"
+            },
+            "material_x": {
+              "type": "number",
+              "default": 0,
+              "description": "Where the material's lower-left corner is in the design, X",
+              "x-solidcraft-unit-from": "units",
+              "x-solidcraft-section": "Material Position in the Design",
+              "title": "Corner X"
+            },
+            "material_y": {
+              "type": "number",
+              "default": 0,
+              "description": "Where the material's lower-left corner is in the design, Y",
+              "x-solidcraft-unit-from": "units",
+              "title": "Corner Y"
+            },
+            "resolution": {
+              "type": "string",
+              "default": "standard",
+              "oneOf": [
+                {
+                  "const": "standard",
+                  "title": "Standard (fastest)"
+                },
+                {
+                  "const": "high",
+                  "title": "High (slower)"
+                },
+                {
+                  "const": "very_high",
+                  "title": "Very high (slowest)"
+                }
+              ],
+              "description": "How finely 3D toolpaths sample their model, unless a toolpath sets its own spacing",
+              "x-solidcraft-section": "Modeling Resolution",
+              "title": "Resolution"
             },
             "preview": {
               "type": "boolean",
               "default": true,
-              "description": "Draw the material and its zero as a 3D sketch"
+              "description": "Draw the material and its zero as a 3D sketch",
+              "x-solidcraft-section": "",
+              "title": "Draw the material"
             }
           },
           "x-solidcraft-icon": "icons/job-setup.svg"
@@ -157,27 +279,32 @@
             "safe_z": {
               "type": "number",
               "default": 5,
-              "description": "Rapid moves clear the material top by this much, mm"
+              "description": "Rapid moves clear the material top by this much, mm",
+              "title": "Safe Z"
             },
             "home_x": {
               "type": "number",
               "default": 0,
-              "description": "Home position X, from X0, mm"
+              "description": "Home position X, from X0, mm",
+              "title": "Home X"
             },
             "home_y": {
               "type": "number",
               "default": 0,
-              "description": "Home position Y, from Y0, mm"
+              "description": "Home position Y, from Y0, mm",
+              "title": "Home Y"
             },
             "home_z": {
               "type": "number",
               "default": 20,
-              "description": "Home position Z, above the material top, mm"
+              "description": "Home position Z, above the material top, mm",
+              "title": "Home Z"
             },
             "return_home": {
               "type": "boolean",
               "default": true,
-              "description": "Go back to the home position at the end"
+              "description": "Go back to the home position at the end",
+              "title": "Return home at the end"
             },
             "units": {
               "type": "string",
@@ -192,7 +319,8 @@
                 }
               ],
               "default": "mm",
-              "description": "Units the program is written in"
+              "description": "Units the program is written in",
+              "title": "Output units"
             },
             "tool_change": {
               "type": "string",
@@ -207,15 +335,18 @@
                 }
               ],
               "default": "pause",
-              "description": "How tool changes are written"
+              "description": "How tool changes are written",
+              "title": "Tool change"
             },
             "spindle_delay_s": {
               "type": "number",
               "default": 0,
-              "description": "Wait after starting the spindle, seconds"
+              "description": "Wait after starting the spindle, seconds",
+              "title": "Spindle start wait (s)"
             }
           },
-          "x-solidcraft-icon": "icons/machine-setup.svg"
+          "x-solidcraft-icon": "icons/machine-setup.svg",
+          "x-solidcraft-field-order": "declared"
         },
         "slots": [
           {
@@ -235,73 +366,142 @@
         "input_schema": {
           "type": "object",
           "properties": {
+            "units": {
+              "type": "string",
+              "default": "mm",
+              "oneOf": [
+                {
+                  "const": "mm",
+                  "title": "Millimetres"
+                },
+                {
+                  "const": "in",
+                  "title": "Inches"
+                }
+              ],
+              "description": "Units for this form's lengths and feeds (the Job Setup's, unless changed here)"
+            },
             "name": {
               "type": "string",
               "default": "",
-              "description": "Toolpath name (empty: a new one, e.g. 'Profile 2'; an existing name replaces that toolpath)"
+              "description": "Toolpath name (empty: a new one, e.g. 'Profile 2'; an existing name replaces that toolpath)",
+              "title": "Name"
             },
             "sketch": {
               "type": "string",
               "default": "",
-              "description": "Sketch to cut (empty: the one being edited, or the only suitable sketch)"
+              "description": "Sketch to cut (empty: the one being edited, or the only suitable sketch)",
+              "title": "Sketch"
             },
             "bit_angle_deg": {
               "type": "number",
               "default": 60,
-              "description": "V-bit included angle, degrees"
+              "description": "V-bit included angle, degrees",
+              "title": "V-bit angle (°)"
             },
             "max_depth": {
               "type": "number",
               "default": 3,
-              "description": "Flat depth: deepest cut, mm"
+              "description": "Flat depth: deepest cut",
+              "x-solidcraft-unit-from": "units",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 0.1181
+                }
+              ],
+              "title": "Max depth"
             },
             "flat_tool_diameter": {
               "type": "number",
               "default": 0,
-              "description": "Flat end mill for clearing wide floors, mm (0: V-bit only)"
+              "description": "Flat end mill for clearing wide floors (0: V-bit only)",
+              "x-solidcraft-unit-from": "units",
+              "title": "Clearing tool diameter"
             },
             "stepover": {
               "type": "number",
               "default": 0.4,
-              "description": "Clearing step-over, fraction of the end mill's diameter"
+              "description": "Clearing step-over, fraction of the end mill's diameter",
+              "title": "Stepover"
             },
             "stepdown": {
               "type": "number",
               "default": 0,
-              "description": "Clearing depth per layer, mm (0: full depth at once)"
+              "description": "Clearing depth per layer (0: full depth at once)",
+              "x-solidcraft-unit-from": "units",
+              "title": "Stepdown"
             },
             "floor_ridge": {
               "type": "number",
               "default": 0.1,
-              "description": "Highest ridge the V-bit may leave on floors too narrow for the end mill, mm"
+              "description": "Highest ridge the V-bit may leave on floors too narrow for the end mill",
+              "x-solidcraft-unit-from": "units",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 0.0039
+                }
+              ],
+              "title": "Floor ridge"
             },
             "ramp_angle_deg": {
               "type": "number",
               "default": 3,
-              "description": "End mill ramp-in angle, degrees (0: plunge)"
+              "description": "End mill ramp-in angle, degrees (0: plunge)",
+              "title": "Ramp angle (°)"
             },
             "feed": {
               "type": "number",
               "default": 1000,
-              "description": "Cutting feed, mm/min"
+              "description": "Cutting feed, per minute",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 39.4
+                }
+              ],
+              "title": "Feed rate"
             },
             "plunge_feed": {
               "type": "number",
               "default": 300,
-              "description": "Plunge feed, mm/min"
+              "description": "Plunge feed, per minute",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 11.8
+                }
+              ],
+              "title": "Plunge rate"
             },
             "rpm": {
               "type": "number",
               "default": 18000,
-              "description": "Spindle speed, rpm"
+              "description": "Spindle speed, rpm",
+              "title": "Spindle speed (rpm)"
             },
             "preview": {
               "type": "boolean",
               "default": true,
-              "description": "Draw the toolpath as a 3D sketch"
+              "description": "Draw the toolpath as a 3D sketch",
+              "title": "Draw the toolpath"
             }
           },
-          "x-solidcraft-icon": "icons/v-carve.svg"
+          "x-solidcraft-icon": "icons/v-carve.svg",
+          "x-solidcraft-field-order": "declared"
         },
         "slots": [
           {
@@ -312,7 +512,8 @@
             "kind": "menu",
             "name": "V-carve"
           }
-        ]
+        ],
+        "dialog_hook": true
       },
       {
         "name": "profile",
@@ -321,30 +522,80 @@
         "input_schema": {
           "type": "object",
           "properties": {
+            "units": {
+              "type": "string",
+              "default": "mm",
+              "oneOf": [
+                {
+                  "const": "mm",
+                  "title": "Millimetres"
+                },
+                {
+                  "const": "in",
+                  "title": "Inches"
+                }
+              ],
+              "description": "Units for this form's lengths and feeds (the Job Setup's, unless changed here)"
+            },
             "name": {
               "type": "string",
               "default": "",
-              "description": "Toolpath name (empty: a new one, e.g. 'Profile 2'; an existing name replaces that toolpath)"
+              "description": "Toolpath name (empty: a new one, e.g. 'Profile 2'; an existing name replaces that toolpath)",
+              "title": "Name"
             },
             "sketch": {
               "type": "string",
               "default": "",
-              "description": "Sketch to cut (empty: the one being edited, or the only suitable sketch)"
+              "description": "Sketch to cut (empty: the one being edited, or the only suitable sketch)",
+              "title": "Sketch"
             },
             "tool_diameter": {
               "type": "number",
               "default": 3.175,
-              "description": "End mill diameter, mm"
+              "description": "End mill diameter",
+              "x-solidcraft-unit-from": "units",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 0.125
+                }
+              ],
+              "title": "Tool diameter"
             },
             "pass_depth": {
               "type": "number",
               "default": 1.5,
-              "description": "Deepest cut per pass, mm"
+              "description": "Deepest cut per pass",
+              "x-solidcraft-unit-from": "units",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 0.0591
+                }
+              ],
+              "title": "Pass depth"
             },
             "depth": {
               "type": "number",
               "default": 6,
-              "description": "Cut depth, mm"
+              "description": "Cut depth",
+              "x-solidcraft-unit-from": "units",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 0.2362
+                }
+              ],
+              "title": "Depth"
             },
             "side": {
               "type": "string",
@@ -354,7 +605,8 @@
                 "on"
               ],
               "default": "outside",
-              "description": "Outside the shape (cut a part out), inside (cut a hole), or on the line"
+              "description": "Outside the shape (cut a part out), inside (cut a hole), or on the line",
+              "title": "Side"
             },
             "direction": {
               "type": "string",
@@ -363,55 +615,105 @@
                 "conventional"
               ],
               "default": "climb",
-              "description": "Cutting direction (clockwise spindle)"
+              "description": "Cutting direction (clockwise spindle)",
+              "title": "Direction"
             },
             "allowance": {
               "type": "number",
               "default": 0,
-              "description": "Material left on the part, mm"
+              "description": "Material left on the part",
+              "x-solidcraft-unit-from": "units",
+              "title": "Allowance"
             },
             "ramp_angle_deg": {
               "type": "number",
               "default": 3,
-              "description": "Ramp-in angle along the path, degrees (0: plunge)"
+              "description": "Ramp-in angle along the path, degrees (0: plunge)",
+              "title": "Ramp angle (°)"
             },
             "tabs": {
               "type": "number",
               "default": 0,
-              "description": "Holding tabs per closed shape (0: none)"
+              "description": "Holding tabs per closed shape (0: none)",
+              "title": "Tabs"
             },
             "tab_length": {
               "type": "number",
               "default": 6,
-              "description": "Tab length, mm"
+              "description": "Tab length",
+              "x-solidcraft-unit-from": "units",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 0.2362
+                }
+              ],
+              "title": "Tab length"
             },
             "tab_thickness": {
               "type": "number",
               "default": 1.5,
-              "description": "Tab thickness above the bottom of the cut, mm"
+              "description": "Tab thickness above the bottom of the cut",
+              "x-solidcraft-unit-from": "units",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 0.0591
+                }
+              ],
+              "title": "Tab thickness"
             },
             "feed": {
               "type": "number",
               "default": 1000,
-              "description": "Cutting feed, mm/min"
+              "description": "Cutting feed, per minute",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 39.4
+                }
+              ],
+              "title": "Feed rate"
             },
             "plunge_feed": {
               "type": "number",
               "default": 300,
-              "description": "Plunge feed, mm/min"
+              "description": "Plunge feed, per minute",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 11.8
+                }
+              ],
+              "title": "Plunge rate"
             },
             "rpm": {
               "type": "number",
               "default": 18000,
-              "description": "Spindle speed, rpm"
+              "description": "Spindle speed, rpm",
+              "title": "Spindle speed (rpm)"
             },
             "preview": {
               "type": "boolean",
               "default": true,
-              "description": "Draw the toolpath as a 3D sketch"
+              "description": "Draw the toolpath as a 3D sketch",
+              "title": "Draw the toolpath"
             }
           },
-          "x-solidcraft-icon": "icons/profile.svg"
+          "x-solidcraft-icon": "icons/profile.svg",
+          "x-solidcraft-field-order": "declared"
         },
         "slots": [
           {
@@ -422,7 +724,8 @@
             "kind": "menu",
             "name": "Profile"
           }
-        ]
+        ],
+        "dialog_hook": true
       },
       {
         "name": "pocket",
@@ -431,30 +734,80 @@
         "input_schema": {
           "type": "object",
           "properties": {
+            "units": {
+              "type": "string",
+              "default": "mm",
+              "oneOf": [
+                {
+                  "const": "mm",
+                  "title": "Millimetres"
+                },
+                {
+                  "const": "in",
+                  "title": "Inches"
+                }
+              ],
+              "description": "Units for this form's lengths and feeds (the Job Setup's, unless changed here)"
+            },
             "name": {
               "type": "string",
               "default": "",
-              "description": "Toolpath name (empty: a new one, e.g. 'Profile 2'; an existing name replaces that toolpath)"
+              "description": "Toolpath name (empty: a new one, e.g. 'Profile 2'; an existing name replaces that toolpath)",
+              "title": "Name"
             },
             "sketch": {
               "type": "string",
               "default": "",
-              "description": "Sketch to cut (empty: the one being edited, or the only suitable sketch)"
+              "description": "Sketch to cut (empty: the one being edited, or the only suitable sketch)",
+              "title": "Sketch"
             },
             "tool_diameter": {
               "type": "number",
               "default": 3.175,
-              "description": "End mill diameter, mm"
+              "description": "End mill diameter",
+              "x-solidcraft-unit-from": "units",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 0.125
+                }
+              ],
+              "title": "Tool diameter"
             },
             "pass_depth": {
               "type": "number",
               "default": 1.5,
-              "description": "Deepest cut per pass, mm"
+              "description": "Deepest cut per pass",
+              "x-solidcraft-unit-from": "units",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 0.0591
+                }
+              ],
+              "title": "Pass depth"
             },
             "depth": {
               "type": "number",
               "default": 3,
-              "description": "Pocket depth, mm"
+              "description": "Pocket depth",
+              "x-solidcraft-unit-from": "units",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 0.1181
+                }
+              ],
+              "title": "Depth"
             },
             "style": {
               "type": "string",
@@ -463,50 +816,79 @@
                 "raster"
               ],
               "default": "offset",
-              "description": "Offset: loops following the outline. Raster: back-and-forth lines, then a pass around the edge"
+              "description": "Offset: loops following the outline. Raster: back-and-forth lines, then a pass around the edge",
+              "title": "Style"
             },
             "raster_angle_deg": {
               "type": "number",
               "default": 0,
-              "description": "Raster line angle, degrees"
+              "description": "Raster line angle, degrees",
+              "title": "Raster angle (°)"
             },
             "stepover": {
               "type": "number",
               "default": 0.4,
-              "description": "Step-over, fraction of the tool diameter"
+              "description": "Step-over, fraction of the tool diameter",
+              "title": "Stepover"
             },
             "allowance": {
               "type": "number",
               "default": 0,
-              "description": "Material left on the walls, mm"
+              "description": "Material left on the walls",
+              "x-solidcraft-unit-from": "units",
+              "title": "Allowance"
             },
             "ramp_angle_deg": {
               "type": "number",
               "default": 3,
-              "description": "Ramp-in angle, degrees (0: plunge)"
+              "description": "Ramp-in angle, degrees (0: plunge)",
+              "title": "Ramp angle (°)"
             },
             "feed": {
               "type": "number",
               "default": 1000,
-              "description": "Cutting feed, mm/min"
+              "description": "Cutting feed, per minute",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 39.4
+                }
+              ],
+              "title": "Feed rate"
             },
             "plunge_feed": {
               "type": "number",
               "default": 300,
-              "description": "Plunge feed, mm/min"
+              "description": "Plunge feed, per minute",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 11.8
+                }
+              ],
+              "title": "Plunge rate"
             },
             "rpm": {
               "type": "number",
               "default": 18000,
-              "description": "Spindle speed, rpm"
+              "description": "Spindle speed, rpm",
+              "title": "Spindle speed (rpm)"
             },
             "preview": {
               "type": "boolean",
               "default": true,
-              "description": "Draw the toolpath as a 3D sketch"
+              "description": "Draw the toolpath as a 3D sketch",
+              "title": "Draw the toolpath"
             }
           },
-          "x-solidcraft-icon": "icons/pocket.svg"
+          "x-solidcraft-icon": "icons/pocket.svg",
+          "x-solidcraft-field-order": "declared"
         },
         "slots": [
           {
@@ -517,7 +899,8 @@
             "kind": "menu",
             "name": "Pocket"
           }
-        ]
+        ],
+        "dialog_hook": true
       },
       {
         "name": "drilling",
@@ -526,73 +909,152 @@
         "input_schema": {
           "type": "object",
           "properties": {
+            "units": {
+              "type": "string",
+              "default": "mm",
+              "oneOf": [
+                {
+                  "const": "mm",
+                  "title": "Millimetres"
+                },
+                {
+                  "const": "in",
+                  "title": "Inches"
+                }
+              ],
+              "description": "Units for this form's lengths and feeds (the Job Setup's, unless changed here)"
+            },
             "name": {
               "type": "string",
               "default": "",
-              "description": "Toolpath name (empty: a new one, e.g. 'Profile 2'; an existing name replaces that toolpath)"
+              "description": "Toolpath name (empty: a new one, e.g. 'Profile 2'; an existing name replaces that toolpath)",
+              "title": "Name"
             },
             "sketch": {
               "type": "string",
               "default": "",
-              "description": "Sketch to cut (empty: the one being edited, or the only suitable sketch)"
+              "description": "Sketch to cut (empty: the one being edited, or the only suitable sketch)",
+              "title": "Sketch"
             },
             "tool_diameter": {
               "type": "number",
               "default": 3,
-              "description": "Drill diameter, mm"
+              "description": "Drill diameter",
+              "x-solidcraft-unit-from": "units",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 0.1181
+                }
+              ],
+              "title": "Tool diameter"
             },
             "depth": {
               "type": "number",
               "default": 6,
-              "description": "Hole depth, mm"
+              "description": "Hole depth",
+              "x-solidcraft-unit-from": "units",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 0.2362
+                }
+              ],
+              "title": "Depth"
             },
             "peck": {
               "type": "number",
               "default": 2,
-              "description": "Peck depth, mm (0: in one go)"
+              "description": "Peck depth (0: in one go)",
+              "x-solidcraft-unit-from": "units",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 0.0787
+                }
+              ],
+              "title": "Peck"
             },
             "full_retract": {
               "type": "boolean",
               "default": true,
-              "description": "Lift clear of the hole after each peck (off: lift 0.5 mm to break the chip)"
+              "description": "Lift clear of the hole after each peck (off: lift 0.5 mm to break the chip)",
+              "title": "Full retract"
             },
             "dwell_s": {
               "type": "number",
               "default": 0,
-              "description": "Pause at the bottom, seconds"
+              "description": "Pause at the bottom, seconds",
+              "title": "Dwell (s)"
             },
             "min_diameter": {
               "type": "number",
               "default": 0,
-              "description": "Only circles at least this diameter, mm (0: no limit)"
+              "description": "Only circles at least this diameter (0: no limit)",
+              "x-solidcraft-unit-from": "units",
+              "title": "Min diameter"
             },
             "max_diameter": {
               "type": "number",
               "default": 0,
-              "description": "Only circles at most this diameter, mm (0: no limit)"
+              "description": "Only circles at most this diameter (0: no limit)",
+              "x-solidcraft-unit-from": "units",
+              "title": "Max diameter"
             },
             "feed": {
               "type": "number",
               "default": 300,
-              "description": "Drilling feed, mm/min"
+              "description": "Drilling feed, per minute",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 11.8
+                }
+              ],
+              "title": "Feed rate"
             },
             "plunge_feed": {
               "type": "number",
               "default": 300,
-              "description": "Drilling feed, mm/min"
+              "description": "Drilling feed, per minute",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 11.8
+                }
+              ],
+              "title": "Plunge rate"
             },
             "rpm": {
               "type": "number",
               "default": 18000,
-              "description": "Spindle speed, rpm"
+              "description": "Spindle speed, rpm",
+              "title": "Spindle speed (rpm)"
             },
             "preview": {
               "type": "boolean",
               "default": true,
-              "description": "Draw the toolpath as a 3D sketch"
+              "description": "Draw the toolpath as a 3D sketch",
+              "title": "Draw the toolpath"
             }
           },
-          "x-solidcraft-icon": "icons/drilling.svg"
+          "x-solidcraft-icon": "icons/drilling.svg",
+          "x-solidcraft-field-order": "declared"
         },
         "slots": [
           {
@@ -603,7 +1065,8 @@
             "kind": "menu",
             "name": "Drilling"
           }
-        ]
+        ],
+        "dialog_hook": true
       },
       {
         "name": "chamfer",
@@ -612,30 +1075,61 @@
         "input_schema": {
           "type": "object",
           "properties": {
+            "units": {
+              "type": "string",
+              "default": "mm",
+              "oneOf": [
+                {
+                  "const": "mm",
+                  "title": "Millimetres"
+                },
+                {
+                  "const": "in",
+                  "title": "Inches"
+                }
+              ],
+              "description": "Units for this form's lengths and feeds (the Job Setup's, unless changed here)"
+            },
             "name": {
               "type": "string",
               "default": "",
-              "description": "Toolpath name (empty: a new one, e.g. 'Profile 2'; an existing name replaces that toolpath)"
+              "description": "Toolpath name (empty: a new one, e.g. 'Profile 2'; an existing name replaces that toolpath)",
+              "title": "Name"
             },
             "sketch": {
               "type": "string",
               "default": "",
-              "description": "Sketch to cut (empty: the one being edited, or the only suitable sketch)"
+              "description": "Sketch to cut (empty: the one being edited, or the only suitable sketch)",
+              "title": "Sketch"
             },
             "bit_angle_deg": {
               "type": "number",
               "default": 90,
-              "description": "V-bit included angle, degrees"
+              "description": "V-bit included angle, degrees",
+              "title": "V-bit angle (°)"
             },
             "tip_diameter": {
               "type": "number",
               "default": 0,
-              "description": "V-bit flat tip diameter, mm"
+              "description": "V-bit flat tip diameter",
+              "x-solidcraft-unit-from": "units",
+              "title": "Tip diameter"
             },
             "width": {
               "type": "number",
               "default": 1,
-              "description": "Chamfer width across the top, mm"
+              "description": "Chamfer width across the top",
+              "x-solidcraft-unit-from": "units",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 0.0394
+                }
+              ],
+              "title": "Width"
             },
             "side": {
               "type": "string",
@@ -644,7 +1138,8 @@
                 "inside"
               ],
               "default": "outside",
-              "description": "Outside: edges of a part. Inside: edges of a hole or pocket"
+              "description": "Outside: edges of a part. Inside: edges of a hole or pocket",
+              "title": "Side"
             },
             "direction": {
               "type": "string",
@@ -653,35 +1148,70 @@
                 "conventional"
               ],
               "default": "climb",
-              "description": "Cutting direction (clockwise spindle)"
+              "description": "Cutting direction (clockwise spindle)",
+              "title": "Direction"
             },
             "pass_depth": {
               "type": "number",
               "default": 3,
-              "description": "Deepest cut per pass, mm"
+              "description": "Deepest cut per pass",
+              "x-solidcraft-unit-from": "units",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 0.1181
+                }
+              ],
+              "title": "Pass depth"
             },
             "feed": {
               "type": "number",
               "default": 1000,
-              "description": "Cutting feed, mm/min"
+              "description": "Cutting feed, per minute",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 39.4
+                }
+              ],
+              "title": "Feed rate"
             },
             "plunge_feed": {
               "type": "number",
               "default": 300,
-              "description": "Plunge feed, mm/min"
+              "description": "Plunge feed, per minute",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 11.8
+                }
+              ],
+              "title": "Plunge rate"
             },
             "rpm": {
               "type": "number",
               "default": 18000,
-              "description": "Spindle speed, rpm"
+              "description": "Spindle speed, rpm",
+              "title": "Spindle speed (rpm)"
             },
             "preview": {
               "type": "boolean",
               "default": true,
-              "description": "Draw the toolpath as a 3D sketch"
+              "description": "Draw the toolpath as a 3D sketch",
+              "title": "Draw the toolpath"
             }
           },
-          "x-solidcraft-icon": "icons/chamfer.svg"
+          "x-solidcraft-icon": "icons/chamfer.svg",
+          "x-solidcraft-field-order": "declared"
         },
         "slots": [
           {
@@ -692,7 +1222,8 @@
             "kind": "menu",
             "name": "Chamfer"
           }
-        ]
+        ],
+        "dialog_hook": true
       },
       {
         "name": "v-carve-inlay",
@@ -701,15 +1232,32 @@
         "input_schema": {
           "type": "object",
           "properties": {
+            "units": {
+              "type": "string",
+              "default": "mm",
+              "oneOf": [
+                {
+                  "const": "mm",
+                  "title": "Millimetres"
+                },
+                {
+                  "const": "in",
+                  "title": "Inches"
+                }
+              ],
+              "description": "Units for this form's lengths and feeds (the Job Setup's, unless changed here)"
+            },
             "name": {
               "type": "string",
               "default": "",
-              "description": "Toolpath name (empty: a new one, e.g. 'Profile 2'; an existing name replaces that toolpath)"
+              "description": "Toolpath name (empty: a new one, e.g. 'Profile 2'; an existing name replaces that toolpath)",
+              "title": "Name"
             },
             "sketch": {
               "type": "string",
               "default": "",
-              "description": "Sketch to cut (empty: the one being edited, or the only suitable sketch)"
+              "description": "Sketch to cut (empty: the one being edited, or the only suitable sketch)",
+              "title": "Sketch"
             },
             "part": {
               "type": "string",
@@ -719,80 +1267,175 @@
                 "male"
               ],
               "default": "both",
-              "description": "Which part: the pocket (female), the plug (male, mirrored), or both"
+              "description": "Which part: the pocket (female), the plug (male, mirrored), or both",
+              "title": "Part"
             },
             "bit_angle_deg": {
               "type": "number",
               "default": 60,
-              "description": "V-bit included angle, degrees"
+              "description": "V-bit included angle, degrees",
+              "title": "V-bit angle (°)"
             },
             "pocket_depth": {
               "type": "number",
               "default": 5,
-              "description": "Female pocket depth, mm"
+              "description": "Female pocket depth",
+              "x-solidcraft-unit-from": "units",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 0.1969
+                }
+              ],
+              "title": "Pocket depth"
             },
             "start_depth": {
               "type": "number",
               "default": 2.5,
-              "description": "Male start depth, mm (gap under the plug = pocket depth - start depth)"
+              "description": "Male start depth (gap under the plug = pocket depth - start depth)",
+              "x-solidcraft-unit-from": "units",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 0.0984
+                }
+              ],
+              "title": "Start depth"
             },
             "male_depth": {
               "type": "number",
               "default": 5,
-              "description": "Male cut below its start depth, mm"
+              "description": "Male cut below its start depth",
+              "x-solidcraft-unit-from": "units",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 0.1969
+                }
+              ],
+              "title": "Plug depth"
             },
             "margin": {
               "type": "number",
               "default": 5,
-              "description": "Background cleared around the plug, mm. Trim the plug blank to this box: anything outside it stays full height and stops the plug seating"
+              "description": "Background cleared around the plug. Trim the plug blank to this box: anything outside it stays full height and stops the plug seating",
+              "x-solidcraft-unit-from": "units",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 0.1969
+                }
+              ],
+              "title": "Margin"
             },
             "flat_tool_diameter": {
               "type": "number",
               "default": 3,
-              "description": "Flat end mill for clearing, mm. Required for the plug (male): its background must be cleared flat so it can seat"
+              "description": "Flat end mill for clearing. Required for the plug (male): its background must be cleared flat so it can seat",
+              "x-solidcraft-unit-from": "units",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 0.1181
+                }
+              ],
+              "title": "Clearing tool diameter"
             },
             "stepover": {
               "type": "number",
               "default": 0.4,
-              "description": "Clearing step-over, fraction of the end mill's diameter"
+              "description": "Clearing step-over, fraction of the end mill's diameter",
+              "title": "Stepover"
             },
             "stepdown": {
               "type": "number",
               "default": 0,
-              "description": "Clearing depth per layer, mm (0: full depth at once)"
+              "description": "Clearing depth per layer (0: full depth at once)",
+              "x-solidcraft-unit-from": "units",
+              "title": "Stepdown"
             },
             "floor_ridge": {
               "type": "number",
               "default": 0.1,
-              "description": "Highest ridge the V-bit may leave on floors too narrow for the end mill, mm"
+              "description": "Highest ridge the V-bit may leave on floors too narrow for the end mill",
+              "x-solidcraft-unit-from": "units",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 0.0039
+                }
+              ],
+              "title": "Floor ridge"
             },
             "ramp_angle_deg": {
               "type": "number",
               "default": 3,
-              "description": "End mill ramp-in angle, degrees (0: plunge)"
+              "description": "End mill ramp-in angle, degrees (0: plunge)",
+              "title": "Ramp angle (°)"
             },
             "feed": {
               "type": "number",
               "default": 1000,
-              "description": "Cutting feed, mm/min"
+              "description": "Cutting feed, per minute",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 39.4
+                }
+              ],
+              "title": "Feed rate"
             },
             "plunge_feed": {
               "type": "number",
               "default": 300,
-              "description": "Plunge feed, mm/min"
+              "description": "Plunge feed, per minute",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 11.8
+                }
+              ],
+              "title": "Plunge rate"
             },
             "rpm": {
               "type": "number",
               "default": 18000,
-              "description": "Spindle speed, rpm"
+              "description": "Spindle speed, rpm",
+              "title": "Spindle speed (rpm)"
             },
             "preview": {
               "type": "boolean",
               "default": true,
-              "description": "Draw the toolpath as a 3D sketch"
+              "description": "Draw the toolpath as a 3D sketch",
+              "title": "Draw the toolpath"
             }
           },
-          "x-solidcraft-icon": "icons/v-carve-inlay.svg"
+          "x-solidcraft-icon": "icons/v-carve-inlay.svg",
+          "x-solidcraft-field-order": "declared"
         },
         "slots": [
           {
@@ -803,7 +1446,8 @@
             "kind": "menu",
             "name": "Inlay"
           }
-        ]
+        ],
+        "dialog_hook": true
       },
       {
         "name": "quick-engrave",
@@ -812,15 +1456,32 @@
         "input_schema": {
           "type": "object",
           "properties": {
+            "units": {
+              "type": "string",
+              "default": "mm",
+              "oneOf": [
+                {
+                  "const": "mm",
+                  "title": "Millimetres"
+                },
+                {
+                  "const": "in",
+                  "title": "Inches"
+                }
+              ],
+              "description": "Units for this form's lengths and feeds (the Job Setup's, unless changed here)"
+            },
             "name": {
               "type": "string",
               "default": "",
-              "description": "Toolpath name (empty: a new one, e.g. 'Profile 2'; an existing name replaces that toolpath)"
+              "description": "Toolpath name (empty: a new one, e.g. 'Profile 2'; an existing name replaces that toolpath)",
+              "title": "Name"
             },
             "sketch": {
               "type": "string",
               "default": "",
-              "description": "Sketch to cut (empty: the one being edited, or the only suitable sketch)"
+              "description": "Sketch to cut (empty: the one being edited, or the only suitable sketch)",
+              "title": "Sketch"
             },
             "tool_type": {
               "type": "string",
@@ -829,27 +1490,62 @@
                 "end_mill"
               ],
               "default": "v_bit",
-              "description": "Engraving tool: a V-bit (or engraving cutter) or an end mill"
+              "description": "Engraving tool: a V-bit (or engraving cutter) or an end mill",
+              "title": "Tool"
             },
             "bit_angle_deg": {
               "type": "number",
               "default": 30,
-              "description": "V-bit included angle, degrees"
+              "description": "V-bit included angle, degrees",
+              "title": "V-bit angle (°)"
             },
             "tip_diameter": {
               "type": "number",
               "default": 0.2,
-              "description": "V-bit flat tip diameter, mm"
+              "description": "V-bit flat tip diameter",
+              "x-solidcraft-unit-from": "units",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 0.0079
+                }
+              ],
+              "title": "Tip diameter"
             },
             "tool_diameter": {
               "type": "number",
               "default": 1,
-              "description": "End mill diameter, mm"
+              "description": "End mill diameter",
+              "x-solidcraft-unit-from": "units",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 0.0394
+                }
+              ],
+              "title": "Tool diameter"
             },
             "depth": {
               "type": "number",
               "default": 0.3,
-              "description": "Engraving depth, mm"
+              "description": "Engraving depth",
+              "x-solidcraft-unit-from": "units",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 0.0118
+                }
+              ],
+              "title": "Depth"
             },
             "fill": {
               "type": "string",
@@ -859,40 +1555,66 @@
                 "raster"
               ],
               "default": "none",
-              "description": "Fill closed shapes: none (lines only), offset loops or raster lines"
+              "description": "Fill closed shapes: none (lines only), offset loops or raster lines",
+              "title": "Fill"
             },
             "fill_stepover": {
               "type": "number",
               "default": 0.5,
-              "description": "Fill spacing as a fraction of the cut's width at depth"
+              "description": "Fill spacing as a fraction of the cut's width at depth",
+              "title": "Fill stepover"
             },
             "raster_angle_deg": {
               "type": "number",
               "default": 0,
-              "description": "Raster fill angle, degrees"
+              "description": "Raster fill angle, degrees",
+              "title": "Raster angle (°)"
             },
             "feed": {
               "type": "number",
               "default": 1000,
-              "description": "Cutting feed, mm/min"
+              "description": "Cutting feed, per minute",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 39.4
+                }
+              ],
+              "title": "Feed rate"
             },
             "plunge_feed": {
               "type": "number",
               "default": 300,
-              "description": "Plunge feed, mm/min"
+              "description": "Plunge feed, per minute",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 11.8
+                }
+              ],
+              "title": "Plunge rate"
             },
             "rpm": {
               "type": "number",
               "default": 18000,
-              "description": "Spindle speed, rpm"
+              "description": "Spindle speed, rpm",
+              "title": "Spindle speed (rpm)"
             },
             "preview": {
               "type": "boolean",
               "default": true,
-              "description": "Draw the toolpath as a 3D sketch"
+              "description": "Draw the toolpath as a 3D sketch",
+              "title": "Draw the toolpath"
             }
           },
-          "x-solidcraft-icon": "icons/quick-engrave.svg"
+          "x-solidcraft-icon": "icons/quick-engrave.svg",
+          "x-solidcraft-field-order": "declared"
         },
         "slots": [
           {
@@ -903,7 +1625,8 @@
             "kind": "menu",
             "name": "Quick Engrave"
           }
-        ]
+        ],
+        "dialog_hook": true
       },
       {
         "name": "fluting",
@@ -912,15 +1635,32 @@
         "input_schema": {
           "type": "object",
           "properties": {
+            "units": {
+              "type": "string",
+              "default": "mm",
+              "oneOf": [
+                {
+                  "const": "mm",
+                  "title": "Millimetres"
+                },
+                {
+                  "const": "in",
+                  "title": "Inches"
+                }
+              ],
+              "description": "Units for this form's lengths and feeds (the Job Setup's, unless changed here)"
+            },
             "name": {
               "type": "string",
               "default": "",
-              "description": "Toolpath name (empty: a new one, e.g. 'Profile 2'; an existing name replaces that toolpath)"
+              "description": "Toolpath name (empty: a new one, e.g. 'Profile 2'; an existing name replaces that toolpath)",
+              "title": "Name"
             },
             "sketch": {
               "type": "string",
               "default": "",
-              "description": "Sketch to cut (empty: the one being edited, or the only suitable sketch)"
+              "description": "Sketch to cut (empty: the one being edited, or the only suitable sketch)",
+              "title": "Sketch"
             },
             "tool_type": {
               "type": "string",
@@ -930,27 +1670,62 @@
                 "end_mill"
               ],
               "default": "ball_nose",
-              "description": "Fluting tool"
+              "description": "Fluting tool",
+              "title": "Tool"
             },
             "tool_diameter": {
               "type": "number",
               "default": 6.35,
-              "description": "Tool diameter, mm"
+              "description": "Tool diameter",
+              "x-solidcraft-unit-from": "units",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 0.25
+                }
+              ],
+              "title": "Tool diameter"
             },
             "bit_angle_deg": {
               "type": "number",
               "default": 90,
-              "description": "V-bit included angle, degrees (V-bit only)"
+              "description": "V-bit included angle, degrees (V-bit only)",
+              "title": "V-bit angle (°)"
             },
             "depth": {
               "type": "number",
               "default": 3,
-              "description": "Flute depth, mm"
+              "description": "Flute depth",
+              "x-solidcraft-unit-from": "units",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 0.1181
+                }
+              ],
+              "title": "Depth"
             },
             "pass_depth": {
               "type": "number",
               "default": 3,
-              "description": "Deepest cut per pass, mm"
+              "description": "Deepest cut per pass",
+              "x-solidcraft-unit-from": "units",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 0.1181
+                }
+              ],
+              "title": "Pass depth"
             },
             "ramp": {
               "type": "string",
@@ -961,40 +1736,67 @@
                 "full"
               ],
               "default": "both",
-              "description": "Ramp at both ends, the start, the end, or full depth throughout"
+              "description": "Ramp at both ends, the start, the end, or full depth throughout",
+              "title": "Ramp"
             },
             "ramp_length": {
               "type": "number",
               "default": 0,
-              "description": "Ramp length, mm (0: the whole line, or half of it for both ends)"
+              "description": "Ramp length (0: the whole line, or half of it for both ends)",
+              "x-solidcraft-unit-from": "units",
+              "title": "Ramp length"
             },
             "smooth": {
               "type": "boolean",
               "default": true,
-              "description": "Smooth (eased) ramps instead of straight ones"
+              "description": "Smooth (eased) ramps instead of straight ones",
+              "title": "Smooth"
             },
             "feed": {
               "type": "number",
               "default": 1000,
-              "description": "Cutting feed, mm/min"
+              "description": "Cutting feed, per minute",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 39.4
+                }
+              ],
+              "title": "Feed rate"
             },
             "plunge_feed": {
               "type": "number",
               "default": 300,
-              "description": "Plunge feed, mm/min"
+              "description": "Plunge feed, per minute",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 11.8
+                }
+              ],
+              "title": "Plunge rate"
             },
             "rpm": {
               "type": "number",
               "default": 18000,
-              "description": "Spindle speed, rpm"
+              "description": "Spindle speed, rpm",
+              "title": "Spindle speed (rpm)"
             },
             "preview": {
               "type": "boolean",
               "default": true,
-              "description": "Draw the toolpath as a 3D sketch"
+              "description": "Draw the toolpath as a 3D sketch",
+              "title": "Draw the toolpath"
             }
           },
-          "x-solidcraft-icon": "icons/fluting.svg"
+          "x-solidcraft-icon": "icons/fluting.svg",
+          "x-solidcraft-field-order": "declared"
         },
         "slots": [
           {
@@ -1005,7 +1807,8 @@
             "kind": "menu",
             "name": "Fluting"
           }
-        ]
+        ],
+        "dialog_hook": true
       },
       {
         "name": "prism",
@@ -1014,35 +1817,68 @@
         "input_schema": {
           "type": "object",
           "properties": {
+            "units": {
+              "type": "string",
+              "default": "mm",
+              "oneOf": [
+                {
+                  "const": "mm",
+                  "title": "Millimetres"
+                },
+                {
+                  "const": "in",
+                  "title": "Inches"
+                }
+              ],
+              "description": "Units for this form's lengths and feeds (the Job Setup's, unless changed here)"
+            },
             "name": {
               "type": "string",
               "default": "",
-              "description": "Toolpath name (empty: a new one, e.g. 'Profile 2'; an existing name replaces that toolpath)"
+              "description": "Toolpath name (empty: a new one, e.g. 'Profile 2'; an existing name replaces that toolpath)",
+              "title": "Name"
             },
             "sketch": {
               "type": "string",
               "default": "",
-              "description": "Sketch to cut (empty: the one being edited, or the only suitable sketch)"
+              "description": "Sketch to cut (empty: the one being edited, or the only suitable sketch)",
+              "title": "Sketch"
             },
             "bit_angle_deg": {
               "type": "number",
               "default": 90,
-              "description": "V-bit included angle, degrees: sets the bevel"
+              "description": "V-bit included angle, degrees: sets the bevel",
+              "title": "V-bit angle (°)"
             },
             "tip_diameter": {
               "type": "number",
               "default": 0,
-              "description": "V-bit flat tip diameter, mm"
+              "description": "V-bit flat tip diameter",
+              "x-solidcraft-unit-from": "units",
+              "title": "Tip diameter"
             },
             "height": {
               "type": "number",
               "default": 0,
-              "description": "Bevel depth at the edges, mm (0: each shape's widest part peaks at the surface)"
+              "description": "Bevel depth at the edges (0: each shape's widest part peaks at the surface)",
+              "x-solidcraft-unit-from": "units",
+              "title": "Height"
             },
             "pass_depth": {
               "type": "number",
               "default": 3,
-              "description": "Deepest cut per pass, mm"
+              "description": "Deepest cut per pass",
+              "x-solidcraft-unit-from": "units",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 0.1181
+                }
+              ],
+              "title": "Pass depth"
             },
             "direction": {
               "type": "string",
@@ -1051,30 +1887,54 @@
                 "conventional"
               ],
               "default": "climb",
-              "description": "Cutting direction (clockwise spindle)"
+              "description": "Cutting direction (clockwise spindle)",
+              "title": "Direction"
             },
             "feed": {
               "type": "number",
               "default": 1000,
-              "description": "Cutting feed, mm/min"
+              "description": "Cutting feed, per minute",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 39.4
+                }
+              ],
+              "title": "Feed rate"
             },
             "plunge_feed": {
               "type": "number",
               "default": 300,
-              "description": "Plunge feed, mm/min"
+              "description": "Plunge feed, per minute",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 11.8
+                }
+              ],
+              "title": "Plunge rate"
             },
             "rpm": {
               "type": "number",
               "default": 18000,
-              "description": "Spindle speed, rpm"
+              "description": "Spindle speed, rpm",
+              "title": "Spindle speed (rpm)"
             },
             "preview": {
               "type": "boolean",
               "default": true,
-              "description": "Draw the toolpath as a 3D sketch"
+              "description": "Draw the toolpath as a 3D sketch",
+              "title": "Draw the toolpath"
             }
           },
-          "x-solidcraft-icon": "icons/prism.svg"
+          "x-solidcraft-icon": "icons/prism.svg",
+          "x-solidcraft-field-order": "declared"
         },
         "slots": [
           {
@@ -1085,7 +1945,8 @@
             "kind": "menu",
             "name": "Prism"
           }
-        ]
+        ],
+        "dialog_hook": true
       },
       {
         "name": "thread-milling",
@@ -1094,15 +1955,32 @@
         "input_schema": {
           "type": "object",
           "properties": {
+            "units": {
+              "type": "string",
+              "default": "mm",
+              "oneOf": [
+                {
+                  "const": "mm",
+                  "title": "Millimetres"
+                },
+                {
+                  "const": "in",
+                  "title": "Inches"
+                }
+              ],
+              "description": "Units for this form's lengths and feeds (the Job Setup's, unless changed here)"
+            },
             "name": {
               "type": "string",
               "default": "",
-              "description": "Toolpath name (empty: a new one, e.g. 'Profile 2'; an existing name replaces that toolpath)"
+              "description": "Toolpath name (empty: a new one, e.g. 'Profile 2'; an existing name replaces that toolpath)",
+              "title": "Name"
             },
             "sketch": {
               "type": "string",
               "default": "",
-              "description": "Sketch to cut (empty: the one being edited, or the only suitable sketch)"
+              "description": "Sketch to cut (empty: the one being edited, or the only suitable sketch)",
+              "title": "Sketch"
             },
             "kind": {
               "type": "string",
@@ -1111,7 +1989,8 @@
                 "external"
               ],
               "default": "internal",
-              "description": "Internal (the circle is a hole, drilled already) or external (the circle is a boss)"
+              "description": "Internal (the circle is a hole, drilled already) or external (the circle is a boss)",
+              "title": "Kind"
             },
             "hand": {
               "type": "string",
@@ -1120,70 +1999,136 @@
                 "left"
               ],
               "default": "right",
-              "description": "Thread hand"
+              "description": "Thread hand",
+              "title": "Hand"
             },
             "tool_diameter": {
               "type": "number",
               "default": 4,
-              "description": "Thread mill cutting diameter, mm"
+              "description": "Thread mill cutting diameter",
+              "x-solidcraft-unit-from": "units",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 0.1575
+                }
+              ],
+              "title": "Tool diameter"
             },
             "pitch": {
               "type": "number",
               "default": 1,
-              "description": "Thread pitch, mm"
+              "description": "Thread pitch",
+              "x-solidcraft-unit-from": "units",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 0.0394
+                }
+              ],
+              "title": "Pitch"
             },
             "length": {
               "type": "number",
               "default": 8,
-              "description": "Thread length down from the top, mm"
+              "description": "Thread length down from the top",
+              "x-solidcraft-unit-from": "units",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 0.315
+                }
+              ],
+              "title": "Length"
             },
             "major_diameter": {
               "type": "number",
               "default": 0,
-              "description": "Major diameter, mm (0: the circle's diameter)"
+              "description": "Major diameter (0: the circle's diameter)",
+              "x-solidcraft-unit-from": "units",
+              "title": "Major diameter"
             },
             "thread_depth": {
               "type": "number",
               "default": 0,
-              "description": "Radial thread depth, mm (0: 0.6134 x pitch, ISO metric)"
+              "description": "Radial thread depth (0: 0.6134 x pitch, ISO metric)",
+              "x-solidcraft-unit-from": "units",
+              "title": "Thread depth"
             },
             "radial_passes": {
               "type": "number",
               "default": 2,
-              "description": "Radial passes to full depth"
+              "description": "Radial passes to full depth",
+              "title": "Radial passes"
             },
             "min_diameter": {
               "type": "number",
               "default": 0,
-              "description": "Only circles at least this diameter, mm (0: no limit)"
+              "description": "Only circles at least this diameter (0: no limit)",
+              "x-solidcraft-unit-from": "units",
+              "title": "Min diameter"
             },
             "max_diameter": {
               "type": "number",
               "default": 0,
-              "description": "Only circles at most this diameter, mm (0: no limit)"
+              "description": "Only circles at most this diameter (0: no limit)",
+              "x-solidcraft-unit-from": "units",
+              "title": "Max diameter"
             },
             "feed": {
               "type": "number",
               "default": 300,
-              "description": "Cutting feed, mm/min"
+              "description": "Cutting feed, per minute",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 11.8
+                }
+              ],
+              "title": "Feed rate"
             },
             "plunge_feed": {
               "type": "number",
               "default": 200,
-              "description": "Plunge feed, mm/min"
+              "description": "Plunge feed, per minute",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 7.9
+                }
+              ],
+              "title": "Plunge rate"
             },
             "rpm": {
               "type": "number",
               "default": 18000,
-              "description": "Spindle speed, rpm"
+              "description": "Spindle speed, rpm",
+              "title": "Spindle speed (rpm)"
             },
             "preview": {
               "type": "boolean",
               "default": true,
-              "description": "Draw the toolpath as a 3D sketch"
+              "description": "Draw the toolpath as a 3D sketch",
+              "title": "Draw the toolpath"
             }
           },
-          "x-solidcraft-icon": "icons/thread-milling.svg"
+          "x-solidcraft-icon": "icons/thread-milling.svg",
+          "x-solidcraft-field-order": "declared"
         },
         "slots": [
           {
@@ -1194,7 +2139,8 @@
             "kind": "menu",
             "name": "Thread Milling"
           }
-        ]
+        ],
+        "dialog_hook": true
       },
       {
         "name": "3d-roughing",
@@ -1204,45 +2150,90 @@
         "input_schema": {
           "type": "object",
           "properties": {
+            "units": {
+              "type": "string",
+              "default": "mm",
+              "oneOf": [
+                {
+                  "const": "mm",
+                  "title": "Millimetres"
+                },
+                {
+                  "const": "in",
+                  "title": "Inches"
+                }
+              ],
+              "description": "Units for this form's lengths and feeds (the Job Setup's, unless changed here)"
+            },
             "name": {
               "type": "string",
               "default": "",
-              "description": "Toolpath name (empty: a new one, e.g. '3D Roughing 2'; an existing name replaces that toolpath)"
+              "description": "Toolpath name (empty: a new one, e.g. '3D Roughing 2'; an existing name replaces that toolpath)",
+              "title": "Name"
             },
             "body": {
               "type": "string",
               "default": "",
-              "description": "Body to machine, a mesh or solid (empty: the only visible body)"
+              "description": "Body to machine, a mesh or solid (empty: the only visible body)",
+              "title": "Body"
             },
             "image": {
               "type": "string",
               "default": "",
-              "description": "Grayscale image to machine instead of a body (PNG or JPEG, in the approved images folder; white is high)"
+              "description": "Grayscale image to machine instead of a body (PNG or JPEG, in the approved images folder; white is high)",
+              "title": "Image"
             },
             "image_width": {
               "type": "number",
               "default": 100,
-              "description": "Image width on the stock, mm (height follows its proportions)"
+              "description": "Image width on the stock (height follows its proportions)",
+              "x-solidcraft-unit-from": "units",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 3.937
+                }
+              ],
+              "title": "Image width"
             },
             "image_depth": {
               "type": "number",
               "default": 3,
-              "description": "Image relief depth, black to white, mm"
+              "description": "Image relief depth, black to white",
+              "x-solidcraft-unit-from": "units",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 0.1181
+                }
+              ],
+              "title": "Image depth"
             },
             "image_x": {
               "type": "number",
               "default": 0,
-              "description": "Image lower-left corner X, mm"
+              "description": "Image lower-left corner X",
+              "x-solidcraft-unit-from": "units",
+              "title": "Image X"
             },
             "image_y": {
               "type": "number",
               "default": 0,
-              "description": "Image lower-left corner Y, mm"
+              "description": "Image lower-left corner Y",
+              "x-solidcraft-unit-from": "units",
+              "title": "Image Y"
             },
             "image_invert": {
               "type": "boolean",
               "default": false,
-              "description": "Swap black and white"
+              "description": "Swap black and white",
+              "title": "Invert image"
             },
             "tool_type": {
               "type": "string",
@@ -1251,75 +2242,140 @@
                 "ball_nose"
               ],
               "default": "end_mill",
-              "description": "Roughing tool"
+              "description": "Roughing tool",
+              "title": "Tool"
             },
             "tool_diameter": {
               "type": "number",
               "default": 6.35,
-              "description": "Tool diameter, mm"
+              "description": "Tool diameter",
+              "x-solidcraft-unit-from": "units",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 0.25
+                }
+              ],
+              "title": "Tool diameter"
             },
             "pass_depth": {
               "type": "number",
               "default": 2,
-              "description": "Step-down: depth of each Z level, mm"
+              "description": "Step-down: depth of each Z level",
+              "x-solidcraft-unit-from": "units",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 0.0787
+                }
+              ],
+              "title": "Pass depth"
             },
             "stepover": {
               "type": "number",
               "default": 0.4,
-              "description": "Step-over, fraction of the tool diameter"
+              "description": "Step-over, fraction of the tool diameter",
+              "title": "Stepover"
             },
             "allowance": {
               "type": "number",
               "default": 0.3,
-              "description": "Material left over the model for finishing, mm"
+              "description": "Material left over the model for finishing",
+              "x-solidcraft-unit-from": "units",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 0.0118
+                }
+              ],
+              "title": "Allowance"
             },
             "ramp_angle_deg": {
               "type": "number",
               "default": 3,
-              "description": "Ramp-in angle, degrees (0: plunge)"
+              "description": "Ramp-in angle, degrees (0: plunge)",
+              "title": "Ramp angle (°)"
             },
             "scale": {
               "type": "number",
               "default": 1,
-              "description": "Model scale in X, Y and Z, about its lowest XY corner"
+              "description": "Model scale in X, Y and Z, about its lowest XY corner",
+              "title": "Scale"
             },
             "z_scale": {
               "type": "number",
               "default": 1,
-              "description": "Extra scale on Z only (below 1: a flatter relief)"
+              "description": "Extra scale on Z only (below 1: a flatter relief)",
+              "title": "Z scale"
             },
             "top_offset": {
               "type": "number",
               "default": 0,
-              "description": "How far below the stock top the model's highest point sits, mm"
+              "description": "How far below the stock top the model's highest point sits",
+              "x-solidcraft-unit-from": "units",
+              "title": "Top offset"
             },
             "resolution": {
               "type": "number",
               "default": 0,
-              "description": "Model sampling spacing, mm (0: automatic, from the model size and tool; smaller is finer but slower)"
+              "description": "Model sampling spacing (0: automatic, from the model size and tool; smaller is finer but slower)",
+              "x-solidcraft-unit-from": "units",
+              "title": "Resolution"
             },
             "feed": {
               "type": "number",
               "default": 1000,
-              "description": "Cutting feed, mm/min"
+              "description": "Cutting feed, per minute",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 39.4
+                }
+              ],
+              "title": "Feed rate"
             },
             "plunge_feed": {
               "type": "number",
               "default": 300,
-              "description": "Plunge feed, mm/min"
+              "description": "Plunge feed, per minute",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 11.8
+                }
+              ],
+              "title": "Plunge rate"
             },
             "rpm": {
               "type": "number",
               "default": 18000,
-              "description": "Spindle speed, rpm"
+              "description": "Spindle speed, rpm",
+              "title": "Spindle speed (rpm)"
             },
             "preview": {
               "type": "boolean",
               "default": true,
-              "description": "Draw the toolpath as a 3D sketch"
+              "description": "Draw the toolpath as a 3D sketch",
+              "title": "Draw the toolpath"
             }
           },
-          "x-solidcraft-icon": "icons/3d-roughing.svg"
+          "x-solidcraft-icon": "icons/3d-roughing.svg",
+          "x-solidcraft-field-order": "declared"
         },
         "slots": [
           {
@@ -1330,7 +2386,8 @@
             "kind": "menu",
             "name": "3D Roughing"
           }
-        ]
+        ],
+        "dialog_hook": true
       },
       {
         "name": "3d-finishing",
@@ -1340,45 +2397,90 @@
         "input_schema": {
           "type": "object",
           "properties": {
+            "units": {
+              "type": "string",
+              "default": "mm",
+              "oneOf": [
+                {
+                  "const": "mm",
+                  "title": "Millimetres"
+                },
+                {
+                  "const": "in",
+                  "title": "Inches"
+                }
+              ],
+              "description": "Units for this form's lengths and feeds (the Job Setup's, unless changed here)"
+            },
             "name": {
               "type": "string",
               "default": "",
-              "description": "Toolpath name (empty: a new one, e.g. '3D Roughing 2'; an existing name replaces that toolpath)"
+              "description": "Toolpath name (empty: a new one, e.g. '3D Roughing 2'; an existing name replaces that toolpath)",
+              "title": "Name"
             },
             "body": {
               "type": "string",
               "default": "",
-              "description": "Body to machine, a mesh or solid (empty: the only visible body)"
+              "description": "Body to machine, a mesh or solid (empty: the only visible body)",
+              "title": "Body"
             },
             "image": {
               "type": "string",
               "default": "",
-              "description": "Grayscale image to machine instead of a body (PNG or JPEG, in the approved images folder; white is high)"
+              "description": "Grayscale image to machine instead of a body (PNG or JPEG, in the approved images folder; white is high)",
+              "title": "Image"
             },
             "image_width": {
               "type": "number",
               "default": 100,
-              "description": "Image width on the stock, mm (height follows its proportions)"
+              "description": "Image width on the stock (height follows its proportions)",
+              "x-solidcraft-unit-from": "units",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 3.937
+                }
+              ],
+              "title": "Image width"
             },
             "image_depth": {
               "type": "number",
               "default": 3,
-              "description": "Image relief depth, black to white, mm"
+              "description": "Image relief depth, black to white",
+              "x-solidcraft-unit-from": "units",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 0.1181
+                }
+              ],
+              "title": "Image depth"
             },
             "image_x": {
               "type": "number",
               "default": 0,
-              "description": "Image lower-left corner X, mm"
+              "description": "Image lower-left corner X",
+              "x-solidcraft-unit-from": "units",
+              "title": "Image X"
             },
             "image_y": {
               "type": "number",
               "default": 0,
-              "description": "Image lower-left corner Y, mm"
+              "description": "Image lower-left corner Y",
+              "x-solidcraft-unit-from": "units",
+              "title": "Image Y"
             },
             "image_invert": {
               "type": "boolean",
               "default": false,
-              "description": "Swap black and white"
+              "description": "Swap black and white",
+              "title": "Invert image"
             },
             "tool_type": {
               "type": "string",
@@ -1387,17 +2489,30 @@
                 "end_mill"
               ],
               "default": "ball_nose",
-              "description": "Finishing tool"
+              "description": "Finishing tool",
+              "title": "Tool"
             },
             "tool_diameter": {
               "type": "number",
               "default": 3.175,
-              "description": "Tool diameter, mm"
+              "description": "Tool diameter",
+              "x-solidcraft-unit-from": "units",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 0.125
+                }
+              ],
+              "title": "Tool diameter"
             },
             "stepover": {
               "type": "number",
               "default": 0.1,
-              "description": "Raster line spacing, fraction of the tool diameter"
+              "description": "Raster line spacing, fraction of the tool diameter",
+              "title": "Stepover"
             },
             "direction": {
               "type": "string",
@@ -1407,60 +2522,103 @@
                 "xy"
               ],
               "default": "x",
-              "description": "Raster lines along X, along Y, or X then Y"
+              "description": "Raster lines along X, along Y, or X then Y",
+              "title": "Direction"
             },
             "allowance": {
               "type": "number",
               "default": 0,
-              "description": "Material left on the surface, mm"
+              "description": "Material left on the surface",
+              "x-solidcraft-unit-from": "units",
+              "title": "Allowance"
             },
             "tolerance": {
               "type": "number",
               "default": 0.005,
-              "description": "How far points may be merged from the sampled surface, mm"
+              "description": "How far points may be merged from the sampled surface",
+              "x-solidcraft-unit-from": "units",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 0.0002
+                }
+              ],
+              "title": "Tolerance"
             },
             "scale": {
               "type": "number",
               "default": 1,
-              "description": "Model scale in X, Y and Z, about its lowest XY corner"
+              "description": "Model scale in X, Y and Z, about its lowest XY corner",
+              "title": "Scale"
             },
             "z_scale": {
               "type": "number",
               "default": 1,
-              "description": "Extra scale on Z only (below 1: a flatter relief)"
+              "description": "Extra scale on Z only (below 1: a flatter relief)",
+              "title": "Z scale"
             },
             "top_offset": {
               "type": "number",
               "default": 0,
-              "description": "How far below the stock top the model's highest point sits, mm"
+              "description": "How far below the stock top the model's highest point sits",
+              "x-solidcraft-unit-from": "units",
+              "title": "Top offset"
             },
             "resolution": {
               "type": "number",
               "default": 0,
-              "description": "Model sampling spacing, mm (0: automatic, from the model size and tool; smaller is finer but slower)"
+              "description": "Model sampling spacing (0: automatic, from the model size and tool; smaller is finer but slower)",
+              "x-solidcraft-unit-from": "units",
+              "title": "Resolution"
             },
             "feed": {
               "type": "number",
               "default": 1000,
-              "description": "Cutting feed, mm/min"
+              "description": "Cutting feed, per minute",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 39.4
+                }
+              ],
+              "title": "Feed rate"
             },
             "plunge_feed": {
               "type": "number",
               "default": 300,
-              "description": "Plunge feed, mm/min"
+              "description": "Plunge feed, per minute",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 11.8
+                }
+              ],
+              "title": "Plunge rate"
             },
             "rpm": {
               "type": "number",
               "default": 18000,
-              "description": "Spindle speed, rpm"
+              "description": "Spindle speed, rpm",
+              "title": "Spindle speed (rpm)"
             },
             "preview": {
               "type": "boolean",
               "default": true,
-              "description": "Draw the toolpath as a 3D sketch"
+              "description": "Draw the toolpath as a 3D sketch",
+              "title": "Draw the toolpath"
             }
           },
-          "x-solidcraft-icon": "icons/3d-finishing.svg"
+          "x-solidcraft-icon": "icons/3d-finishing.svg",
+          "x-solidcraft-field-order": "declared"
         },
         "slots": [
           {
@@ -1471,7 +2629,8 @@
             "kind": "menu",
             "name": "3D Finishing"
           }
-        ]
+        ],
+        "dialog_hook": true
       },
       {
         "name": "photo-v-carve",
@@ -1481,55 +2640,104 @@
         "input_schema": {
           "type": "object",
           "properties": {
+            "units": {
+              "type": "string",
+              "default": "mm",
+              "oneOf": [
+                {
+                  "const": "mm",
+                  "title": "Millimetres"
+                },
+                {
+                  "const": "in",
+                  "title": "Inches"
+                }
+              ],
+              "description": "Units for this form's lengths and feeds (the Job Setup's, unless changed here)"
+            },
             "name": {
               "type": "string",
               "default": "",
-              "description": "Toolpath name (empty: a new one, e.g. 'Photo V-carve 2'; an existing name replaces that toolpath)"
+              "description": "Toolpath name (empty: a new one, e.g. 'Photo V-carve 2'; an existing name replaces that toolpath)",
+              "title": "Name"
             },
             "image": {
               "type": "string",
               "default": "",
-              "description": "Photo (PNG or JPEG) in the approved images folder: dark areas carve deeper"
+              "description": "Photo (PNG or JPEG) in the approved images folder: dark areas carve deeper",
+              "title": "Image"
             },
             "width": {
               "type": "number",
               "default": 100,
-              "description": "Width on the stock, mm (height follows the image's proportions)"
+              "description": "Width on the stock (height follows the image's proportions)",
+              "x-solidcraft-unit-from": "units",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 3.937
+                }
+              ],
+              "title": "Width"
             },
             "image_x": {
               "type": "number",
               "default": 0,
-              "description": "Lower-left corner X, mm"
+              "description": "Lower-left corner X",
+              "x-solidcraft-unit-from": "units",
+              "title": "Image X"
             },
             "image_y": {
               "type": "number",
               "default": 0,
-              "description": "Lower-left corner Y, mm"
+              "description": "Lower-left corner Y",
+              "x-solidcraft-unit-from": "units",
+              "title": "Image Y"
             },
             "image_invert": {
               "type": "boolean",
               "default": false,
-              "description": "Carve the light areas instead (for a dark fill or dark wood)"
+              "description": "Carve the light areas instead (for a dark fill or dark wood)",
+              "title": "Invert image"
             },
             "bit_angle_deg": {
               "type": "number",
               "default": 60,
-              "description": "V-bit included angle, degrees"
+              "description": "V-bit included angle, degrees",
+              "title": "V-bit angle (°)"
             },
             "line_spacing": {
               "type": "number",
               "default": 1,
-              "description": "Distance between grooves, mm"
+              "description": "Distance between grooves",
+              "x-solidcraft-unit-from": "units",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 0.0394
+                }
+              ],
+              "title": "Line spacing"
             },
             "max_depth": {
               "type": "number",
               "default": 0,
-              "description": "Groove depth for black, mm (0: neighbouring grooves just meet)"
+              "description": "Groove depth for black (0: neighbouring grooves just meet)",
+              "x-solidcraft-unit-from": "units",
+              "title": "Max depth"
             },
             "min_depth": {
               "type": "number",
               "default": 0,
-              "description": "Groove depth for white, mm (0: no cut)"
+              "description": "Groove depth for white (0: no cut)",
+              "x-solidcraft-unit-from": "units",
+              "title": "Min depth"
             },
             "direction": {
               "type": "string",
@@ -1538,35 +2746,70 @@
                 "y"
               ],
               "default": "x",
-              "description": "Grooves along X or along Y"
+              "description": "Grooves along X or along Y",
+              "title": "Direction"
             },
             "lift_length": {
               "type": "number",
               "default": 2,
-              "description": "Lift over white stretches at least this long, mm"
+              "description": "Lift over white stretches at least this long",
+              "x-solidcraft-unit-from": "units",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 0.0787
+                }
+              ],
+              "title": "Lift length"
             },
             "feed": {
               "type": "number",
               "default": 1500,
-              "description": "Cutting feed, mm/min"
+              "description": "Cutting feed, per minute",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 59.1
+                }
+              ],
+              "title": "Feed rate"
             },
             "plunge_feed": {
               "type": "number",
               "default": 500,
-              "description": "Plunge feed, mm/min"
+              "description": "Plunge feed, per minute",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 19.7
+                }
+              ],
+              "title": "Plunge rate"
             },
             "rpm": {
               "type": "number",
               "default": 18000,
-              "description": "Spindle speed, rpm"
+              "description": "Spindle speed, rpm",
+              "title": "Spindle speed (rpm)"
             },
             "preview": {
               "type": "boolean",
               "default": true,
-              "description": "Draw the toolpath as a 3D sketch"
+              "description": "Draw the toolpath as a 3D sketch",
+              "title": "Draw the toolpath"
             }
           },
-          "x-solidcraft-icon": "icons/photo-v-carve.svg"
+          "x-solidcraft-icon": "icons/photo-v-carve.svg",
+          "x-solidcraft-field-order": "declared"
         },
         "slots": [
           {
@@ -1577,7 +2820,8 @@
             "kind": "menu",
             "name": "Photo V-carve"
           }
-        ]
+        ],
+        "dialog_hook": true
       },
       {
         "name": "toolpaths",
@@ -1595,17 +2839,20 @@
                 "clear"
               ],
               "default": "list",
-              "description": "List the design's toolpaths, remove or move one, or clear the list"
+              "description": "List the design's toolpaths, remove or move one, or clear the list",
+              "title": "Action"
             },
             "name": {
               "type": "string",
               "default": "",
-              "description": "Toolpath to remove or move"
+              "description": "Toolpath to remove or move",
+              "title": "Name"
             },
             "position": {
               "type": "number",
               "default": 1,
-              "description": "New position in the list (move)"
+              "description": "New position in the list (move)",
+              "title": "Position"
             }
           },
           "x-solidcraft-icon": "icons/toolpaths.svg"

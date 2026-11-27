@@ -21,7 +21,9 @@ out=target/$target/release
 rm -rf dist && mkdir -p dist/carvepath dist/carvepath-gcode
 wasm-tools component new "$out/carvepath_plugin.wasm" -o dist/carvepath/carvepath.wasm
 wasm-tools component new "$out/carvepath_gcode.wasm" -o dist/carvepath-gcode/carvepath-gcode.wasm
-cp packaging/plugin/plugin.json dist/carvepath/
+# Packaged manifests are minified: SolidCraft takes at most 64 KiB.
+python3 -c "import json,sys; json.dump(json.load(open(sys.argv[1])), open(sys.argv[2], 'w'), separators=(',', ':'), ensure_ascii=False)" packaging/plugin/plugin.json dist/carvepath/plugin.json
+test "$(wc -c < dist/carvepath/plugin.json)" -le 65536 || { echo "dist/carvepath/plugin.json is over 64 KiB" >&2; exit 1; }
 cp -r packaging/plugin/icons dist/carvepath/
 cp packaging/exporter/plugin.json dist/carvepath-gcode/
 

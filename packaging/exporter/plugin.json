@@ -1,7 +1,7 @@
 {
   "id": "carvepath-gcode",
   "name": "Carvepath G-code",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "description": "Export G-code for the design's Carvepath toolpath list, 3D toolpaths included (or V-carve its sketches).",
   "capabilities": [
     "formats@0.2",
@@ -50,6 +50,21 @@
               "type": "string",
               "default": "",
               "description": "With a toolpath list: only this tool's toolpaths, by number in running order (1, 2, ...) or name (empty: all tools, pausing for each change)"
+            },
+            "side": {
+              "type": "string",
+              "default": "1",
+              "oneOf": [
+                {
+                  "const": "1",
+                  "title": "Side 1"
+                },
+                {
+                  "const": "2",
+                  "title": "Side 2 (turned over)"
+                }
+              ],
+              "description": "Double-sided jobs: which side to write (one file per side)"
             },
             "sketch": {
               "type": "string",

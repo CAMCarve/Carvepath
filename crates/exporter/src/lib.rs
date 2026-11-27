@@ -152,16 +152,21 @@ fn export_job(job: &carvepath_engine::job::Job, options: &Value, cached: &Value,
             return Err(bad("toolpaths", format!("no toolpath called '{w}' (the design has: {})", names.join(", "))));
         }
     }
-    let mut ops = Vec::new();
+    use carvepath_engine::setup::Side;
+    // Operations with the side they cut: from the sketch's facing (up: side 1, down: side 2).
+    let mut ops: Vec<(carvepath_engine::ops::Operation, Side, String)> = Vec::new();
+    let detail = setup.job.map_or(1.0, |j| j.resolution.detail());
     // Height maps already read in this export: (body, placement, tool) -> map.
     let mut models: std::collections::HashMap<String, carvepath_engine::relief::Heightmap> = std::collections::HashMap::new();
     for def in job.toolpaths.iter().filter(|t| wanted.is_empty() || wanted.contains(&t.name)) {
+        let def = &carvepath_engine::job::with_detail(def, detail);
+        let one = |o: Vec<carvepath_engine::ops::Operation>| o.into_iter().map(|o| (o, Side::One, def.name.clone())).collect::<Vec<_>>();
         if let Some(place) = def.kind.image() {
             let key = carvepath_engine::image::image_key(&place.image);
             let g = carvepath_engine::image::kept_image(images, &key).ok_or_else(|| {
                 bad("toolpaths", format!("{}: the image '{}' isn't kept in the design; run the toolpath's command again to read it", def.name, place.image))
             })?;
-            ops.extend(carvepath_engine::job::compute_image(def, &g).map_err(|e| bad("toolpaths", e.to_string()))?);
+            ops.extend(one(carvepath_engine::job::compute_image(def, &g).map_err(|e| bad("toolpaths", e.to_string()))?));
             continue;
         }
         if let Some((src, tool_d)) = def.kind.relief() {
@@ -175,7 +180,7 @@ fn export_job(job: &carvepath_engine::job::Job, options: &Value, cached: &Value,
                 models.insert(key.clone(), hm);
             }
             let o = carvepath_engine::job::compute_relief(def, &models[&key]).map_err(|e| bad("toolpaths", e.to_string()))?;
-            ops.extend(o);
+            ops.extend(one(o));
             continue;
         }
         let inspected = run("sketch.inspect", json!({ "sketch": def.sketch }))?;
@@ -187,13 +192,31 @@ fn export_job(job: &carvepath_engine::job::Job, options: &Value, cached: &Value,
             _ => return Err(bad("sketch", format!("{}: no world plane", def.sketch))),
         };
         to_machine(&mut o, org, xd, yd).map_err(|e| bad("sketch", format!("{} ({}): {e}", def.name, def.sketch)))?;
-        ops.extend(o);
+        // A sketch facing down (on the underside) is cut from side 2.
+        let side = if xd[0] * yd[1] - xd[1] * yd[0] < 0.0 { Side::Two } else { Side::One };
+        ops.extend(o.into_iter().map(|o| (o, side, def.name.clone())));
+    }
+    // Which side to write: double-sided jobs write one side per file.
+    let want_side = match options.get("side").and_then(Value::as_str).map(str::trim) {
+        Some("2") => Side::Two,
+        _ => Side::One,
+    };
+    let double = setup.job.is_some_and(|j| j.double_sided());
+    if setup.job.is_some() && !double {
+        if let Some((_, _, name)) = ops.iter().find(|(_, s, _)| *s == Side::Two) {
+            return Err(bad("toolpaths", format!("{name} is on the underside of the material (its sketch faces down); set the Job Setup's job type to double sided to cut it")));
+        }
+    }
+    let side = if double { want_side } else { Side::One };
+    let mut ops: Vec<carvepath_engine::ops::Operation> = ops.into_iter().filter(|(_, s, _)| !double || *s == side).map(|(o, _, _)| o).collect();
+    if ops.is_empty() {
+        return Err(bad("side", format!("no toolpaths cut side {}", if side == Side::Two { 2 } else { 1 })));
     }
     // Into the machine's coordinates, from the Job Setup; first, warnings against the material.
     let mut warnings = Vec::new();
     if let Some(j) = &setup.job {
         warnings = carvepath_engine::setup::check_against(&ops, j);
-        carvepath_engine::setup::place(&mut ops, j);
+        carvepath_engine::setup::place_side(&mut ops, j, side);
     }
     // Which tool: all, a number in running order (1, 2, ...), or a tool name.
     let tools = carvepath_engine::ops::job_tools(&ops);
@@ -206,8 +229,11 @@ fn export_job(job: &carvepath_engine::job::Job, options: &Value, cached: &Value,
             Err(_) => return Err(bad("tool", format!("no tool '{t}' in this job: {}", tools.join(", ")))),
         },
     };
-    let title = if wanted.is_empty() { "Carvepath job".to_string() } else { format!("Carvepath job: {}", wanted.join(", ")) };
-    let post = carvepath_engine::setup::Post::from_setup(setup, safe_z);
+    let mut title = if wanted.is_empty() { "Carvepath job".to_string() } else { format!("Carvepath job: {}", wanted.join(", ")) };
+    if double {
+        title.push_str(if side == Side::Two { ", side 2 (turned over)" } else { ", side 1" });
+    }
+    let post = carvepath_engine::setup::Post::for_side(setup, safe_z, side);
     let mut out = String::new();
     for w in &warnings {
         out.push_str(&format!("( WARNING: {} )\n", w.replace(['(', ')'], "")));

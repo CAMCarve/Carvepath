@@ -15,6 +15,8 @@ use carvepath_engine::image::{self as img, Gray, ImagePlace, ImageRelief, PhotoP
 use carvepath_engine::ops::{self, Direction, Operation, PocketStyle, Side, Tool, ToolKind};
 use carvepath_engine::{parse_sketch, setup, Params};
 
+mod units_table;
+
 struct Plugin;
 
 fn bad(field: &str, reason: impl Into<String>) -> PluginError {
@@ -499,6 +501,8 @@ fn relief_source(p: &Value) -> Result<ReliefSource, PluginError> {
         z_scale: num(p, "z_scale", d.z_scale)?,
         top_offset: num(p, "top_offset", d.top_offset)?,
         resolution: num(p, "resolution", d.resolution)?,
+        // The Job Setup's modeling resolution (export applies the current one again).
+        detail: read_setup()?.job.map_or(1.0, |j| j.resolution.detail()),
     };
     s.check().map_err(|e| bad("scale", e.0))?;
     Ok(s)
@@ -664,16 +668,26 @@ fn word<T: serde::Serialize>(v: T) -> String {
 }
 
 fn job_setup_from(p: &Value, base: &setup::JobSetup) -> Result<setup::JobSetup, PluginError> {
+    let units: setup::JobUnits = choice(p, "units", &word(base.units), "mm, in")?;
+    // Lengths come in the form's units and are kept in mm.
+    let k = units.mm();
+    let len = |key: &str, mm: f64| -> Result<f64, PluginError> { Ok(num(p, key, mm / k)? * k) };
     let j = setup::JobSetup {
-        width: num(p, "width", base.width)?,
-        height: num(p, "height", base.height)?,
-        thickness: num(p, "thickness", base.thickness)?,
-        x: num(p, "material_x", base.x)?,
-        y: num(p, "material_y", base.y)?,
+        job_type: choice(p, "job_type", &word(base.job_type), "single_sided, double_sided")?,
+        units,
+        width: len("width", base.width)?,
+        height: len("height", base.height)?,
+        thickness: len("thickness", base.thickness)?,
+        x: len("material_x", base.x)?,
+        y: len("material_y", base.y)?,
         datum: choice(p, "xy_datum", &word(base.datum), "lower_left, lower_right, upper_left, upper_right, center")?,
-        offset_x: num(p, "datum_offset_x", base.offset_x)?,
-        offset_y: num(p, "datum_offset_y", base.offset_y)?,
+        use_offset: flag(p, "use_offset", base.use_offset),
+        offset_x: len("datum_offset_x", base.offset_x)?,
+        offset_y: len("datum_offset_y", base.offset_y)?,
         z_zero: choice(p, "z_zero", &word(base.z_zero), "surface, bed")?,
+        zero_same_side: flag(p, "zero_same_side", base.zero_same_side),
+        flip: choice(p, "flip", &word(base.flip), "end_over_end, side_over_side")?,
+        resolution: choice(p, "resolution", &word(base.resolution), "standard, high, very_high")?,
     };
     j.check().map_err(|e| bad("material", e))?;
     Ok(j)
@@ -733,13 +747,20 @@ fn job_setup(p: &Value) -> Result<Value, PluginError> {
     write_setup(&s)?;
     let preview = if flag(p, "preview", true) { draw_material(&j)? } else { Value::Null };
     let [ox, oy] = j.origin();
+    let k = j.units.mm();
+    let r = |v: f64| (v / k * 10000.0).round() / 10000.0;
+    let double = j.double_sided();
     Ok(json!({
-        "material_mm": [j.width, j.height, j.thickness],
-        "material_corner": [j.x, j.y],
-        "x0_y0_at": [ox, oy],
+        "job_type": word(j.job_type),
+        "units": word(j.units),
+        "material": [r(j.width), r(j.height), r(j.thickness)],
+        "material_corner": [r(j.x), r(j.y)],
+        "x0_y0_at": [r(ox), r(oy)],
         "z0": match j.z_zero { setup::ZZero::Surface => "top of the material", setup::ZZero::Bed => "machine bed (underside of the material)" },
+        "side_2": if double { json!({ "flip": word(j.flip), "z0_same_side": j.zero_same_side, "how": "toolpaths whose sketch faces down (on the underside) cut side 2; export each side to its own file" }) } else { Value::Null },
+        "modeling_resolution": word(j.resolution),
         "preview": preview,
-        "note": "G-code from File › Export now uses this zero; existing toolpaths need no change.",
+        "note": "G-code from File › Export now uses this setup; existing toolpaths need no change.",
     }))
 }
 
@@ -767,11 +788,16 @@ impl exports::craft::plugin::dialog_provider::Guest for Plugin {
         let out = match entry.as_str() {
             "job-setup" => {
                 let j = s.job.unwrap_or_default();
+                let k = j.units.mm();
+                let l = |v: f64| d(json!((v / k * 10000.0).round() / 10000.0));
                 let mut o = json!({
-                    "width": d(json!(j.width)), "height": d(json!(j.height)), "thickness": d(json!(j.thickness)),
-                    "material_x": d(json!(j.x)), "material_y": d(json!(j.y)),
-                    "xy_datum": d(json!(word(j.datum))), "datum_offset_x": d(json!(j.offset_x)), "datum_offset_y": d(json!(j.offset_y)),
-                    "z_zero": d(json!(word(j.z_zero))),
+                    "job_type": d(json!(word(j.job_type))), "units": d(json!(word(j.units))),
+                    "width": l(j.width), "height": l(j.height), "thickness": l(j.thickness),
+                    "material_x": l(j.x), "material_y": l(j.y),
+                    "xy_datum": d(json!(word(j.datum))), "use_offset": d(json!(j.use_offset)),
+                    "datum_offset_x": l(j.offset_x), "datum_offset_y": l(j.offset_y),
+                    "z_zero": d(json!(word(j.z_zero))), "zero_same_side": d(json!(j.zero_same_side)),
+                    "flip": d(json!(word(j.flip))), "resolution": d(json!(word(j.resolution))),
                 });
                 if s.job.is_none() {
                     o["width"]["hint"] = json!("No setup yet: enter your material's size");
@@ -786,6 +812,11 @@ impl exports::craft::plugin::dialog_provider::Guest for Plugin {
                     "spindle_delay_s": d(json!(m.spindle_delay_s)),
                 })
             }
+            // Every toolpath form takes the job's units.
+            _ if units_table::FIELDS.iter().any(|f| f.0 == entry) => {
+                let u = s.job.map_or(setup::JobUnits::Mm, |j| j.units);
+                json!({ "units": d(json!(word(u))) })
+            }
             _ => json!({}),
         };
         Ok(out.to_string())
@@ -799,6 +830,17 @@ impl exports::craft::plugin::entry::Guest for Plugin {
         } else {
             serde_json::from_str(&params).map_err(|e| bad("params", format!("not JSON: {e}")))?
         };
+        // Lengths and feeds in inches become mm; the rest of the plugin works in mm.
+        let mut p = p;
+        if text(&p, "units") == Some("in") {
+            for (e, field, _, _) in units_table::FIELDS {
+                if *e == entry {
+                    if let Some(v) = p.get(*field).and_then(Value::as_f64) {
+                        p[*field] = json!(v * 25.4);
+                    }
+                }
+            }
+        }
         // Menu-facing entry names -> internal kinds.
         let kind = match entry.as_str() {
             "v-carve" | "carve" => "carve",

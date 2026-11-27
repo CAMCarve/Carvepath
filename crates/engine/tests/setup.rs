@@ -1,5 +1,5 @@
 use carvepath_engine::ops::{job_gcode, job_gcode_post, Move, Operation, Pass, Tool, ToolKind};
-use carvepath_engine::setup::{self, Datum, JobSetup, MachineSetup, Post, Setup, ToolChange, Units, ZZero};
+use carvepath_engine::setup::{self, Datum, Flip, JobSetup, JobType, MachineSetup, Post, Setup, Side, ToolChange, Units, ZZero};
 
 fn op(name: &str, pts: &[[f64; 3]]) -> Operation {
     Operation {
@@ -15,7 +15,9 @@ fn datum_points_and_bed_zero() {
     let j = JobSetup { width: 100.0, height: 50.0, thickness: 12.0, x: 10.0, y: 20.0, ..JobSetup::default() };
     assert_eq!(j.origin(), [10.0, 20.0]);
     assert_eq!(JobSetup { datum: Datum::UpperRight, ..j }.origin(), [110.0, 70.0]);
-    assert_eq!(JobSetup { datum: Datum::Center, offset_x: 1.0, offset_y: -2.0, ..j }.origin(), [61.0, 43.0]);
+    assert_eq!(JobSetup { datum: Datum::Center, use_offset: true, offset_x: 1.0, offset_y: -2.0, ..j }.origin(), [61.0, 43.0]);
+    // An offset without Use Offset is kept but not applied.
+    assert_eq!(JobSetup { datum: Datum::Center, offset_x: 1.0, offset_y: -2.0, ..j }.origin(), [60.0, 45.0]);
     let mut ops = vec![op("Profile 1", &[[10.0, 20.0, -3.0], [60.0, 45.0, -3.0]])];
     setup::place(&mut ops, &JobSetup { datum: Datum::Center, z_zero: ZZero::Bed, ..j });
     assert_eq!(ops[0].passes[0].moves[0].to, [-50.0, -25.0, 9.0]);
@@ -66,4 +68,42 @@ fn setup_is_found_in_a_large_reply_without_parsing_all_of_it() {
     let reply = serde_json::json!({ "metadata": { "org.carvepath.images-1-0": { "z": "x".repeat(100_000) }, setup::METADATA_KEY: s } }).to_string();
     assert_eq!(setup::stored_in_reply(&reply), s);
     assert_eq!(setup::stored_in_reply("{}"), Setup::default());
+}
+
+#[test]
+fn side_two_is_mirrored_for_the_flip_and_zeroed_on_the_right_face() {
+    let j = JobSetup { job_type: JobType::DoubleSided, width: 100.0, height: 50.0, thickness: 10.0, x: 0.0, y: 0.0, ..JobSetup::default() };
+    let cut = |job: &JobSetup, side| {
+        let mut ops = vec![op("A", &[[20.0, 10.0, -2.0]])];
+        setup::place_side(&mut ops, job, side);
+        ops[0].passes[0].moves[0].to
+    };
+    // End over end: Y mirrors about the middle; side over side: X does.
+    assert_eq!(cut(&j, Side::Two), [20.0, 40.0, -2.0]);
+    assert_eq!(cut(&JobSetup { flip: Flip::SideOverSide, ..j }, Side::Two), [80.0, 10.0, -2.0]);
+    assert_eq!(cut(&j, Side::One), [20.0, 10.0, -2.0]);
+    // A through hole drilled from each side meets: the centre datum maps to itself.
+    let c = JobSetup { datum: Datum::Center, ..j };
+    let a = cut(&c, Side::One);
+    let mut ops = vec![op("B", &[[20.0, 10.0, -2.0]])];
+    setup::place_side(&mut ops, &c, Side::Two);
+    let b = ops[0].passes[0].moves[0].to;
+    assert_eq!((a[0], -a[1]), (b[0], b[1]));
+    // Zero off the same side: Z0 on side 1's top is under side 2 (+thickness); on the bed it is on top.
+    let same = JobSetup { zero_same_side: true, ..j };
+    assert_eq!(cut(&same, Side::Two)[2], 8.0);
+    assert_eq!(cut(&JobSetup { z_zero: ZZero::Bed, ..same }, Side::Two)[2], -2.0);
+    assert_eq!(cut(&JobSetup { z_zero: ZZero::Bed, ..j }, Side::Two)[2], 8.0);
+    // Single-sided jobs ignore zero_same_side.
+    assert_eq!(JobSetup { job_type: JobType::SingleSided, ..same }.z_shift_for(Side::Two), 0.0);
+    let post = Post::for_side(&Setup { job: Some(same), machine: None }, 5.0, Side::Two);
+    assert_eq!((post.safe_z, post.surface_z), (15.0, 10.0));
+}
+
+#[test]
+fn older_setups_read_with_the_new_fields_defaulted() {
+    let old = serde_json::json!({ "job": { "width": 120.0, "height": 80.0, "thickness": 9.0, "x": 0.0, "y": 0.0, "datum": "center", "offset_x": 0.0, "offset_y": 0.0, "z_zero": "bed" } });
+    let s: Setup = serde_json::from_value(old).unwrap();
+    let j = s.job.unwrap();
+    assert_eq!((j.job_type, j.width, j.datum, j.z_zero), (JobType::SingleSided, 120.0, Datum::Center, ZZero::Bed));
 }

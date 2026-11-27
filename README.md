@@ -42,19 +42,33 @@ The commands appear as buttons in the Model tab's Plugins group. Export the prog
 
 ## Job and machine setup
 
-The **Setup** family holds what every toolpath shares, the way Job Setup and Material Setup do in
-other CAM programs. Both are kept in the design and used by File › Export.
+The **Setup** family holds what every toolpath shares. Job Setup and Material Setup are separate
+forms, as in Vectric. Both are kept in the design and used by File › Export, and reopening either
+shows the design's current values.
 
-- **Job Setup**: the material's size and thickness and where it sits in the design; where X0 Y0 is
-  (any corner or the centre, plus an offset); and whether Z0 is the material top or the machine
-  bed. It can draw the material and its zero as a 3D sketch. Export warns when a toolpath cuts into
-  the bed or runs off the material.
-- **Machine Setup**: safe Z above the material, the home position and whether to return there,
-  millimetres or inches, tool changes as a pause (M0, for GRBL) or T.. M6, and a wait after the
-  spindle starts.
+**Job Setup**, in the same sections as Vectric's:
 
-Toolpaths are always defined with Z0 on the material top in design coordinates, so changing the
-setup never means redoing them. Reopening either form shows the design's current values.
+- **Job type**: single or double sided (rotary is planned).
+- **Job size**: width, height and thickness, in mm or inches. Every Carvepath form then takes the
+  job's units (each form also has its own Units choice).
+- **Z zero**: the material surface or the machine bed; for double-sided jobs, whether to zero off
+  the same side for both.
+- **XY datum**: any corner or the centre, with an optional offset.
+- **Flip direction** (double sided): end over end or side over side.
+- **Material position in the design**: where the material's corner sits in the design.
+- **Modeling resolution**: how finely 3D toolpaths sample their model.
+
+Double-sided jobs need no side switching: a toolpath whose sketch faces up cuts side 1, and one
+whose sketch is on the underside (facing down) cuts side 2. Export writes one side per file,
+with side 2 mirrored for the flip. Export also warns when a toolpath cuts into the bed or runs off
+the material.
+
+Toolpaths are always defined in design coordinates with Z0 on the face they cut, so changing the
+setup never means redoing them.
+
+**Machine Setup** (to become Material Setup): safe Z, the home position and whether to return
+there, mm or inch output, tool changes as a pause (M0, for GRBL) or T.. M6, and a wait after the
+spindle starts.
 
 ## Build
 
