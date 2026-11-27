@@ -2,17 +2,19 @@
 //! Carves the closed profiles of one named sketch, or of every sketch that has
 //! any, and writes GRBL-style G-code. Sketches must lie parallel to world XY;
 //! Z0 is each sketch's plane (the top of the stock).
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo))]
 
-wit_bindgen::generate!({ world: "gcode", path: "wit" });
+wit_bindgen::generate!({ world: "carvepath-gcode", path: "../../wit" });
 
-use craft::plugin::commands::{self, CommandFailure, FieldProblem, PluginError};
+use craft::plugin::commands;
+use craft::plugin::types::{CommandFailure, FieldFailure, PluginError};
 use serde_json::{json, Value};
 use carvepath_engine::{gcode_tools, parse_sketch, vcarve, Params, Stats, Toolpath, Tools};
 
 struct Exporter;
 
 fn bad(field: &str, reason: impl Into<String>) -> PluginError {
-    PluginError::InvalidInput(FieldProblem { field: field.into(), reason: reason.into() })
+    PluginError::InvalidInput(FieldFailure { field: field.into(), reason: reason.into() })
 }
 
 fn run(cmd: &str, params: Value) -> Result<Value, PluginError> {

@@ -2,10 +2,12 @@
 //! design (its metadata), computed by carvepath-engine. Each toolpath command saves
 //! (or replaces, by name) one toolpath and draws a preview of it; the
 //! "Carvepath G-code" exporter writes the whole list.
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo))]
 
-wit_bindgen::generate!({ world: "carvepath", path: "wit" });
+wit_bindgen::generate!({ world: "carvepath", path: "../../wit" });
 
-use craft::plugin::commands::{self, CommandFailure, FieldProblem, PluginError};
+use craft::plugin::commands;
+use craft::plugin::types::{CommandFailure, FieldFailure, PluginError};
 use serde_json::{json, Value};
 use carvepath_engine::job::{self, compute, compute_relief, InlayPart, Job, Kind, ToolpathDef, METADATA_KEY};
 use carvepath_engine::relief::{self, FinishParams, RasterDir, ReliefSource, RoughParams};
@@ -16,7 +18,7 @@ use carvepath_engine::{parse_sketch, Params};
 struct Plugin;
 
 fn bad(field: &str, reason: impl Into<String>) -> PluginError {
-    PluginError::InvalidInput(FieldProblem { field: field.into(), reason: reason.into() })
+    PluginError::InvalidInput(FieldFailure { field: field.into(), reason: reason.into() })
 }
 
 fn run(cmd: &str, params: Value) -> Result<Value, PluginError> {
@@ -403,6 +405,25 @@ fn image_relief(p: &Value) -> Result<Option<ImageRelief>, PluginError> {
     })
 }
 
+/// The design's metadata as it will be once anything kept under the V-Carve plugin's keys
+/// has moved to Carvepath's, and the values that move it. Writes merge these values in, so
+/// the old and new copies never both count against the design's 256 KiB of properties.
+fn migrated_metadata() -> Result<(Value, serde_json::Map<String, Value>), PluginError> {
+    let meta = run("document.metadata", json!({}))?["metadata"].clone();
+    let (mut meta, mut values) = carvepath_engine::store::migrate(&meta, img::LEGACY_IMAGES_KEY, img::IMAGES_KEY);
+    let caches = carvepath_engine::store::drop_all(&meta, relief::LEGACY_CACHE_KEY);
+    carvepath_engine::store::apply(&mut meta, &caches);
+    values.extend(caches);
+    // The app checks its size limit after each key it sets, in key order, and the new keys sort
+    // before the old ones: removing the old copies first keeps a full design under the limit.
+    let removals: serde_json::Map<String, Value> = values.iter().filter(|(_, v)| v.is_null()).map(|(k, v)| (k.clone(), v.clone())).collect();
+    if !removals.is_empty() {
+        run("document.metadata.set", json!({ "values": removals }))?;
+        values.retain(|_, v| !v.is_null());
+    }
+    Ok((meta, values))
+}
+
 /// Read an image from the granted "images" folder, shrink it to fit beside
 /// the other images the job uses and keep it in the design, where the
 /// exporter finds it.
@@ -421,9 +442,9 @@ fn read_image(place: &ImagePlace, job: &Job, replacing: &str) -> Result<Gray, Pl
         .map(|p| img::image_key(&p.image))
         .filter(|k| *k != key)
         .collect();
-    let meta = run("document.metadata", json!({}))?;
-    let kept = img::for_keeping(&g, img::budget_for(&meta["metadata"], &others));
-    let values = img::keep_image(&meta["metadata"], &key, &kept, &others);
+    let (meta, mut values) = migrated_metadata()?;
+    let kept = img::for_keeping(&g, img::budget_for(&meta, &others));
+    values.extend(img::keep_image(&meta, &key, &kept, &others));
     run("document.metadata.set", json!({ "values": values }))?;
     Ok(kept)
 }
@@ -431,7 +452,7 @@ fn read_image(place: &ImagePlace, job: &Job, replacing: &str) -> Result<Gray, Pl
 /// Create or replace a toolpath made from an image.
 fn save_image_toolpath(entry: &str, p: &Value) -> Result<Value, PluginError> {
     let kind = kind_for(entry, p)?;
-    let place = kind.image().cloned().unwrap();
+    let place = kind.image().cloned().ok_or_else(|| bad("image", "this toolpath is not made from an image"))?;
     let mut job = read_job()?;
     let name = text(p, "name").map(String::from).unwrap_or_else(|| job.fresh_name(kind.label()));
     let g = read_image(&place, &job, &name)?;
@@ -503,14 +524,14 @@ fn pick_body(p: &Value) -> Result<String, PluginError> {
 /// Read a body into a height map for a 3D toolpath. A map read by rays
 /// (slow) is kept in the design so exports needn't read it again.
 fn read_model(body: &str, src: &ReliefSource, tool_diameter: f64) -> Result<relief::ReadModel, PluginError> {
-    let meta = run("document.metadata", json!({}))?;
-    let cached = meta["metadata"].clone();
+    let (cached, mut values) = migrated_metadata()?;
     let r = relief::read_body(src, body, tool_diameter, &cached, |cmd, params| {
         run(cmd, params).map_err(|e| carvepath_engine::Error(format!("{cmd}: {e:?}")))
     })
     .map_err(|e| bad("body", format!("{body}: {}", e.0)))?;
     if r.by == relief::ReadBy::Rays {
-        run("document.metadata.set", json!({ "values": relief::cache_with(&cached, &r.key, &r.map) }))?;
+        values.extend(relief::cache_with(&cached, &r.key, &r.map));
+        run("document.metadata.set", json!({ "values": values }))?;
     }
     Ok(r)
 }
@@ -519,7 +540,7 @@ fn read_model(body: &str, src: &ReliefSource, tool_diameter: f64) -> Result<reli
 fn save_relief(entry: &str, p: &Value) -> Result<Value, PluginError> {
     let kind = kind_for(entry, p)?;
     let body = pick_body(p)?;
-    let (src, tool_d) = kind.relief().map(|(s, d)| (s.clone(), d)).unwrap();
+    let (src, tool_d) = kind.relief().map(|(s, d)| (s.clone(), d)).ok_or_else(|| bad("body", "this toolpath is not made from a body"))?;
     let rm = read_model(&body, &src, tool_d)?;
     let (hm, top) = (rm.map, rm.top);
     let mut job = read_job()?;

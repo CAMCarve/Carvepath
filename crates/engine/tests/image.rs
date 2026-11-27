@@ -124,3 +124,30 @@ fn big_blobs_are_split_and_rejoined() {
     assert_eq!(meta.as_object().unwrap().len(), 3);
     assert_eq!(meta["other.tool"]["a"], 1);
 }
+
+#[test]
+fn legacy_images_move_to_the_new_key_in_one_step() {
+    use carvepath_engine::image::LEGACY_IMAGES_KEY;
+    let g = Gray { w: 10, h: 10, px: vec![1000; 100], deep: false };
+    // A design from before the rename keeps two images under the legacy key.
+    let mut meta = serde_json::Value::Null;
+    for k in 0..2 {
+        let key = image_key(&format!("i{k}.png"));
+        let v = carvepath_engine::store::put(&meta, LEGACY_IMAGES_KEY, &key, &g.encode().to_string(), usize::MAX, usize::MAX);
+        carvepath_engine::store::apply(&mut meta, &v);
+    }
+    let before = meta.to_string().len();
+    let (after, values) = carvepath_engine::store::migrate(&meta, LEGACY_IMAGES_KEY, IMAGES_KEY);
+    let mut applied = meta.clone();
+    carvepath_engine::store::apply(&mut applied, &values);
+    assert_eq!(applied, after);
+    assert!(after.get(LEGACY_IMAGES_KEY).is_none());
+    assert!(after.as_object().unwrap().keys().all(|k| !k.starts_with(LEGACY_IMAGES_KEY)));
+    for k in 0..2 {
+        assert!(kept_image(&after, &image_key(&format!("i{k}.png"))).is_some());
+    }
+    // Moved, not copied: about the same size as before.
+    assert!(after.to_string().len() < before + 200);
+    // Nothing to move: no values.
+    assert!(carvepath_engine::store::migrate(&after, LEGACY_IMAGES_KEY, IMAGES_KEY).1.is_empty());
+}

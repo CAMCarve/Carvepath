@@ -1,7 +1,7 @@
 {
   "id": "carvepath-gcode",
   "name": "Carvepath G-code",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "Export G-code for the design's Carvepath toolpath list, 3D toolpaths included (or V-carve its sketches).",
   "capabilities": [
     "formats@0.2",

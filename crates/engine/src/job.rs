@@ -129,7 +129,14 @@ impl Job {
     }
     /// A name not yet used: "Profile 1", "Profile 2", ...
     pub fn fresh_name(&self, base: &str) -> String {
-        (1..).map(|i| format!("{base} {i}")).find(|n| !self.toolpaths.iter().any(|t| &t.name == n)).unwrap()
+        let mut i = 1usize;
+        loop {
+            let n = format!("{base} {i}");
+            if !self.toolpaths.iter().any(|t| t.name == n) {
+                return n;
+            }
+            i += 1;
+        }
     }
 }
 
@@ -251,8 +258,14 @@ pub fn compute_image(def: &ToolpathDef, g: &crate::image::Gray) -> Result<Vec<Op
         img.heightmap(g, src.resolution, src.top_offset, d).map_err(|e| Error(format!("{}: {}", def.name, e.0)))
     };
     match &def.kind {
-        Kind::Roughing3d(p) if p.image.is_some() => named(crate::relief::roughing(&map(p.image.as_ref().unwrap(), &p.source, p.tool.diameter)?, p)),
-        Kind::Finishing3d(p) if p.image.is_some() => named(crate::relief::finishing(&map(p.image.as_ref().unwrap(), &p.source, p.tool.diameter)?, p)),
+        Kind::Roughing3d(p) => match &p.image {
+            Some(img) => named(crate::relief::roughing(&map(img, &p.source, p.tool.diameter)?, p)),
+            None => err(format!("{} is not made from an image", def.name)),
+        },
+        Kind::Finishing3d(p) => match &p.image {
+            Some(img) => named(crate::relief::finishing(&map(img, &p.source, p.tool.diameter)?, p)),
+            None => err(format!("{} is not made from an image", def.name)),
+        },
         Kind::PhotoVcarve(p) => named(crate::image::photo_vcarve(g, p)),
         _ => err(format!("{} is not made from an image", def.name)),
     }

@@ -523,8 +523,9 @@ pub fn contours(g: &Heightmap, f: impl Fn(usize, usize) -> f64) -> Vec<Vec<P2>> 
                 // when a saddle's middle is inside (the two corners joined).
                 let pick = (1..4)
                     .map(|s| if saddle_joined { (x + s) % 4 } else { (x + 4 - s) % 4 })
-                    .find(|k| entries.contains(k))
-                    .unwrap();
+                    .find(|k| entries.contains(k));
+                // A cell always has as many entries as exits; skip rather than crash if not.
+                let Some(pick) = pick else { continue };
                 next.insert(edges[x], edges[pick]);
             }
         }
@@ -570,7 +571,7 @@ fn simplify_loop(l: &[P2], tol: f64) -> Vec<P2> {
         let da = (l[a][0] - l[0][0]).hypot(l[a][1] - l[0][1]);
         let db = (l[b][0] - l[0][0]).hypot(l[b][1] - l[0][1]);
         da.total_cmp(&db)
-    }).unwrap();
+    }).unwrap_or(0);
     let as3 = |s: &[P2]| s.iter().map(|p| [p[0], p[1], 0.0]).collect::<Vec<_>>();
     let mut first: Vec<P2> = l[..=far].to_vec();
     let mut second: Vec<P2> = l[far..].to_vec();
@@ -853,6 +854,8 @@ pub const AUTO_RAY_LIMIT: usize = 20_000;
 
 /// Where read height maps are kept in the design's metadata.
 pub const CACHE_KEY: &str = "org.carvepath.heightmaps";
+/// Where the V-Carve plugin (before the Carvepath rename) kept height maps.
+pub const LEGACY_CACHE_KEY: &str = "org.vcarve-plugin.heightmaps";
 
 /// Height maps kept in the design.
 pub const CACHE_ENTRIES: usize = 4;

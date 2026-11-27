@@ -10,6 +10,7 @@
 //! That approximates the medial axis. A V-bit with included angle θ centred on
 //! a point at distance r from the nearest edge cuts exactly to that edge at
 //! depth r / tan(θ/2).
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo))]
 
 use serde::{Deserialize, Serialize};
 use spade::{ConstrainedDelaunayTriangulation, Point2, Triangulation};
@@ -23,6 +24,12 @@ pub mod image;
 pub mod store;
 
 pub type P2 = [f64; 2];
+
+/// The last item of a run, or the default for an empty one. Runs are built non-empty;
+/// this keeps a mistake from crashing the host instead of giving a wrong-looking path.
+pub(crate) fn end<T: Copy + Default>(v: &[T]) -> T {
+    v.last().copied().unwrap_or_default()
+}
 
 // ---------------------------------------------------------------- input ----
 
@@ -253,23 +260,30 @@ fn build_loop(ids: &[String], curves: &HashMap<&str, &Curve>, step: f64) -> Resu
         let c = curves
             .get(id.as_str())
             .ok_or_else(|| Error(format!("profile names unknown curve {id}")))?;
-        pieces.push(flatten(c, step)?);
+        let piece = flatten(c, step)?;
+        if piece.len() < 2 {
+            return err(format!("curve {id} is too short to follow"));
+        }
+        pieces.push(piece);
+    }
+    if pieces.is_empty() {
+        return err("profile has no curves");
     }
     if pieces.len() == 1 {
-        let mut p = pieces.pop().unwrap();
+        let mut p = pieces.pop().unwrap_or_default();
         p.pop();
         return Ok(p);
     }
     // Orient the first piece so that its end touches the second piece.
-    let (s1, e1) = (pieces[1][0], *pieces[1].last().unwrap());
-    let end0 = *pieces[0].last().unwrap();
+    let (s1, e1) = (pieces[1][0], end(&pieces[1]));
+    let end0 = end(&pieces[0]);
     if dist(end0, s1).min(dist(end0, e1)) > TOL {
         pieces[0].reverse();
     }
     let mut out = pieces[0].clone();
     for (k, mut p) in pieces.into_iter().enumerate().skip(1) {
-        let cur = *out.last().unwrap();
-        if dist(cur, p[0]) > dist(cur, *p.last().unwrap()) {
+        let cur = end(&out);
+        if dist(cur, p[0]) > dist(cur, end(&p)) {
             p.reverse();
         }
         if dist(cur, p[0]) > TOL {
@@ -277,7 +291,7 @@ fn build_loop(ids: &[String], curves: &HashMap<&str, &Curve>, step: f64) -> Resu
         }
         out.extend_from_slice(&p[1..]);
     }
-    if dist(out[0], *out.last().unwrap()) > TOL {
+    if dist(out[0], end(&out)) > TOL {
         return err("loop does not close back on its first curve");
     }
     out.pop();
@@ -447,9 +461,9 @@ fn prune(axis: &mut Axis, spur_len: f64) {
                 prev = cur;
                 cur = next;
             }
-            if len <= spur_len && degree(*branch.last().unwrap(), &alive, &axis.adj) <= 2 {
+            if len <= spur_len && degree(end(&branch), &alive, &axis.adj) <= 2 {
                 // Only prune when the branch really ends at a junction.
-                let end = *branch.last().unwrap();
+                let end = end(&branch);
                 let beyond = axis.adj[end].iter().copied().find(|&m| alive[m] && !branch.contains(&m));
                 if beyond.map_or(false, |b| degree(b, &alive, &axis.adj) >= 3) {
                     for n in branch {
@@ -547,12 +561,13 @@ pub fn simplify(pts: &[[f64; 3]], tol: f64) -> Vec<[f64; 3]> {
 
 /// Greedy ordering of passes to shorten rapid moves; passes may be reversed.
 fn order_passes(mut passes: Vec<Vec<[f64; 3]>>) -> Vec<Vec<[f64; 3]>> {
+    passes.retain(|p| !p.is_empty());
     let mut out = Vec::with_capacity(passes.len());
     let mut at = [0.0, 0.0];
     while !passes.is_empty() {
         let (mut best, mut best_d, mut rev) = (0, f64::INFINITY, false);
         for (i, p) in passes.iter().enumerate() {
-            let (s, e) = (p[0], *p.last().unwrap());
+            let (s, e) = (p[0], end(&p));
             let ds = dist(at, [s[0], s[1]]);
             let de = dist(at, [e[0], e[1]]);
             if ds < best_d {
@@ -566,7 +581,7 @@ fn order_passes(mut passes: Vec<Vec<[f64; 3]>>) -> Vec<Vec<[f64; 3]>> {
         if rev {
             p.reverse();
         }
-        let e = *p.last().unwrap();
+        let e = end(&p);
         at = [e[0], e[1]];
         out.push(p);
     }
@@ -649,7 +664,12 @@ pub fn sketch_paths(sketch: &Sketch, step: f64) -> Result<Vec<Path>, Error> {
     let mut pieces: Vec<Vec<P2>> = Vec::new();
     for c in sketch.curves.iter().filter(|c| !c.construction) {
         match c.kind.as_str() {
-            "line" | "arc" | "conic" | "circle" => pieces.push(flatten(c, step)?),
+            "line" | "arc" | "conic" | "circle" => {
+                let piece = flatten(c, step)?;
+                if piece.len() >= 2 {
+                    pieces.push(piece);
+                }
+            }
             _ => {} // splines and ellipses: not yet
         }
     }
@@ -657,9 +677,9 @@ pub fn sketch_paths(sketch: &Sketch, step: f64) -> Result<Vec<Path>, Error> {
     let key = |q: P2| ((q[0] / TOL).round() as i64, (q[1] / TOL).round() as i64);
     let mut ends: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
     for (i, p) in pieces.iter().enumerate() {
-        if dist(p[0], *p.last().unwrap()) > TOL {
+        if dist(p[0], end(&p)) > TOL {
             ends.entry(key(p[0])).or_default().push(i);
-            ends.entry(key(*p.last().unwrap())).or_default().push(i);
+            ends.entry(key(end(&p))).or_default().push(i);
         }
     }
     let mut used = vec![false; pieces.len()];
@@ -670,7 +690,7 @@ pub fn sketch_paths(sketch: &Sketch, step: f64) -> Result<Vec<Path>, Error> {
         }
         used[i] = true;
         let mut chain = pieces[i].clone();
-        if dist(chain[0], *chain.last().unwrap()) <= TOL {
+        if dist(chain[0], end(&chain)) <= TOL {
             chain.pop();
             out.push(Path { points: chain, closed: true });
             continue;
@@ -678,7 +698,7 @@ pub fn sketch_paths(sketch: &Sketch, step: f64) -> Result<Vec<Path>, Error> {
         // Grow forward, then backward, through ends shared by exactly two pieces.
         for _dir in 0..2 {
             loop {
-                let tail = *chain.last().unwrap();
+                let tail = end(&chain);
                 let Some(cands) = ends.get(&key(tail)) else { break };
                 if cands.len() != 2 {
                     break;
@@ -686,14 +706,14 @@ pub fn sketch_paths(sketch: &Sketch, step: f64) -> Result<Vec<Path>, Error> {
                 let Some(&j) = cands.iter().find(|&&j| !used[j]) else { break };
                 used[j] = true;
                 let mut q = pieces[j].clone();
-                if dist(q[0], tail) > dist(*q.last().unwrap(), tail) {
+                if dist(q[0], tail) > dist(end(&q), tail) {
                     q.reverse();
                 }
                 chain.extend_from_slice(&q[1..]);
             }
             chain.reverse();
         }
-        let closed = chain.len() > 2 && dist(chain[0], *chain.last().unwrap()) <= TOL;
+        let closed = chain.len() > 2 && dist(chain[0], end(&chain)) <= TOL;
         if closed {
             chain.pop();
         }
