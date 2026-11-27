@@ -545,6 +545,48 @@ def fam_setup():
     return ic
 
 
+def _end_mill(ic, x, y, w=4.5, h=14, fill=None):
+    _shank(ic, x, y - h - 20, y - h, w * 0.7)
+    ic.fill([(x - w, y - h), (x + w, y - h), (x + w, y), (x - w, y)], fill or A2)
+    ic.line([(x - w, y - h), (x + w, y - h), (x + w, y), (x - w, y)], INK, 2, close=True)
+
+
+def _badge(ic, kind):
+    """A round badge in the lower right: + for new, x for delete."""
+    cx, cy, r = 46, 46, 13
+    ic.ellipse(cx, cy, r, r, fill="#c8452f" if kind == "x" else A2, stroke=INK, w=2)
+    if kind == "+":
+        ic.line([(cx - 7, cy), (cx + 7, cy)], "#ffffff", 3.6)
+        ic.line([(cx, cy - 7), (cx, cy + 7)], "#ffffff", 3.6)
+    else:
+        ic.line([(cx - 5.5, cy - 5.5), (cx + 5.5, cy + 5.5)], "#ffffff", 3.6)
+        ic.line([(cx - 5.5, cy + 5.5), (cx + 5.5, cy - 5.5)], "#ffffff", 3.6)
+
+
+def tool_new():
+    """An end mill with a + badge."""
+    ic = Icon("New tool")
+    _end_mill(ic, 24, 50, 6, 18)
+    _badge(ic, "+")
+    return ic
+
+
+def tool_copy():
+    """Two end mills, the copy standing in front of the original."""
+    ic = Icon("Copy tool")
+    _end_mill(ic, 22, 44, 5.5, 16, P2)
+    _end_mill(ic, 40, 56, 5.5, 16)
+    return ic
+
+
+def tool_delete():
+    """An end mill with an x badge."""
+    ic = Icon("Delete tool")
+    _end_mill(ic, 24, 50, 6, 18, P2)
+    _badge(ic, "x")
+    return ic
+
+
 # ---- option pictures for the setup forms ----
 # SolidCraft draws a choice's option icons in one colour at 16 px (as it does its own menu
 # icons), so these are line drawings: outlines, with only the point of each picture filled.
@@ -677,7 +719,7 @@ ICONS = {
     "chamfer": chamfer, "v-carve-inlay": inlay, "quick-engrave": quick_engrave, "fluting": fluting,
     "prism": prism, "thread-milling": thread_milling, "3d-roughing": roughing_3d,
     "3d-finishing": finishing_3d, "photo-v-carve": photo_v_carve, "toolpaths": toolpaths,
-    "job-setup": job_setup, "tool-database": tool_database, "material-setup": machine_setup, "family-setup": fam_setup,
+    "job-setup": job_setup, "tool-database": tool_database, "tool-new": tool_new, "tool-copy": tool_copy, "tool-delete": tool_delete, "material-setup": machine_setup, "family-setup": fam_setup,
     "family-cut": fam_cut, "family-carve": fam_carve, "family-relief": fam_relief,
 }
 

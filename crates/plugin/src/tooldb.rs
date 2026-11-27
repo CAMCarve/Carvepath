@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 /// The folder grant the library file lives in.
 pub const GRANT: &str = "library";
 const PANEL: &str = "tool-database";
-/// Per-user: the tool chosen in the panel for the next toolpaths.
+/// Per-user: the tool being edited in the Tool Database panel.
 const SELECTED_KEY: &str = "selected-tool";
 
 fn bad(field: &str, reason: impl Into<String>) -> PluginError {
@@ -90,8 +90,8 @@ pub fn lookup(p: &Value) -> Result<Option<Tool>, PluginError> {
     Ok(Some(t.tool_for(&material, &machine)))
 }
 
-/// Dialog defaults for a toolpath form: the tool chosen in the panel, and the named tool's
-/// sizes, speeds and feeds in the form's units. Only fields the form has.
+/// Dialog defaults for a toolpath form: the named library tool's sizes, speeds and feeds in the
+/// form's units (only fields the form has), and a hint saying which tool matched.
 pub fn form_defaults(entry: &str, values: &Value, units: setup::JobUnits, out: &mut Value) {
     let has = |f: &str| crate::units_table::PROPS.iter().any(|(e, fs)| *e == entry && fs.contains(&f));
     if !has("tool") {
@@ -114,12 +114,31 @@ pub fn form_defaults(entry: &str, values: &Value, units: setup::JobUnits, out: &
             tools.iter().find(|(_, _, t)| t.number == Some(n))
         })
     };
-    let chosen = selected().and_then(|id| find(&id).map(|t| t.1.clone()));
-    if let Some(name) = &chosen {
-        out["tool"] = json!({ "default": name });
+    // The library's tools by number, for the hint (kept short).
+    let mut listing = String::new();
+    for (_, name, t) in &tools {
+        let item = match t.number {
+            Some(n) => format!("T{n} {name}"),
+            None => name.clone(),
+        };
+        if listing.len() + item.len() > 360 {
+            listing.push_str(", …");
+            break;
+        }
+        if !listing.is_empty() {
+            listing.push_str(", ");
+        }
+        listing.push_str(&item);
     }
-    let named = values.get("tool").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(String::from).or(chosen);
-    let Some((_, tname, tool)) = named.and_then(|n| find(&n).cloned()) else { return };
+    let named = values.get("tool").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(String::from);
+    let Some(named) = named else {
+        out["tool"] = json!({ "hint": format!("Type a tool number or name. On {machine}: {listing}") });
+        return;
+    };
+    let Some((_, tname, tool)) = find(&named).cloned() else {
+        out["tool"] = json!({ "hint": format!("No tool '{named}' in the Tool Database. On {machine}: {listing}") });
+        return;
+    };
     let k = units.mm();
     let len = |v: f64| json!((v / k * 10000.0).round() / 10000.0);
     let feed = |v: f64| json!((v / k * 1000.0).round() / 1000.0);
@@ -142,9 +161,9 @@ pub fn form_defaults(entry: &str, values: &Value, units: setup::JobUnits, out: &
     if crate::units_table::TOOL_TYPES.iter().any(|(e, ks)| *e == entry && ks.contains(&kind)) {
         out["tool_type"] = json!({ "default": kind });
     }
-    if let Some(c) = tool.chip_load() {
-        out["tool"]["hint"] = json!(format!("{tname}: chip load {c:.3} mm per tooth for {material} on {machine}"));
-    }
+    let number = tool.number.map(|n| format!("T{n} ")).unwrap_or_default();
+    let chip = tool.chip_load().map(|c| format!(", chip load {c:.3} mm per tooth")).unwrap_or_default();
+    out["tool"] = json!({ "hint": format!("{number}{tname}: {material} on {machine}{chip}") });
 }
 
 // ------------------------------------------------------------------ panel ----
@@ -283,30 +302,84 @@ fn d(path: String, value: UiValue) -> Datum {
     Datum { path, value }
 }
 
-/// Redraw the panel from the library: the context, the tool tree and the selected tool.
+/// Per-user: the groups folded in the panel's list.
+const FOLDED_KEY: &str = "folded-groups";
+/// Per-user: a counter that changes every redraw (see `refresh`).
+const REV_KEY: &str = "panel-rev";
+/// Delete moves a tool here first; deleting it from here removes it for good.
+const DELETED: &str = "Deleted tools";
+
+fn folded() -> Vec<String> {
+    user_storage::get(FOLDED_KEY).ok().flatten().and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default()
+}
+
+fn set_folded(v: &[String]) -> Result<(), PluginError> {
+    user_storage::set(FOLDED_KEY, &json!(v).to_string())
+}
+
+fn next_rev() -> u64 {
+    let r = user_storage::get(REV_KEY).ok().flatten().and_then(|v| v.parse::<u64>().ok()).unwrap_or(0) + 1;
+    let _ = user_storage::set(REV_KEY, &r.to_string());
+    r
+}
+
+/// A row id without its redraw counter.
+fn row_key(row: &str) -> &str {
+    row.rsplit_once('#').map_or(row, |(k, _)| k)
+}
+
+/// The tool being edited: the remembered one while it is in the library, else the first tool.
+fn picked(lib: &Library) -> Option<String> {
+    selected().filter(|id| lib.tools().any(|(_, t)| &t.id == id)).or_else(|| lib.tools().next().map(|(_, t)| t.id.clone()))
+}
+
+/// Drop groups left empty.
+fn prune(lib: &mut Library) {
+    lib.groups.retain(|g| !g.tools.is_empty());
+}
+
+/// Redraw the panel from the library: the tool list and the tool being edited.
+///
+/// The app keeps the list's row highlight itself and a plugin can't move it, so after New tool or
+/// Delete it would mark the wrong tool. Row ids therefore carry a counter that changes on every
+/// redraw: the highlight never outlives a redraw, and the tool being edited is marked » instead.
 fn refresh(lib: &Library, st: &setup::Setup, sel: Option<&str>) -> Result<(), PluginError> {
     let (material, machine) = context(lib, st);
+    let rev = next_rev();
+    let folded = folded();
     let mut data = vec![d("/context/material".into(), UiValue::Text(material.clone())), d("/context/machine".into(), UiValue::Text(machine.clone()))];
     let mut i = 0;
     for g in &lib.groups {
         let row = |i: usize, k: &str| format!("/tools/{i}/{k}");
-        data.push(d(row(i, "id"), UiValue::Text(format!("group:{}", g.name))));
-        data.push(d(row(i, "name"), UiValue::Text(g.name.clone())));
+        let shut = folded.iter().any(|f| f == &g.name);
+        let label = if shut { format!("+ {} ({})", g.name, g.tools.len()) } else { format!("− {}", g.name) };
+        data.push(d(row(i, "id"), UiValue::Text(format!("group:{}#{rev}", g.name))));
+        data.push(d(row(i, "name"), UiValue::Text(label)));
         data.push(d(row(i, "indent"), UiValue::Integer(0)));
         i += 1;
+        if shut {
+            continue;
+        }
         for t in &g.tools {
-            data.push(d(row(i, "id"), UiValue::Text(t.id.clone())));
-            data.push(d(row(i, "name"), UiValue::Text(t.name.clone())));
+            let mark = if Some(t.id.as_str()) == sel { "» " } else { "" };
+            data.push(d(row(i, "id"), UiValue::Text(format!("{}#{rev}", t.id))));
+            data.push(d(row(i, "name"), UiValue::Text(format!("{mark}{}", t.name))));
             data.push(d(row(i, "indent"), UiValue::Integer(1)));
-            data.push(d(row(i, "diameter"), UiValue::Number(t.geometry.diameter)));
+            data.push(d(row(i, "diameter"), UiValue::Number(geo_round(t.geometry.diameter))));
             if let Some(n) = t.number_on(&machine) {
-                data.push(d(row(i, "number"), UiValue::Integer(n as i64)));
+                data.push(d(row(i, "number"), UiValue::Text(format!("T{n}"))));
             }
             i += 1;
         }
     }
-    ui::clear_data(PANEL)?;
-    data.push(d("/actions/do".into(), UiValue::Text("Choose an action".into())));
+    // Clearing first blanks the whole panel for a moment, so only clear when the list got shorter
+    // (rows left over from a longer list would otherwise stay).
+    const ROWS_KEY: &str = "panel-rows";
+    let before = user_storage::get(ROWS_KEY).ok().flatten().and_then(|v| v.parse::<usize>().ok()).unwrap_or(usize::MAX);
+    if i < before {
+        ui::clear_data(PANEL)?;
+    }
+    user_storage::set(ROWS_KEY, &i.to_string())?;
     if let Some((g, t)) = sel.and_then(|id| lib.tools().find(|(_, t)| t.id == id)) {
         let c = t.cutting_for(&material, &machine);
         let geo = &t.geometry;
@@ -336,6 +409,10 @@ fn refresh(lib: &Library, st: &setup::Setup, sel: Option<&str>) -> Result<(), Pl
     Ok(())
 }
 
+fn geo_round(v: f64) -> f64 {
+    (v * 1000.0).round() / 1000.0
+}
+
 /// Open the Tool Database panel. The library file is written the first time, from the starter set.
 pub fn open() -> Result<Value, PluginError> {
     let lib = read()?;
@@ -344,7 +421,10 @@ pub fn open() -> Result<Value, PluginError> {
     }
     let st = crate::read_setup()?;
     remember_for_forms(&lib, &st)?;
-    let sel = selected();
+    let sel = picked(&lib);
+    if let Some(s) = &sel {
+        set_selected(s)?;
+    }
     refresh(&lib, &st, sel.as_deref())?;
     ui::show_panel(PANEL, true)?;
     Ok(json!({ "library": library::FILE_NAME, "tools": lib.tools().count(), "materials": lib.materials, "machines": lib.machines }))
@@ -360,28 +440,30 @@ fn event(p: &Value) -> (String, String, Option<String>, Option<Value>) {
     (kind, path, row, value)
 }
 
-/// Selection and edits in the panel.
+/// Clicks in the list and edits in the panel's fields.
 pub fn on_change(p: &Value) -> Result<Value, PluginError> {
     let (kind, path, row, value) = event(p);
     let mut lib = read()?;
     let mut st = crate::read_setup()?;
-    let mut sel = selected();
+    let mut sel = picked(&lib);
     match (kind.as_str(), path.as_str()) {
-        (_, "/actions/do") => {
-            let act = match value.as_ref().and_then(Value::as_str).unwrap_or_default() {
-                "New tool" => "tool-new",
-                "New group" => "tool-new-group",
-                "Copy tool" => "tool-copy",
-                "Delete" => "tool-delete",
-                "Use for toolpaths" => "tool-use",
-                _ => return Ok(json!({})),
-            };
-            return action(act, &json!({ "row": sel }));
-        }
         ("select", _) => {
-            if let Some(r) = row.filter(|r| !r.starts_with("group:")) {
-                set_selected(&r)?;
-                sel = Some(r);
+            if let Some(r) = row {
+                let key = row_key(&r);
+                if let Some(g) = key.strip_prefix("group:") {
+                    // A group row folds or unfolds the group.
+                    let mut f = folded();
+                    match f.iter().position(|x| x == g) {
+                        Some(i) => {
+                            f.remove(i);
+                        }
+                        None => f.push(g.to_string()),
+                    }
+                    set_folded(&f)?;
+                } else if lib.tools().any(|(_, t)| t.id == key) {
+                    set_selected(key)?;
+                    sel = Some(key.to_string());
+                }
             }
         }
         (_, "/context/material") | (_, "/context/machine") => {
@@ -403,14 +485,15 @@ pub fn on_change(p: &Value) -> Result<Value, PluginError> {
             remember_for_forms(&lib, &st)?;
         }
         (_, field) if field.starts_with("/tool/") => {
-            let id = sel.clone().ok_or_else(|| bad("tool", "select a tool first"))?;
+            let id = sel.clone().ok_or_else(|| bad("tool", "the library has no tools yet: use New tool"))?;
             edit_field(&mut lib, &st, &id, &field["/tool/".len()..], value.unwrap_or(Value::Null))?;
+            prune(&mut lib);
             write(&lib)?;
         }
         _ => {}
     }
     refresh(&lib, &st, sel.as_deref())?;
-    Ok(json!({ "selected": sel }))
+    Ok(json!({ "editing": sel }))
 }
 
 fn edit_field(lib: &mut Library, st: &setup::Setup, id: &str, field: &str, v: Value) -> Result<(), PluginError> {
@@ -497,82 +580,85 @@ fn take(lib: &mut Library, id: &str) -> Option<LibTool> {
     None
 }
 
-/// The toolbar's actions. `row` is the panel's selected row.
-pub fn action(entry: &str, p: &Value) -> Result<Value, PluginError> {
-    let (_, _, row, _) = event(p);
+/// The panel's buttons (also on the ribbon): New tool, Copy and Delete, on the tool being edited.
+pub fn action(entry: &str) -> Result<Value, PluginError> {
     let mut lib = read()?;
     let st = crate::read_setup()?;
     let (material, machine) = context(&lib, &st);
-    let mut sel = selected();
-    let row = row.or_else(|| sel.clone());
-    // The group of the selected row (a group row, or a tool's group).
-    let group_of = |lib: &Library, r: &Option<String>| -> Option<String> {
-        let r = r.as_deref()?;
-        r.strip_prefix("group:").map(String::from).or_else(|| lib.tools().find(|(_, t)| t.id == r).map(|(g, _)| g.name.clone()))
+    let mut sel = picked(&lib);
+    let group_of = |lib: &Library, id: &Option<String>| -> Option<String> {
+        let id = id.as_deref()?;
+        lib.tools().find(|(_, t)| t.id == id).map(|(g, _)| g.name.clone())
     };
-    let note;
-    match entry {
+    // New tools and copies go in the edited tool's group, unless that is Deleted tools.
+    let home = group_of(&lib, &sel)
+        .filter(|g| g != DELETED)
+        .or_else(|| lib.groups.iter().find(|g| g.name != DELETED).map(|g| g.name.clone()))
+        .unwrap_or_else(|| "My tools".into());
+    let next_number = |lib: &Library| lib.tools().filter_map(|(_, t)| t.number_on(&machine)).max().unwrap_or(0) + 1;
+    let place = |lib: &mut Library, t: LibTool| match lib.groups.iter_mut().find(|g| g.name == home) {
+        Some(g) => g.tools.push(t),
+        None => lib.groups.insert(0, Group { name: home.clone(), tools: vec![t] }),
+    };
+    let note = match entry {
         "tool-new" => {
-            let group = group_of(&lib, &row).or_else(|| lib.groups.first().map(|g| g.name.clone())).unwrap_or_else(|| "Tools".into());
             let name = (1..).map(|k| format!("New tool {k}")).find(|n| lib.find(n, "").is_none()).unwrap_or_default();
+            let number = next_number(&lib);
             let t = LibTool {
                 id: lib.fresh_id(&name),
                 name: name.clone(),
                 geometry: Geometry::default(),
                 cutting: vec![Cutting { material: material.clone(), machine: machine.clone(), ..Cutting::default() }],
+                numbers: vec![Number { machine: machine.clone(), number }],
                 ..LibTool::default()
             };
             sel = Some(t.id.clone());
-            match lib.groups.iter_mut().find(|g| g.name == group) {
-                Some(g) => g.tools.push(t),
-                None => lib.groups.push(Group { name: group, tools: vec![t] }),
-            }
-            note = format!("added {name}");
-        }
-        "tool-new-group" => {
-            let name = (1..).map(|k| format!("New group {k}")).find(|n| !lib.groups.iter().any(|g| &g.name == n)).unwrap_or_default();
-            lib.groups.push(Group { name: name.clone(), tools: Vec::new() });
-            note = format!("added the group {name}; rename it by editing a tool's Group");
+            place(&mut lib, t);
+            format!("added {name} (T{number}) to {home}")
         }
         "tool-copy" => {
-            let id = row.filter(|r| !r.starts_with("group:")).ok_or_else(|| bad("tool", "select a tool to copy"))?;
-            let (g, t) = lib.tools().find(|(_, t)| t.id == id).map(|(g, t)| (g.name.clone(), t.clone())).ok_or_else(|| bad("tool", "no such tool"))?;
+            let id = sel.clone().ok_or_else(|| bad("tool", "the library has no tools to copy"))?;
+            let t = lib.tools().find(|(_, t)| t.id == id).map(|(_, t)| t.clone()).ok_or_else(|| bad("tool", "no such tool"))?;
             let name = (1..).map(|k| if k == 1 { format!("{} copy", t.name) } else { format!("{} copy {k}", t.name) }).find(|n| lib.find(n, "").is_none()).unwrap_or_default();
-            let copy = LibTool { id: lib.fresh_id(&name), name: name.clone(), numbers: Vec::new(), ..t };
+            let number = next_number(&lib);
+            let copy = LibTool { id: lib.fresh_id(&name), name: name.clone(), numbers: vec![Number { machine: machine.clone(), number }], ..t };
             sel = Some(copy.id.clone());
-            if let Some(gr) = lib.groups.iter_mut().find(|x| x.name == g) {
-                gr.tools.push(copy);
-            }
-            note = format!("copied to {name}");
+            place(&mut lib, copy);
+            format!("copied to {name} (T{number})")
         }
         "tool-delete" => {
-            let r = row.ok_or_else(|| bad("tool", "select a tool or group to delete"))?;
-            if let Some(g) = r.strip_prefix("group:") {
-                let n = lib.groups.iter().find(|x| x.name == g).map_or(0, |x| x.tools.len());
-                if n > 0 {
-                    return Err(bad("group", format!("{g} still has {n} tools; delete or move them first")));
-                }
-                lib.groups.retain(|x| x.name != g);
-                note = format!("deleted the group {g}");
+            let id = sel.clone().ok_or_else(|| bad("tool", "the library has no tools to delete"))?;
+            let order: Vec<String> = lib.tools().map(|(_, t)| t.id.clone()).collect();
+            let at = order.iter().position(|x| *x == id).unwrap_or(0);
+            let from = group_of(&lib, &sel).unwrap_or_default();
+            let t = take(&mut lib, &id).ok_or_else(|| bad("tool", "no such tool"))?;
+            // The tool now edited: the next in the list, else the one before.
+            sel = order.get(at + 1).or_else(|| at.checked_sub(1).and_then(|i| order.get(i))).cloned();
+            if from == DELETED {
+                format!("removed {} for good", t.name)
             } else {
-                let t = take(&mut lib, &r).ok_or_else(|| bad("tool", "no such tool"))?;
-                note = format!("deleted {}", t.name);
-                sel = None;
+                let name = t.name.clone();
+                match lib.groups.iter_mut().find(|g| g.name == DELETED) {
+                    Some(g) => g.tools.push(t),
+                    None => lib.groups.push(Group { name: DELETED.into(), tools: vec![t] }),
+                }
+                format!("moved {name} to {DELETED}; delete it there to remove it for good")
             }
         }
-        "tool-use" => {
-            let id = row.filter(|r| !r.starts_with("group:")).ok_or_else(|| bad("tool", "select a tool"))?;
-            let t = lib.tools().find(|(_, t)| t.id == id).map(|(_, t)| t.name.clone()).ok_or_else(|| bad("tool", "no such tool"))?;
-            set_selected(&id)?;
-            refresh(&lib, &st, Some(&id))?;
-            return Ok(json!({ "note": format!("new toolpaths start with {t}") }));
-        }
         _ => return Err(PluginError::Unsupported(format!("unknown action {entry}"))),
-    }
+    };
+    prune(&mut lib);
     write(&lib)?;
     if let Some(s) = &sel {
         set_selected(s)?;
+        // Show the edited tool: unfold its group.
+        if let Some(g) = group_of(&lib, &sel) {
+            let mut f = folded();
+            f.retain(|x| *x != g);
+            set_folded(&f)?;
+        }
     }
     refresh(&lib, &st, sel.as_deref())?;
+    ui::show_panel(PANEL, true)?;
     Ok(json!({ "note": note }))
 }

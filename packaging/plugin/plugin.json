@@ -1,7 +1,7 @@
 {
   "id": "carvepath",
   "name": "Carvepath",
-  "version": "0.13.8",
+  "version": "0.14.1",
   "description": "CNC router toolpaths kept in the design, with its job and material setup: V-carve, inlay, profile, pocket, drilling, chamfer, engraving, fluting, prism, thread milling, 3D roughing and finishing, photo V-carving.",
   "capabilities": [
     "commands@0.2",
@@ -561,9 +561,9 @@
             },
             "tool": {
               "type": "string",
-              "title": "Tool",
+              "title": "Library tool",
               "default": "",
-              "description": "A tool from the Tool Database, by name or number: its sizes, speeds and feeds fill the fields below (empty: the fields as they are)"
+              "description": "A tool from the Tool Database, by number (T7) or name: its sizes, speeds and feeds fill the fields below. Empty: use the fields as they are"
             },
             "sketch": {
               "type": "string",
@@ -723,9 +723,9 @@
             },
             "tool": {
               "type": "string",
-              "title": "Tool",
+              "title": "Library tool",
               "default": "",
-              "description": "A tool from the Tool Database, by name or number: its sizes, speeds and feeds fill the fields below (empty: the fields as they are)"
+              "description": "A tool from the Tool Database, by number (T7) or name: its sizes, speeds and feeds fill the fields below. Empty: use the fields as they are"
             },
             "sketch": {
               "type": "string",
@@ -941,9 +941,9 @@
             },
             "tool": {
               "type": "string",
-              "title": "Tool",
+              "title": "Library tool",
               "default": "",
-              "description": "A tool from the Tool Database, by name or number: its sizes, speeds and feeds fill the fields below (empty: the fields as they are)"
+              "description": "A tool from the Tool Database, by number (T7) or name: its sizes, speeds and feeds fill the fields below. Empty: use the fields as they are"
             },
             "sketch": {
               "type": "string",
@@ -1122,9 +1122,9 @@
             },
             "tool": {
               "type": "string",
-              "title": "Tool",
+              "title": "Library tool",
               "default": "",
-              "description": "A tool from the Tool Database, by name or number: its sizes, speeds and feeds fill the fields below (empty: the fields as they are)"
+              "description": "A tool from the Tool Database, by number (T7) or name: its sizes, speeds and feeds fill the fields below. Empty: use the fields as they are"
             },
             "sketch": {
               "type": "string",
@@ -1294,9 +1294,9 @@
             },
             "tool": {
               "type": "string",
-              "title": "Tool",
+              "title": "Library tool",
               "default": "",
-              "description": "A tool from the Tool Database, by name or number: its sizes, speeds and feeds fill the fields below (empty: the fields as they are)"
+              "description": "A tool from the Tool Database, by number (T7) or name: its sizes, speeds and feeds fill the fields below. Empty: use the fields as they are"
             },
             "sketch": {
               "type": "string",
@@ -1457,9 +1457,9 @@
             },
             "tool": {
               "type": "string",
-              "title": "Tool",
+              "title": "Library tool",
               "default": "",
-              "description": "A tool from the Tool Database, by name or number: its sizes, speeds and feeds fill the fields below (empty: the fields as they are)"
+              "description": "A tool from the Tool Database, by number (T7) or name: its sizes, speeds and feeds fill the fields below. Empty: use the fields as they are"
             },
             "sketch": {
               "type": "string",
@@ -1687,9 +1687,9 @@
             },
             "tool": {
               "type": "string",
-              "title": "Tool",
+              "title": "Library tool",
               "default": "",
-              "description": "A tool from the Tool Database, by name or number: its sizes, speeds and feeds fill the fields below (empty: the fields as they are)"
+              "description": "A tool from the Tool Database, by number (T7) or name: its sizes, speeds and feeds fill the fields below. Empty: use the fields as they are"
             },
             "sketch": {
               "type": "string",
@@ -1872,9 +1872,9 @@
             },
             "tool": {
               "type": "string",
-              "title": "Tool",
+              "title": "Library tool",
               "default": "",
-              "description": "A tool from the Tool Database, by name or number: its sizes, speeds and feeds fill the fields below (empty: the fields as they are)"
+              "description": "A tool from the Tool Database, by number (T7) or name: its sizes, speeds and feeds fill the fields below. Empty: use the fields as they are"
             },
             "sketch": {
               "type": "string",
@@ -2060,9 +2060,9 @@
             },
             "tool": {
               "type": "string",
-              "title": "Tool",
+              "title": "Library tool",
               "default": "",
-              "description": "A tool from the Tool Database, by name or number: its sizes, speeds and feeds fill the fields below (empty: the fields as they are)"
+              "description": "A tool from the Tool Database, by number (T7) or name: its sizes, speeds and feeds fill the fields below. Empty: use the fields as they are"
             },
             "sketch": {
               "type": "string",
@@ -2204,9 +2204,9 @@
             },
             "tool": {
               "type": "string",
-              "title": "Tool",
+              "title": "Library tool",
               "default": "",
-              "description": "A tool from the Tool Database, by name or number: its sizes, speeds and feeds fill the fields below (empty: the fields as they are)"
+              "description": "A tool from the Tool Database, by number (T7) or name: its sizes, speeds and feeds fill the fields below. Empty: use the fields as they are"
             },
             "sketch": {
               "type": "string",
@@ -2405,9 +2405,9 @@
             },
             "tool": {
               "type": "string",
-              "title": "Tool",
+              "title": "Library tool",
               "default": "",
-              "description": "A tool from the Tool Database, by name or number: its sizes, speeds and feeds fill the fields below (empty: the fields as they are)"
+              "description": "A tool from the Tool Database, by number (T7) or name: its sizes, speeds and feeds fill the fields below. Empty: use the fields as they are"
             },
             "body": {
               "type": "string",
@@ -2660,9 +2660,9 @@
             },
             "tool": {
               "type": "string",
-              "title": "Tool",
+              "title": "Library tool",
               "default": "",
-              "description": "A tool from the Tool Database, by name or number: its sizes, speeds and feeds fill the fields below (empty: the fields as they are)"
+              "description": "A tool from the Tool Database, by number (T7) or name: its sizes, speeds and feeds fill the fields below. Empty: use the fields as they are"
             },
             "body": {
               "type": "string",
@@ -2911,9 +2911,9 @@
             },
             "tool": {
               "type": "string",
-              "title": "Tool",
+              "title": "Library tool",
               "default": "",
-              "description": "A tool from the Tool Database, by name or number: its sizes, speeds and feeds fill the fields below (empty: the fields as they are)"
+              "description": "A tool from the Tool Database, by number (T7) or name: its sizes, speeds and feeds fill the fields below. Empty: use the fields as they are"
             },
             "image": {
               "type": "string",
@@ -3161,6 +3161,63 @@
           }
         ],
         "dialog_hook": true
+      },
+      {
+        "name": "tool-new",
+        "kind": "command",
+        "effect": "edit",
+        "slots": [
+          {
+            "kind": "menu",
+            "name": "New tool"
+          }
+        ],
+        "dialog_hook": false,
+        "input_schema": {
+          "type": "object",
+          "properties": {},
+          "description": "Add a tool to the Tool Database, in the group of the tool being edited",
+          "x-solidcraft-icon": "icons/tool-new.svg",
+          "additionalProperties": true
+        }
+      },
+      {
+        "name": "tool-copy",
+        "kind": "command",
+        "effect": "edit",
+        "slots": [
+          {
+            "kind": "menu",
+            "name": "Copy tool"
+          }
+        ],
+        "dialog_hook": false,
+        "input_schema": {
+          "type": "object",
+          "properties": {},
+          "description": "Copy the tool being edited in the Tool Database",
+          "x-solidcraft-icon": "icons/tool-copy.svg",
+          "additionalProperties": true
+        }
+      },
+      {
+        "name": "tool-delete",
+        "kind": "command",
+        "effect": "edit",
+        "slots": [
+          {
+            "kind": "menu",
+            "name": "Delete tool"
+          }
+        ],
+        "dialog_hook": false,
+        "input_schema": {
+          "type": "object",
+          "properties": {},
+          "description": "Move the tool being edited to Deleted tools; deleting it there removes it for good",
+          "x-solidcraft-icon": "icons/tool-delete.svg",
+          "additionalProperties": true
+        }
       }
     ],
     "ribbon_groups": [
@@ -3169,8 +3226,17 @@
         "icon": "icons/family-setup.svg",
         "entries": [
           "job-setup",
-          "material-setup",
-          "tool-database"
+          "material-setup"
+        ]
+      },
+      {
+        "label": "Tools",
+        "icon": "icons/tool-database.svg",
+        "entries": [
+          "tool-database",
+          "tool-new",
+          "tool-copy",
+          "tool-delete"
         ]
       },
       {
@@ -3212,88 +3278,92 @@
           "id": "tool-database",
           "title": "Tool Database",
           "zones": [
+            "bottom",
             "right",
-            "left",
-            "bottom"
+            "left"
           ],
           "layout": {
             "root": 0,
             "nodes": [
               {
                 "widget": {
-                  "tabs": [
-                    {
-                      "label": "Tools",
-                      "child": 1
-                    },
-                    {
-                      "label": "Tool info",
-                      "child": 5
-                    },
-                    {
-                      "label": "Geometry",
-                      "child": 6
-                    },
-                    {
-                      "label": "Cutting",
-                      "child": 7
-                    }
+                  "split": {
+                    "vertical": false,
+                    "first": 1,
+                    "second": 2
+                  }
+                }
+              },
+              {
+                "widget": {
+                  "split": {
+                    "vertical": false,
+                    "first": 3,
+                    "second": 4
+                  }
+                }
+              },
+              {
+                "widget": {
+                  "split": {
+                    "vertical": false,
+                    "first": 5,
+                    "second": 6
+                  }
+                }
+              },
+              {
+                "widget": {
+                  "group": [
+                    7,
+                    8
                   ]
                 }
               },
               {
                 "widget": {
                   "group": [
-                    2,
-                    3,
-                    4
+                    9,
+                    10
                   ]
                 }
               },
               {
                 "widget": {
-                  "form": {
-                    "bind": "/context",
-                    "fields": [
-                      {
-                        "key": "material",
-                        "label": "Material",
-                        "kind": "text",
-                        "choices": [],
-                        "on_change": "tool-database"
-                      },
-                      {
-                        "key": "machine",
-                        "label": "Machine",
-                        "kind": "text",
-                        "choices": [],
-                        "on_change": "tool-database"
-                      }
-                    ]
-                  }
+                  "group": [
+                    11,
+                    12
+                  ]
                 }
               },
               {
                 "widget": {
-                  "form": {
-                    "bind": "/actions",
-                    "fields": [
-                      {
-                        "key": "do",
-                        "label": "Action",
-                        "kind": "choice",
-                        "choices": [
-                          "Choose an action",
-                          "New tool",
-                          "New group",
-                          "Copy tool",
-                          "Delete",
-                          "Use for toolpaths"
-                        ],
-                        "on_change": "tool-database"
-                      }
-                    ]
-                  }
+                  "group": [
+                    13,
+                    14,
+                    15
+                  ]
+                }
+              },
+              {
+                "widget": {
+                  "toolbar": [
+                    {
+                      "label": "New tool",
+                      "icon": null,
+                      "entry": "tool-new"
+                    },
+                    {
+                      "label": "Copy",
+                      "icon": null,
+                      "entry": "tool-copy"
+                    },
+                    {
+                      "label": "Delete",
+                      "icon": null,
+                      "entry": "tool-delete"
+                    }
+                  ]
                 }
               },
               {
@@ -3326,6 +3396,11 @@
               },
               {
                 "widget": {
+                  "text": "Tool (» in the list)"
+                }
+              },
+              {
+                "widget": {
                   "form": {
                     "bind": "/tool",
                     "fields": [
@@ -3337,22 +3412,8 @@
                         "on_change": "tool-database"
                       },
                       {
-                        "key": "notes",
-                        "label": "Notes",
-                        "kind": "text",
-                        "choices": [],
-                        "on_change": "tool-database"
-                      },
-                      {
-                        "key": "group",
-                        "label": "Group",
-                        "kind": "text",
-                        "choices": [],
-                        "on_change": "tool-database"
-                      },
-                      {
                         "key": "type",
-                        "label": "Tool type",
+                        "label": "Type",
                         "kind": "choice",
                         "choices": [
                           "End mill",
@@ -3366,14 +3427,33 @@
                         "on_change": "tool-database"
                       },
                       {
+                        "key": "group",
+                        "label": "Group",
+                        "kind": "text",
+                        "choices": [],
+                        "on_change": "tool-database"
+                      },
+                      {
                         "key": "number",
                         "label": "Tool number",
                         "kind": "number",
                         "choices": [],
                         "on_change": "tool-database"
+                      },
+                      {
+                        "key": "notes",
+                        "label": "Notes",
+                        "kind": "text",
+                        "choices": [],
+                        "on_change": "tool-database"
                       }
                     ]
                   }
+                }
+              },
+              {
+                "widget": {
+                  "text": "Geometry"
                 }
               },
               {
@@ -3436,10 +3516,30 @@
               },
               {
                 "widget": {
-                  "group": [
-                    8,
-                    9
-                  ]
+                  "text": "Cutting data for"
+                }
+              },
+              {
+                "widget": {
+                  "form": {
+                    "bind": "/context",
+                    "fields": [
+                      {
+                        "key": "material",
+                        "label": "Material",
+                        "kind": "text",
+                        "choices": [],
+                        "on_change": "tool-database"
+                      },
+                      {
+                        "key": "machine",
+                        "label": "Machine",
+                        "kind": "text",
+                        "choices": [],
+                        "on_change": "tool-database"
+                      }
+                    ]
+                  }
                 }
               },
               {
@@ -3491,11 +3591,6 @@
                       }
                     ]
                   }
-                }
-              },
-              {
-                "widget": {
-                  "text": "For the material and machine on the Tools tab. Starting values: check them against the bit maker's figures."
                 }
               }
             ]

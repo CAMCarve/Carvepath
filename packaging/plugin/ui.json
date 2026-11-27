@@ -5,88 +5,92 @@
    "id": "tool-database",
    "title": "Tool Database",
    "zones": [
+    "bottom",
     "right",
-    "left",
-    "bottom"
+    "left"
    ],
    "layout": {
     "root": 0,
     "nodes": [
      {
       "widget": {
-       "tabs": [
-        {
-         "label": "Tools",
-         "child": 1
-        },
-        {
-         "label": "Tool info",
-         "child": 5
-        },
-        {
-         "label": "Geometry",
-         "child": 6
-        },
-        {
-         "label": "Cutting",
-         "child": 7
-        }
+       "split": {
+        "vertical": false,
+        "first": 1,
+        "second": 2
+       }
+      }
+     },
+     {
+      "widget": {
+       "split": {
+        "vertical": false,
+        "first": 3,
+        "second": 4
+       }
+      }
+     },
+     {
+      "widget": {
+       "split": {
+        "vertical": false,
+        "first": 5,
+        "second": 6
+       }
+      }
+     },
+     {
+      "widget": {
+       "group": [
+        7,
+        8
        ]
       }
      },
      {
       "widget": {
        "group": [
-        2,
-        3,
-        4
+        9,
+        10
        ]
       }
      },
      {
       "widget": {
-       "form": {
-        "bind": "/context",
-        "fields": [
-         {
-          "key": "material",
-          "label": "Material",
-          "kind": "text",
-          "choices": [],
-          "on_change": "tool-database"
-         },
-         {
-          "key": "machine",
-          "label": "Machine",
-          "kind": "text",
-          "choices": [],
-          "on_change": "tool-database"
-         }
-        ]
-       }
+       "group": [
+        11,
+        12
+       ]
       }
      },
      {
       "widget": {
-       "form": {
-        "bind": "/actions",
-        "fields": [
-         {
-          "key": "do",
-          "label": "Action",
-          "kind": "choice",
-          "choices": [
-           "Choose an action",
-           "New tool",
-           "New group",
-           "Copy tool",
-           "Delete",
-           "Use for toolpaths"
-          ],
-          "on_change": "tool-database"
-         }
-        ]
-       }
+       "group": [
+        13,
+        14,
+        15
+       ]
+      }
+     },
+     {
+      "widget": {
+       "toolbar": [
+        {
+         "label": "New tool",
+         "icon": null,
+         "entry": "tool-new"
+        },
+        {
+         "label": "Copy",
+         "icon": null,
+         "entry": "tool-copy"
+        },
+        {
+         "label": "Delete",
+         "icon": null,
+         "entry": "tool-delete"
+        }
+       ]
       }
      },
      {
@@ -119,6 +123,11 @@
      },
      {
       "widget": {
+       "text": "Tool (\u00bb in the list)"
+      }
+     },
+     {
+      "widget": {
        "form": {
         "bind": "/tool",
         "fields": [
@@ -130,22 +139,8 @@
           "on_change": "tool-database"
          },
          {
-          "key": "notes",
-          "label": "Notes",
-          "kind": "text",
-          "choices": [],
-          "on_change": "tool-database"
-         },
-         {
-          "key": "group",
-          "label": "Group",
-          "kind": "text",
-          "choices": [],
-          "on_change": "tool-database"
-         },
-         {
           "key": "type",
-          "label": "Tool type",
+          "label": "Type",
           "kind": "choice",
           "choices": [
            "End mill",
@@ -159,14 +154,33 @@
           "on_change": "tool-database"
          },
          {
+          "key": "group",
+          "label": "Group",
+          "kind": "text",
+          "choices": [],
+          "on_change": "tool-database"
+         },
+         {
           "key": "number",
           "label": "Tool number",
           "kind": "number",
           "choices": [],
           "on_change": "tool-database"
+         },
+         {
+          "key": "notes",
+          "label": "Notes",
+          "kind": "text",
+          "choices": [],
+          "on_change": "tool-database"
          }
         ]
        }
+      }
+     },
+     {
+      "widget": {
+       "text": "Geometry"
       }
      },
      {
@@ -229,10 +243,30 @@
      },
      {
       "widget": {
-       "group": [
-        8,
-        9
-       ]
+       "text": "Cutting data for"
+      }
+     },
+     {
+      "widget": {
+       "form": {
+        "bind": "/context",
+        "fields": [
+         {
+          "key": "material",
+          "label": "Material",
+          "kind": "text",
+          "choices": [],
+          "on_change": "tool-database"
+         },
+         {
+          "key": "machine",
+          "label": "Machine",
+          "kind": "text",
+          "choices": [],
+          "on_change": "tool-database"
+         }
+        ]
+       }
       }
      },
      {
@@ -249,7 +283,7 @@
          },
          {
           "key": "stepover",
-          "label": "Stepover (×D)",
+          "label": "Stepover (\u00d7D)",
           "kind": "number",
           "choices": [],
           "on_change": "tool-database"
@@ -284,11 +318,6 @@
          }
         ]
        }
-      }
-     },
-     {
-      "widget": {
-       "text": "For the material and machine on the Tools tab. Starting values: check them against the bit maker's figures."
       }
      }
     ]

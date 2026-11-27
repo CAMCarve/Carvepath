@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Delete tool</title>
+  <path d="M19.8 12L28.2 12L28.2 32L19.8 32Z" fill="#b8c3cf"/>
+  <path d="M24 12L28.2 12L28.2 32L24 32Z" fill="#8e9faf"/>
+  <path d="M19.8 12A4.2 1.89 0 1 0 28.2 12A4.2 1.89 0 1 0 19.8 12Z" fill="#e2e8ef" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M19.8 12L19.8 32" fill="none" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M28.2 12L28.2 32" fill="none" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M18 32L30 32L30 50L18 50Z" fill="#b8c3cf"/>
+  <path d="M18 32L30 32L30 50L18 50Z" fill="none" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M33 46A13 13 0 1 0 59 46A13 13 0 1 0 33 46Z" fill="#c8452f" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M40.5 40.5L51.5 51.5" fill="none" stroke="#ffffff" stroke-width="3.6" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M40.5 51.5L51.5 40.5" fill="none" stroke="#ffffff" stroke-width="3.6" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

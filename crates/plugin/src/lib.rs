@@ -928,8 +928,7 @@ impl exports::craft::plugin::dialog_provider::Guest for Plugin {
             _ if units_table::FIELDS.iter().any(|f| f.0 == entry) => {
                 let u = s.job.map_or(setup::JobUnits::Mm, |j| j.units);
                 let mut o = json!({ "units": d(json!(word(u))) });
-                // The library tool's sizes, speeds and feeds (the one named, else the one chosen in
-                // the Tool Database).
+                // The named library tool's sizes, speeds and feeds.
                 tooldb::form_defaults(&entry, &values, u, &mut o);
                 o
             }
@@ -970,6 +969,7 @@ impl exports::craft::plugin::entry::Guest for Plugin {
             // The ribbon button opens the panel; the panel's own events come back here too.
             "tool-database" if p.get("panel").is_some() => tooldb::on_change(&p)?,
             "tool-database" => tooldb::open()?,
+            "tool-new" | "tool-copy" | "tool-delete" => tooldb::action(kind)?,
             "material-setup" | "machine-setup" => material_setup(&p)?,
             "carve" | "profile" | "pocket" | "drill" | "chamfer" | "inlay" | "quick-engrave" | "fluting" | "prism" | "thread-milling" => save_toolpath(kind, &p)?,
             "3d-roughing" | "3d-finishing" if text(&p, "image").is_some() => save_image_toolpath(kind, &p)?,
