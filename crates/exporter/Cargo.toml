@@ -1,5 +1,5 @@
 [package]
-name = "vcarve-gcode"
+name = "carvepath-gcode"
 version = "0.1.0"
 edition = "2024"
 
@@ -8,5 +8,5 @@ crate-type = ["cdylib"]
 
 [dependencies]
 wit-bindgen = "0.63"
-vcarve-core = { path = "../engine" }
+carvepath-engine = { path = "../engine" }
 serde_json = "1"

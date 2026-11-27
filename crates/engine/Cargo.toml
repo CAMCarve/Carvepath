@@ -1,5 +1,5 @@
 [package]
-name = "vcarve-core"
+name = "carvepath-engine"
 version = "0.1.0"
 edition = "2024"
 
@@ -13,5 +13,5 @@ serde_json = "1.0.154"
 spade = "2.15.1"
 
 [[bin]]
-name = "vcarve"
+name = "carvepath"
 path = "src/main.rs"

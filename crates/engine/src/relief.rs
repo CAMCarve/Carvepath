@@ -1,6 +1,6 @@
 //! 3D machining of a model (a mesh or solid body): 3D roughing (Z-level
 //! clearing that leaves an allowance) and 3D finishing (raster passes that
-//! follow the surface), as in VCarve/Aspire.
+//! follow the surface), as common in sign and relief CAM.
 //!
 //! The model is sampled from above into a height map, so anything a 3-axis
 //! tool can't reach (undercuts) is simply bridged over. Places where the model
@@ -852,7 +852,7 @@ pub const SECONDS_PER_RAY: f64 = 0.008;
 pub const AUTO_RAY_LIMIT: usize = 20_000;
 
 /// Where read height maps are kept in the design's metadata.
-pub const CACHE_KEY: &str = "org.vcarve-plugin.heightmaps";
+pub const CACHE_KEY: &str = "org.carvepath.heightmaps";
 
 /// Height maps kept in the design.
 pub const CACHE_ENTRIES: usize = 4;

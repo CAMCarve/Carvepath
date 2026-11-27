@@ -1,5 +1,5 @@
-use vcarve_core::ops::*;
-use vcarve_core::{parse_sketch, sketch_circles, sketch_regions, Params, Region};
+use carvepath_engine::ops::*;
+use carvepath_engine::{parse_sketch, sketch_circles, sketch_regions, Params, Region};
 
 fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> Vec<[f64; 2]> {
     vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]]

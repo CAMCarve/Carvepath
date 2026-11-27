@@ -24,7 +24,9 @@ fn pline(l: &[P2], ccw: bool) -> Polyline<f64> {
     for q in pts {
         p.add(q[0], q[1], 0.0);
     }
-    p
+    // Repeated and collinear points make the offset's slice stitching trip over
+    // zero-length pieces; drop them first.
+    p.remove_redundant(1e-7).unwrap_or(p)
 }
 
 /// Flatten a closed polyline with arc segments (bulges) to points.

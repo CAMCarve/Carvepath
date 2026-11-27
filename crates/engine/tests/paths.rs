@@ -1,4 +1,4 @@
-use vcarve_core::{parse_sketch, sketch_paths};
+use carvepath_engine::{parse_sketch, sketch_paths};
 
 #[test]
 fn curves_chain_into_open_and_closed_paths() {

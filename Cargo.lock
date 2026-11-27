@@ -59,6 +59,38 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "87a0cf66fd1eb2fb7b822cb78370d82303750809bc6ba855f3f58e517d3238db"
 
 [[package]]
+name = "carvepath-engine"
+version = "0.1.0"
+dependencies = [
+ "cavalier_contours",
+ "jpeg-decoder",
+ "miniz_oxide 0.8.9",
+ "png",
+ "serde",
+ "serde_json",
+ "spade",
+]
+
+[[package]]
+name = "carvepath-gcode"
+version = "0.1.0"
+dependencies = [
+ "carvepath-engine",
+ "serde_json",
+ "wit-bindgen",
+]
+
+[[package]]
+name = "carvepath-plugin"
+version = "0.1.0"
+dependencies = [
+ "carvepath-engine",
+ "serde",
+ "serde_json",
+ "wit-bindgen",
+]
+
+[[package]]
 name = "cavalier_contours"
 version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -434,38 +466,6 @@ name = "unicode-ident"
 version = "1.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
-
-[[package]]
-name = "vcarve-core"
-version = "0.1.0"
-dependencies = [
- "cavalier_contours",
- "jpeg-decoder",
- "miniz_oxide 0.8.9",
- "png",
- "serde",
- "serde_json",
- "spade",
-]
-
-[[package]]
-name = "vcarve-gcode"
-version = "0.1.0"
-dependencies = [
- "serde_json",
- "vcarve-core",
- "wit-bindgen",
-]
-
-[[package]]
-name = "vcarve-plugin"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "vcarve-core",
- "wit-bindgen",
-]
 
 [[package]]
 name = "version_check"

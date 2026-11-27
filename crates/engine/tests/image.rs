@@ -1,5 +1,5 @@
-use vcarve_core::image::*;
-use vcarve_core::ops::{Tool, ToolKind};
+use carvepath_engine::image::*;
+use carvepath_engine::ops::{Tool, ToolKind};
 
 fn png_bytes(w: u32, h: u32, sixteen: bool, f: impl Fn(u32, u32) -> f64) -> Vec<u8> {
     let mut out = Vec::new();
@@ -94,7 +94,7 @@ fn kept_images_are_only_those_in_use() {
         // Toolpaths use i0 and the newest image.
         let key = image_key(&format!("i{k}.png"));
         let v = keep_image(&kept, &key, &g, &[image_key("i0.png")]);
-        vcarve_core::store::apply(&mut kept, &v);
+        carvepath_engine::store::apply(&mut kept, &v);
     }
     let keys: Vec<&str> = kept[IMAGES_KEY]["entries"].as_array().unwrap().iter().map(|e| e["name"].as_str().unwrap()).collect();
     assert_eq!(keys, vec!["img:i3.png", "img:i0.png"]);
@@ -103,7 +103,7 @@ fn kept_images_are_only_those_in_use() {
     assert_eq!(kept_image(&kept, "img:i0.png"), Some(Gray::decode_kept(&g.encode()).unwrap()));
     assert!(kept_image(&kept, "img:i1.png").is_none());
     // A big image is shrunk to fit what is left of the budget.
-    let big = Gray { w: 2000, h: 2000, px: (0..4_000_000u32).map(|k| ((k * 2654435761) >> 16) as u16).collect(), deep: true };
+    let big = Gray { w: 2000, h: 2000, px: (0..4_000_000u32).map(|k| (k.wrapping_mul(2654435761) >> 16) as u16).collect(), deep: true };
     let budget = budget_for(&kept, &[image_key("i0.png")]);
     let small = for_keeping(&big, budget);
     assert!(small.encode()["z"].as_str().unwrap().len() <= budget && small.w < 2000);
@@ -113,14 +113,14 @@ fn kept_images_are_only_those_in_use() {
 fn big_blobs_are_split_and_rejoined() {
     let mut meta = serde_json::json!({ "other.tool": { "a": 1 } });
     let big: String = (0..200_000).map(|i| (b'a' + (i % 26) as u8) as char).collect();
-    let v = vcarve_core::store::put(&meta, "org.x.blobs", "one", &big, 3, 1_000_000);
-    vcarve_core::store::apply(&mut meta, &v);
+    let v = carvepath_engine::store::put(&meta, "org.x.blobs", "one", &big, 3, 1_000_000);
+    carvepath_engine::store::apply(&mut meta, &v);
     assert!(meta.as_object().unwrap().values().all(|v| v.to_string().len() < 65536));
-    assert_eq!(vcarve_core::store::get(&meta, "org.x.blobs", "one").as_deref(), Some(big.as_str()));
+    assert_eq!(carvepath_engine::store::get(&meta, "org.x.blobs", "one").as_deref(), Some(big.as_str()));
     // Replaced by a shorter one: the extra chunks go.
-    let v = vcarve_core::store::put(&meta, "org.x.blobs", "one", "short", 3, 1_000_000);
-    vcarve_core::store::apply(&mut meta, &v);
-    assert_eq!(vcarve_core::store::get(&meta, "org.x.blobs", "one").as_deref(), Some("short"));
+    let v = carvepath_engine::store::put(&meta, "org.x.blobs", "one", "short", 3, 1_000_000);
+    carvepath_engine::store::apply(&mut meta, &v);
+    assert_eq!(carvepath_engine::store::get(&meta, "org.x.blobs", "one").as_deref(), Some("short"));
     assert_eq!(meta.as_object().unwrap().len(), 3);
     assert_eq!(meta["other.tool"]["a"], 1);
 }

@@ -1,8 +1,8 @@
-use vcarve_core::job::*;
-use vcarve_core::ops::*;
-use vcarve_core::{parse_sketch, Params};
+use carvepath_engine::job::*;
+use carvepath_engine::ops::*;
+use carvepath_engine::{parse_sketch, Params};
 
-fn ob() -> vcarve_core::Sketch {
+fn ob() -> carvepath_engine::Sketch {
     parse_sketch(include_str!("data/ob_sketch.json")).unwrap()
 }
 
@@ -94,7 +94,7 @@ fn inlay_plug_needs_a_clearing_tool_and_then_clears_its_background() {
     // clearing never cuts into a letter: every clearing point lies outside the
     // mirrored letters by at least the wall offset plus the tool radius.
     let w = 3.0 * (30f64).to_radians().tan();
-    let regions = vcarve_core::sketch_regions(&sketch, 0.15).unwrap().0;
+    let regions = carvepath_engine::sketch_regions(&sketch, 0.15).unwrap().0;
     let male = inlay_male_regions(&regions, 3.0);
     let letters: Vec<Vec<[f64; 2]>> = male[0].holes.clone();
     for pass in &clearing.passes {

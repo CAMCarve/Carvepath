@@ -1,7 +1,7 @@
 //! vcarve: sketch JSON (SolidCraft `sketch.inspect` reply) -> G-code + SVG preview.
 //! Usage: vcarve <sketch.json> <out-prefix> [bit_angle_deg] [max_depth_mm] [flat_tool_mm]
 
-use vcarve_core::{gcode, parse_sketch, svg, vcarve, Params};
+use carvepath_engine::{gcode, parse_sketch, svg, vcarve, Params};
 
 fn main() {
     let a: Vec<String> = std::env::args().collect();

@@ -1,5 +1,5 @@
 //! Grayscale images as toolpath sources: a relief (white high, black low)
-//! for 3D roughing and finishing, and a photo for Photo V-Carve.
+//! for 3D roughing and finishing, and a photo for Photo V-carve.
 //!
 //! An image is decoded (PNG of any depth or colour type, or JPEG), turned to
 //! gray, shrunk to at most KEEP_PIXELS on its long side, and that gray image
@@ -16,7 +16,9 @@ use crate::{err, simplify, Error};
 pub const KEEP_PIXELS: usize = 1024;
 
 /// Where kept images live in the design's metadata.
-pub const IMAGES_KEY: &str = "org.vcarve-plugin.images";
+pub const IMAGES_KEY: &str = "org.carvepath.images";
+/// Where the V-Carve plugin (before the Carvepath rename) kept images.
+pub const LEGACY_IMAGES_KEY: &str = "org.vcarve-plugin.images";
 
 /// Images kept, newest first, within KEEP_BYTES of encoded data (a design
 /// command's parameters are limited to 1 MiB).
@@ -207,7 +209,8 @@ pub fn keep_image(meta: &serde_json::Value, key: &str, g: &Gray, wanted: &[Strin
 }
 
 pub fn kept_image(meta: &serde_json::Value, key: &str) -> Option<Gray> {
-    Gray::decode_kept(&serde_json::from_str(&crate::store::get(meta, IMAGES_KEY, key)?).ok()?)
+    let kept = crate::store::get(meta, IMAGES_KEY, key).or_else(|| crate::store::get(meta, LEGACY_IMAGES_KEY, key))?;
+    Gray::decode_kept(&serde_json::from_str(&kept).ok()?)
 }
 
 /// The key an image file is kept under.
@@ -362,7 +365,7 @@ pub enum LineDir {
     Y,
 }
 
-/// Photo V-Carve: raster grooves cut with a V-bit, deeper (so wider and
+/// Photo V-carve: raster grooves cut with a V-bit, deeper (so wider and
 /// darker) where the image is dark.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(default)]
@@ -408,7 +411,7 @@ const HOP: f64 = 0.5;
 pub fn photo_vcarve(g: &Gray, p: &PhotoParams) -> Result<Operation, Error> {
     p.place.check()?;
     if p.tool.kind != ToolKind::VBit || !(p.tool.angle_deg > 0.0 && p.tool.angle_deg < 180.0) {
-        return err("Photo V-Carve needs a V-bit (angle between 0 and 180 degrees)");
+        return err("Photo V-carve needs a V-bit (angle between 0 and 180 degrees)");
     }
     if !(p.line_spacing > 0.0) {
         return err("line spacing must be above 0");
@@ -488,5 +491,5 @@ pub fn photo_vcarve(g: &Gray, p: &PhotoParams) -> Result<Operation, Error> {
     // The writer feeds down to a pass's first point: start at the hop height.
     let mut tool = p.tool.clone();
     tool.pass_depth = deep;
-    Ok(Operation { name: "Photo V-Carve".into(), tool, passes: vec![Pass { moves }], dwell_s: 0.0 })
+    Ok(Operation { name: "Photo V-carve".into(), tool, passes: vec![Pass { moves }], dwell_s: 0.0 })
 }

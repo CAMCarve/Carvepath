@@ -1,17 +1,17 @@
-//! SolidCraft "V-Carve" plugin: VCarve-style toolpaths kept as a list in the
-//! design (its metadata), computed by vcarve-core. Each toolpath command saves
+//! SolidCraft "Carvepath" plugin: CNC router toolpaths kept as a list in the
+//! design (its metadata), computed by carvepath-engine. Each toolpath command saves
 //! (or replaces, by name) one toolpath and draws a preview of it; the
-//! "V-Carve G-code" exporter writes the whole list.
+//! "Carvepath G-code" exporter writes the whole list.
 
-wit_bindgen::generate!({ world: "vcarve", path: "wit" });
+wit_bindgen::generate!({ world: "carvepath", path: "wit" });
 
 use craft::plugin::commands::{self, CommandFailure, FieldProblem, PluginError};
 use serde_json::{json, Value};
-use vcarve_core::job::{self, compute, compute_relief, InlayPart, Job, Kind, ToolpathDef, METADATA_KEY};
-use vcarve_core::relief::{self, FinishParams, RasterDir, ReliefSource, RoughParams};
-use vcarve_core::image::{self as img, Gray, ImagePlace, ImageRelief, PhotoParams};
-use vcarve_core::ops::{self, Direction, Operation, PocketStyle, Side, Tool, ToolKind};
-use vcarve_core::{parse_sketch, Params};
+use carvepath_engine::job::{self, compute, compute_relief, InlayPart, Job, Kind, ToolpathDef, METADATA_KEY};
+use carvepath_engine::relief::{self, FinishParams, RasterDir, ReliefSource, RoughParams};
+use carvepath_engine::image::{self as img, Gray, ImagePlace, ImageRelief, PhotoParams};
+use carvepath_engine::ops::{self, Direction, Operation, PocketStyle, Side, Tool, ToolKind};
+use carvepath_engine::{parse_sketch, Params};
 
 struct Plugin;
 
@@ -76,7 +76,7 @@ fn tool_from(p: &Value, kind: ToolKind, defaults: &Tool) -> Result<Tool, PluginE
 
 fn read_job() -> Result<Job, PluginError> {
     let meta = run("document.metadata", json!({}))?;
-    match meta["metadata"].get(METADATA_KEY) {
+    match job::stored(&meta["metadata"]) {
         None | Some(Value::Null) => Ok(Job::default()),
         Some(v) => serde_json::from_value(v.clone()).map_err(|e| bad("toolpaths", format!("the design's toolpath list can't be read: {e}"))),
     }
@@ -85,7 +85,8 @@ fn read_job() -> Result<Job, PluginError> {
 fn write_job(job: &Job) -> Result<(), PluginError> {
     let mut job = job.clone();
     job.version = 1;
-    run("document.metadata.set", json!({ "key": METADATA_KEY, "value": job }))?;
+    // Written under the current key; the pre-rename copy is dropped so only one list remains.
+    run("document.metadata.set", json!({ "values": { METADATA_KEY: job, job::LEGACY_METADATA_KEY: null } }))?;
     Ok(())
 }
 
@@ -505,7 +506,7 @@ fn read_model(body: &str, src: &ReliefSource, tool_diameter: f64) -> Result<reli
     let meta = run("document.metadata", json!({}))?;
     let cached = meta["metadata"].clone();
     let r = relief::read_body(src, body, tool_diameter, &cached, |cmd, params| {
-        run(cmd, params).map_err(|e| vcarve_core::Error(format!("{cmd}: {e:?}")))
+        run(cmd, params).map_err(|e| carvepath_engine::Error(format!("{cmd}: {e:?}")))
     })
     .map_err(|e| bad("body", format!("{body}: {}", e.0)))?;
     if r.by == relief::ReadBy::Rays {

@@ -8,7 +8,14 @@ use crate::ops::{self, Operation, Tool, ToolKind};
 use crate::{err, Error, Params, Sketch};
 
 /// Where the list lives in the design's metadata.
-pub const METADATA_KEY: &str = "org.vcarve-plugin.job";
+pub const METADATA_KEY: &str = "org.carvepath.job";
+/// Where the V-Carve plugin (before the Carvepath rename) kept the toolpath list.
+pub const LEGACY_METADATA_KEY: &str = "org.vcarve-plugin.job";
+
+/// The design's toolpath list from its metadata object: the current key, else the legacy one.
+pub fn stored(metadata: &serde_json::Value) -> Option<&serde_json::Value> {
+    metadata.get(METADATA_KEY).or_else(|| metadata.get(LEGACY_METADATA_KEY))
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, Default)]
 #[serde(rename_all = "snake_case")]
@@ -40,19 +47,19 @@ pub enum Kind {
 impl Kind {
     pub fn label(&self) -> &'static str {
         match self {
-            Kind::Vcarve { .. } => "V-Carve",
+            Kind::Vcarve { .. } => "V-carve",
             Kind::Profile(_) => "Profile",
             Kind::Pocket(_) => "Pocket",
             Kind::Drill(_) => "Drilling",
             Kind::Chamfer(_) => "Chamfer",
-            Kind::Inlay { .. } => "V-Carve Inlay",
+            Kind::Inlay { .. } => "V-carve inlay",
             Kind::QuickEngrave(_) => "Quick Engrave",
             Kind::Fluting(_) => "Fluting",
             Kind::Prism(_) => "Prism",
             Kind::ThreadMill(_) => "Thread Milling",
             Kind::Roughing3d(_) => "3D Roughing",
             Kind::Finishing3d(_) => "3D Finishing",
-            Kind::PhotoVcarve(_) => "Photo V-Carve",
+            Kind::PhotoVcarve(_) => "Photo V-carve",
         }
     }
 }
