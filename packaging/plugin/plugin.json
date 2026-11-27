@@ -1,0 +1,1369 @@
+{
+  "id": "vcarve",
+  "name": "V-Carve",
+  "version": "0.7.4",
+  "description": "VCarve-style toolpaths kept in the design: V-Carve, Profile, Pocket, Drilling, Chamfer, Inlay, Quick Engrave, Fluting, Prism, Thread Milling, 3D Roughing/Finishing (body or grayscale image) and Photo V-Carve.",
+  "capabilities": [
+    "commands@0.2"
+  ],
+  "runtime": {
+    "module": "vcarve.wasm",
+    "commands": [
+      "document.inspect",
+      "document.metadata",
+      "document.metadata.set",
+      "sketch.inspect",
+      "sketch.create",
+      "sketch.options",
+      "sketch.line3d",
+      "sketch.finish",
+      "timeline.delete",
+      "inspect.measure",
+      "view.pick",
+      "model.mesh"
+    ],
+    "limits": {
+      "fuel": 100000000000,
+      "memory_mib": 128,
+      "deadline_ms": 30000
+    },
+    "permissions": {
+      "files": [
+        {
+          "name": "images",
+          "read": true,
+          "write": false
+        }
+      ],
+      "clock": false,
+      "command_groups": [],
+      "input_folder": false,
+      "net": false
+    },
+    "entries": [
+      {
+        "name": "v-carve",
+        "kind": "command",
+        "effect": "edit",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "default": "",
+              "description": "Toolpath name (empty: a new one, e.g. 'Profile 2'; an existing name replaces that toolpath)"
+            },
+            "sketch": {
+              "type": "string",
+              "default": "",
+              "description": "Sketch to cut (empty: the one being edited, or the only suitable sketch)"
+            },
+            "bit_angle_deg": {
+              "type": "number",
+              "default": 60,
+              "description": "V-bit included angle, degrees"
+            },
+            "max_depth": {
+              "type": "number",
+              "default": 3,
+              "description": "Flat depth: deepest cut, mm"
+            },
+            "flat_tool_diameter": {
+              "type": "number",
+              "default": 0,
+              "description": "Flat end mill for clearing wide floors, mm (0: V-bit only)"
+            },
+            "stepover": {
+              "type": "number",
+              "default": 0.4,
+              "description": "Clearing step-over, fraction of the end mill's diameter"
+            },
+            "stepdown": {
+              "type": "number",
+              "default": 0,
+              "description": "Clearing depth per layer, mm (0: full depth at once)"
+            },
+            "floor_ridge": {
+              "type": "number",
+              "default": 0.1,
+              "description": "Highest ridge the V-bit may leave on floors too narrow for the end mill, mm"
+            },
+            "ramp_angle_deg": {
+              "type": "number",
+              "default": 3,
+              "description": "End mill ramp-in angle, degrees (0: plunge)"
+            },
+            "feed": {
+              "type": "number",
+              "default": 1000,
+              "description": "Cutting feed, mm/min"
+            },
+            "plunge_feed": {
+              "type": "number",
+              "default": 300,
+              "description": "Plunge feed, mm/min"
+            },
+            "rpm": {
+              "type": "number",
+              "default": 18000,
+              "description": "Spindle speed, rpm"
+            },
+            "preview": {
+              "type": "boolean",
+              "default": true,
+              "description": "Draw the toolpath as a 3D sketch"
+            }
+          }
+        },
+        "slots": [
+          {
+            "kind": "ribbon",
+            "name": "V-Carve"
+          }
+        ]
+      },
+      {
+        "name": "profile",
+        "kind": "command",
+        "effect": "edit",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "default": "",
+              "description": "Toolpath name (empty: a new one, e.g. 'Profile 2'; an existing name replaces that toolpath)"
+            },
+            "sketch": {
+              "type": "string",
+              "default": "",
+              "description": "Sketch to cut (empty: the one being edited, or the only suitable sketch)"
+            },
+            "tool_diameter": {
+              "type": "number",
+              "default": 3.175,
+              "description": "End mill diameter, mm"
+            },
+            "pass_depth": {
+              "type": "number",
+              "default": 1.5,
+              "description": "Deepest cut per pass, mm"
+            },
+            "depth": {
+              "type": "number",
+              "default": 6,
+              "description": "Cut depth, mm"
+            },
+            "side": {
+              "type": "string",
+              "enum": [
+                "outside",
+                "inside",
+                "on"
+              ],
+              "default": "outside",
+              "description": "Outside the shape (cut a part out), inside (cut a hole), or on the line"
+            },
+            "direction": {
+              "type": "string",
+              "enum": [
+                "climb",
+                "conventional"
+              ],
+              "default": "climb",
+              "description": "Cutting direction (clockwise spindle)"
+            },
+            "allowance": {
+              "type": "number",
+              "default": 0,
+              "description": "Material left on the part, mm"
+            },
+            "ramp_angle_deg": {
+              "type": "number",
+              "default": 3,
+              "description": "Ramp-in angle along the path, degrees (0: plunge)"
+            },
+            "tabs": {
+              "type": "number",
+              "default": 0,
+              "description": "Holding tabs per closed shape (0: none)"
+            },
+            "tab_length": {
+              "type": "number",
+              "default": 6,
+              "description": "Tab length, mm"
+            },
+            "tab_thickness": {
+              "type": "number",
+              "default": 1.5,
+              "description": "Tab thickness above the bottom of the cut, mm"
+            },
+            "feed": {
+              "type": "number",
+              "default": 1000,
+              "description": "Cutting feed, mm/min"
+            },
+            "plunge_feed": {
+              "type": "number",
+              "default": 300,
+              "description": "Plunge feed, mm/min"
+            },
+            "rpm": {
+              "type": "number",
+              "default": 18000,
+              "description": "Spindle speed, rpm"
+            },
+            "preview": {
+              "type": "boolean",
+              "default": true,
+              "description": "Draw the toolpath as a 3D sketch"
+            }
+          }
+        },
+        "slots": [
+          {
+            "kind": "ribbon",
+            "name": "V-Carve"
+          }
+        ]
+      },
+      {
+        "name": "pocket",
+        "kind": "command",
+        "effect": "edit",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "default": "",
+              "description": "Toolpath name (empty: a new one, e.g. 'Profile 2'; an existing name replaces that toolpath)"
+            },
+            "sketch": {
+              "type": "string",
+              "default": "",
+              "description": "Sketch to cut (empty: the one being edited, or the only suitable sketch)"
+            },
+            "tool_diameter": {
+              "type": "number",
+              "default": 3.175,
+              "description": "End mill diameter, mm"
+            },
+            "pass_depth": {
+              "type": "number",
+              "default": 1.5,
+              "description": "Deepest cut per pass, mm"
+            },
+            "depth": {
+              "type": "number",
+              "default": 3,
+              "description": "Pocket depth, mm"
+            },
+            "style": {
+              "type": "string",
+              "enum": [
+                "offset",
+                "raster"
+              ],
+              "default": "offset",
+              "description": "Offset: loops following the outline. Raster: back-and-forth lines, then a pass around the edge"
+            },
+            "raster_angle_deg": {
+              "type": "number",
+              "default": 0,
+              "description": "Raster line angle, degrees"
+            },
+            "stepover": {
+              "type": "number",
+              "default": 0.4,
+              "description": "Step-over, fraction of the tool diameter"
+            },
+            "allowance": {
+              "type": "number",
+              "default": 0,
+              "description": "Material left on the walls, mm"
+            },
+            "ramp_angle_deg": {
+              "type": "number",
+              "default": 3,
+              "description": "Ramp-in angle, degrees (0: plunge)"
+            },
+            "feed": {
+              "type": "number",
+              "default": 1000,
+              "description": "Cutting feed, mm/min"
+            },
+            "plunge_feed": {
+              "type": "number",
+              "default": 300,
+              "description": "Plunge feed, mm/min"
+            },
+            "rpm": {
+              "type": "number",
+              "default": 18000,
+              "description": "Spindle speed, rpm"
+            },
+            "preview": {
+              "type": "boolean",
+              "default": true,
+              "description": "Draw the toolpath as a 3D sketch"
+            }
+          }
+        },
+        "slots": [
+          {
+            "kind": "ribbon",
+            "name": "V-Carve"
+          }
+        ]
+      },
+      {
+        "name": "drilling",
+        "kind": "command",
+        "effect": "edit",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "default": "",
+              "description": "Toolpath name (empty: a new one, e.g. 'Profile 2'; an existing name replaces that toolpath)"
+            },
+            "sketch": {
+              "type": "string",
+              "default": "",
+              "description": "Sketch to cut (empty: the one being edited, or the only suitable sketch)"
+            },
+            "tool_diameter": {
+              "type": "number",
+              "default": 3,
+              "description": "Drill diameter, mm"
+            },
+            "depth": {
+              "type": "number",
+              "default": 6,
+              "description": "Hole depth, mm"
+            },
+            "peck": {
+              "type": "number",
+              "default": 2,
+              "description": "Peck depth, mm (0: in one go)"
+            },
+            "full_retract": {
+              "type": "boolean",
+              "default": true,
+              "description": "Lift clear of the hole after each peck (off: lift 0.5 mm to break the chip)"
+            },
+            "dwell_s": {
+              "type": "number",
+              "default": 0,
+              "description": "Pause at the bottom, seconds"
+            },
+            "min_diameter": {
+              "type": "number",
+              "default": 0,
+              "description": "Only circles at least this diameter, mm (0: no limit)"
+            },
+            "max_diameter": {
+              "type": "number",
+              "default": 0,
+              "description": "Only circles at most this diameter, mm (0: no limit)"
+            },
+            "feed": {
+              "type": "number",
+              "default": 300,
+              "description": "Drilling feed, mm/min"
+            },
+            "plunge_feed": {
+              "type": "number",
+              "default": 300,
+              "description": "Drilling feed, mm/min"
+            },
+            "rpm": {
+              "type": "number",
+              "default": 18000,
+              "description": "Spindle speed, rpm"
+            },
+            "preview": {
+              "type": "boolean",
+              "default": true,
+              "description": "Draw the toolpath as a 3D sketch"
+            }
+          }
+        },
+        "slots": [
+          {
+            "kind": "ribbon",
+            "name": "V-Carve"
+          }
+        ]
+      },
+      {
+        "name": "chamfer",
+        "kind": "command",
+        "effect": "edit",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "default": "",
+              "description": "Toolpath name (empty: a new one, e.g. 'Profile 2'; an existing name replaces that toolpath)"
+            },
+            "sketch": {
+              "type": "string",
+              "default": "",
+              "description": "Sketch to cut (empty: the one being edited, or the only suitable sketch)"
+            },
+            "bit_angle_deg": {
+              "type": "number",
+              "default": 90,
+              "description": "V-bit included angle, degrees"
+            },
+            "tip_diameter": {
+              "type": "number",
+              "default": 0,
+              "description": "V-bit flat tip diameter, mm"
+            },
+            "width": {
+              "type": "number",
+              "default": 1,
+              "description": "Chamfer width across the top, mm"
+            },
+            "side": {
+              "type": "string",
+              "enum": [
+                "outside",
+                "inside"
+              ],
+              "default": "outside",
+              "description": "Outside: edges of a part. Inside: edges of a hole or pocket"
+            },
+            "direction": {
+              "type": "string",
+              "enum": [
+                "climb",
+                "conventional"
+              ],
+              "default": "climb",
+              "description": "Cutting direction (clockwise spindle)"
+            },
+            "pass_depth": {
+              "type": "number",
+              "default": 3,
+              "description": "Deepest cut per pass, mm"
+            },
+            "feed": {
+              "type": "number",
+              "default": 1000,
+              "description": "Cutting feed, mm/min"
+            },
+            "plunge_feed": {
+              "type": "number",
+              "default": 300,
+              "description": "Plunge feed, mm/min"
+            },
+            "rpm": {
+              "type": "number",
+              "default": 18000,
+              "description": "Spindle speed, rpm"
+            },
+            "preview": {
+              "type": "boolean",
+              "default": true,
+              "description": "Draw the toolpath as a 3D sketch"
+            }
+          }
+        },
+        "slots": [
+          {
+            "kind": "ribbon",
+            "name": "V-Carve"
+          }
+        ]
+      },
+      {
+        "name": "v-carve-inlay",
+        "kind": "command",
+        "effect": "edit",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "default": "",
+              "description": "Toolpath name (empty: a new one, e.g. 'Profile 2'; an existing name replaces that toolpath)"
+            },
+            "sketch": {
+              "type": "string",
+              "default": "",
+              "description": "Sketch to cut (empty: the one being edited, or the only suitable sketch)"
+            },
+            "part": {
+              "type": "string",
+              "enum": [
+                "both",
+                "female",
+                "male"
+              ],
+              "default": "both",
+              "description": "Which part: the pocket (female), the plug (male, mirrored), or both"
+            },
+            "bit_angle_deg": {
+              "type": "number",
+              "default": 60,
+              "description": "V-bit included angle, degrees"
+            },
+            "pocket_depth": {
+              "type": "number",
+              "default": 5,
+              "description": "Female pocket depth, mm"
+            },
+            "start_depth": {
+              "type": "number",
+              "default": 2.5,
+              "description": "Male start depth, mm (gap under the plug = pocket depth - start depth)"
+            },
+            "male_depth": {
+              "type": "number",
+              "default": 5,
+              "description": "Male cut below its start depth, mm"
+            },
+            "margin": {
+              "type": "number",
+              "default": 5,
+              "description": "Background cleared around the plug, mm. Trim the plug blank to this box: anything outside it stays full height and stops the plug seating"
+            },
+            "flat_tool_diameter": {
+              "type": "number",
+              "default": 3,
+              "description": "Flat end mill for clearing, mm. Required for the plug (male): its background must be cleared flat so it can seat"
+            },
+            "stepover": {
+              "type": "number",
+              "default": 0.4,
+              "description": "Clearing step-over, fraction of the end mill's diameter"
+            },
+            "stepdown": {
+              "type": "number",
+              "default": 0,
+              "description": "Clearing depth per layer, mm (0: full depth at once)"
+            },
+            "floor_ridge": {
+              "type": "number",
+              "default": 0.1,
+              "description": "Highest ridge the V-bit may leave on floors too narrow for the end mill, mm"
+            },
+            "ramp_angle_deg": {
+              "type": "number",
+              "default": 3,
+              "description": "End mill ramp-in angle, degrees (0: plunge)"
+            },
+            "feed": {
+              "type": "number",
+              "default": 1000,
+              "description": "Cutting feed, mm/min"
+            },
+            "plunge_feed": {
+              "type": "number",
+              "default": 300,
+              "description": "Plunge feed, mm/min"
+            },
+            "rpm": {
+              "type": "number",
+              "default": 18000,
+              "description": "Spindle speed, rpm"
+            },
+            "preview": {
+              "type": "boolean",
+              "default": true,
+              "description": "Draw the toolpath as a 3D sketch"
+            }
+          }
+        },
+        "slots": [
+          {
+            "kind": "ribbon",
+            "name": "V-Carve"
+          }
+        ]
+      },
+      {
+        "name": "quick-engrave",
+        "kind": "command",
+        "effect": "edit",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "default": "",
+              "description": "Toolpath name (empty: a new one, e.g. 'Profile 2'; an existing name replaces that toolpath)"
+            },
+            "sketch": {
+              "type": "string",
+              "default": "",
+              "description": "Sketch to cut (empty: the one being edited, or the only suitable sketch)"
+            },
+            "tool_type": {
+              "type": "string",
+              "enum": [
+                "v_bit",
+                "end_mill"
+              ],
+              "default": "v_bit",
+              "description": "Engraving tool: a V-bit (or engraving cutter) or an end mill"
+            },
+            "bit_angle_deg": {
+              "type": "number",
+              "default": 30,
+              "description": "V-bit included angle, degrees"
+            },
+            "tip_diameter": {
+              "type": "number",
+              "default": 0.2,
+              "description": "V-bit flat tip diameter, mm"
+            },
+            "tool_diameter": {
+              "type": "number",
+              "default": 1,
+              "description": "End mill diameter, mm"
+            },
+            "depth": {
+              "type": "number",
+              "default": 0.3,
+              "description": "Engraving depth, mm"
+            },
+            "fill": {
+              "type": "string",
+              "enum": [
+                "none",
+                "offset",
+                "raster"
+              ],
+              "default": "none",
+              "description": "Fill closed shapes: none (lines only), offset loops or raster lines"
+            },
+            "fill_stepover": {
+              "type": "number",
+              "default": 0.5,
+              "description": "Fill spacing as a fraction of the cut's width at depth"
+            },
+            "raster_angle_deg": {
+              "type": "number",
+              "default": 0,
+              "description": "Raster fill angle, degrees"
+            },
+            "feed": {
+              "type": "number",
+              "default": 1000,
+              "description": "Cutting feed, mm/min"
+            },
+            "plunge_feed": {
+              "type": "number",
+              "default": 300,
+              "description": "Plunge feed, mm/min"
+            },
+            "rpm": {
+              "type": "number",
+              "default": 18000,
+              "description": "Spindle speed, rpm"
+            },
+            "preview": {
+              "type": "boolean",
+              "default": true,
+              "description": "Draw the toolpath as a 3D sketch"
+            }
+          }
+        },
+        "slots": [
+          {
+            "kind": "ribbon",
+            "name": "V-Carve"
+          }
+        ]
+      },
+      {
+        "name": "fluting",
+        "kind": "command",
+        "effect": "edit",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "default": "",
+              "description": "Toolpath name (empty: a new one, e.g. 'Profile 2'; an existing name replaces that toolpath)"
+            },
+            "sketch": {
+              "type": "string",
+              "default": "",
+              "description": "Sketch to cut (empty: the one being edited, or the only suitable sketch)"
+            },
+            "tool_type": {
+              "type": "string",
+              "enum": [
+                "ball_nose",
+                "v_bit",
+                "end_mill"
+              ],
+              "default": "ball_nose",
+              "description": "Fluting tool"
+            },
+            "tool_diameter": {
+              "type": "number",
+              "default": 6.35,
+              "description": "Tool diameter, mm"
+            },
+            "bit_angle_deg": {
+              "type": "number",
+              "default": 90,
+              "description": "V-bit included angle, degrees (V-bit only)"
+            },
+            "depth": {
+              "type": "number",
+              "default": 3,
+              "description": "Flute depth, mm"
+            },
+            "pass_depth": {
+              "type": "number",
+              "default": 3,
+              "description": "Deepest cut per pass, mm"
+            },
+            "ramp": {
+              "type": "string",
+              "enum": [
+                "both",
+                "start",
+                "end",
+                "full"
+              ],
+              "default": "both",
+              "description": "Ramp at both ends, the start, the end, or full depth throughout"
+            },
+            "ramp_length": {
+              "type": "number",
+              "default": 0,
+              "description": "Ramp length, mm (0: the whole line, or half of it for both ends)"
+            },
+            "smooth": {
+              "type": "boolean",
+              "default": true,
+              "description": "Smooth (eased) ramps instead of straight ones"
+            },
+            "feed": {
+              "type": "number",
+              "default": 1000,
+              "description": "Cutting feed, mm/min"
+            },
+            "plunge_feed": {
+              "type": "number",
+              "default": 300,
+              "description": "Plunge feed, mm/min"
+            },
+            "rpm": {
+              "type": "number",
+              "default": 18000,
+              "description": "Spindle speed, rpm"
+            },
+            "preview": {
+              "type": "boolean",
+              "default": true,
+              "description": "Draw the toolpath as a 3D sketch"
+            }
+          }
+        },
+        "slots": [
+          {
+            "kind": "ribbon",
+            "name": "V-Carve"
+          }
+        ]
+      },
+      {
+        "name": "prism",
+        "kind": "command",
+        "effect": "edit",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "default": "",
+              "description": "Toolpath name (empty: a new one, e.g. 'Profile 2'; an existing name replaces that toolpath)"
+            },
+            "sketch": {
+              "type": "string",
+              "default": "",
+              "description": "Sketch to cut (empty: the one being edited, or the only suitable sketch)"
+            },
+            "bit_angle_deg": {
+              "type": "number",
+              "default": 90,
+              "description": "V-bit included angle, degrees: sets the bevel"
+            },
+            "tip_diameter": {
+              "type": "number",
+              "default": 0,
+              "description": "V-bit flat tip diameter, mm"
+            },
+            "height": {
+              "type": "number",
+              "default": 0,
+              "description": "Bevel depth at the edges, mm (0: each shape's widest part peaks at the surface)"
+            },
+            "pass_depth": {
+              "type": "number",
+              "default": 3,
+              "description": "Deepest cut per pass, mm"
+            },
+            "direction": {
+              "type": "string",
+              "enum": [
+                "climb",
+                "conventional"
+              ],
+              "default": "climb",
+              "description": "Cutting direction (clockwise spindle)"
+            },
+            "feed": {
+              "type": "number",
+              "default": 1000,
+              "description": "Cutting feed, mm/min"
+            },
+            "plunge_feed": {
+              "type": "number",
+              "default": 300,
+              "description": "Plunge feed, mm/min"
+            },
+            "rpm": {
+              "type": "number",
+              "default": 18000,
+              "description": "Spindle speed, rpm"
+            },
+            "preview": {
+              "type": "boolean",
+              "default": true,
+              "description": "Draw the toolpath as a 3D sketch"
+            }
+          }
+        },
+        "slots": [
+          {
+            "kind": "ribbon",
+            "name": "V-Carve"
+          }
+        ]
+      },
+      {
+        "name": "thread-milling",
+        "kind": "command",
+        "effect": "edit",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "default": "",
+              "description": "Toolpath name (empty: a new one, e.g. 'Profile 2'; an existing name replaces that toolpath)"
+            },
+            "sketch": {
+              "type": "string",
+              "default": "",
+              "description": "Sketch to cut (empty: the one being edited, or the only suitable sketch)"
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "internal",
+                "external"
+              ],
+              "default": "internal",
+              "description": "Internal (the circle is a hole, drilled already) or external (the circle is a boss)"
+            },
+            "hand": {
+              "type": "string",
+              "enum": [
+                "right",
+                "left"
+              ],
+              "default": "right",
+              "description": "Thread hand"
+            },
+            "tool_diameter": {
+              "type": "number",
+              "default": 4,
+              "description": "Thread mill cutting diameter, mm"
+            },
+            "pitch": {
+              "type": "number",
+              "default": 1,
+              "description": "Thread pitch, mm"
+            },
+            "length": {
+              "type": "number",
+              "default": 8,
+              "description": "Thread length down from the top, mm"
+            },
+            "major_diameter": {
+              "type": "number",
+              "default": 0,
+              "description": "Major diameter, mm (0: the circle's diameter)"
+            },
+            "thread_depth": {
+              "type": "number",
+              "default": 0,
+              "description": "Radial thread depth, mm (0: 0.6134 x pitch, ISO metric)"
+            },
+            "radial_passes": {
+              "type": "number",
+              "default": 2,
+              "description": "Radial passes to full depth"
+            },
+            "min_diameter": {
+              "type": "number",
+              "default": 0,
+              "description": "Only circles at least this diameter, mm (0: no limit)"
+            },
+            "max_diameter": {
+              "type": "number",
+              "default": 0,
+              "description": "Only circles at most this diameter, mm (0: no limit)"
+            },
+            "feed": {
+              "type": "number",
+              "default": 300,
+              "description": "Cutting feed, mm/min"
+            },
+            "plunge_feed": {
+              "type": "number",
+              "default": 200,
+              "description": "Plunge feed, mm/min"
+            },
+            "rpm": {
+              "type": "number",
+              "default": 18000,
+              "description": "Spindle speed, rpm"
+            },
+            "preview": {
+              "type": "boolean",
+              "default": true,
+              "description": "Draw the toolpath as a 3D sketch"
+            }
+          }
+        },
+        "slots": [
+          {
+            "kind": "ribbon",
+            "name": "V-Carve"
+          }
+        ]
+      },
+      {
+        "name": "3d-roughing",
+        "kind": "command",
+        "effect": "edit",
+        "job": true,
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "default": "",
+              "description": "Toolpath name (empty: a new one, e.g. '3D Roughing 2'; an existing name replaces that toolpath)"
+            },
+            "body": {
+              "type": "string",
+              "default": "",
+              "description": "Body to machine, a mesh or solid (empty: the only visible body)"
+            },
+            "image": {
+              "type": "string",
+              "default": "",
+              "description": "Grayscale image to machine instead of a body (PNG or JPEG, in the approved images folder; white is high)"
+            },
+            "image_width": {
+              "type": "number",
+              "default": 100,
+              "description": "Image width on the stock, mm (height follows its proportions)"
+            },
+            "image_depth": {
+              "type": "number",
+              "default": 3,
+              "description": "Image relief depth, black to white, mm"
+            },
+            "image_x": {
+              "type": "number",
+              "default": 0,
+              "description": "Image lower-left corner X, mm"
+            },
+            "image_y": {
+              "type": "number",
+              "default": 0,
+              "description": "Image lower-left corner Y, mm"
+            },
+            "image_invert": {
+              "type": "boolean",
+              "default": false,
+              "description": "Swap black and white"
+            },
+            "tool_type": {
+              "type": "string",
+              "enum": [
+                "end_mill",
+                "ball_nose"
+              ],
+              "default": "end_mill",
+              "description": "Roughing tool"
+            },
+            "tool_diameter": {
+              "type": "number",
+              "default": 6.35,
+              "description": "Tool diameter, mm"
+            },
+            "pass_depth": {
+              "type": "number",
+              "default": 2,
+              "description": "Step-down: depth of each Z level, mm"
+            },
+            "stepover": {
+              "type": "number",
+              "default": 0.4,
+              "description": "Step-over, fraction of the tool diameter"
+            },
+            "allowance": {
+              "type": "number",
+              "default": 0.3,
+              "description": "Material left over the model for finishing, mm"
+            },
+            "ramp_angle_deg": {
+              "type": "number",
+              "default": 3,
+              "description": "Ramp-in angle, degrees (0: plunge)"
+            },
+            "scale": {
+              "type": "number",
+              "default": 1,
+              "description": "Model scale in X, Y and Z, about its lowest XY corner"
+            },
+            "z_scale": {
+              "type": "number",
+              "default": 1,
+              "description": "Extra scale on Z only (below 1: a flatter relief)"
+            },
+            "top_offset": {
+              "type": "number",
+              "default": 0,
+              "description": "How far below the stock top the model's highest point sits, mm"
+            },
+            "resolution": {
+              "type": "number",
+              "default": 0,
+              "description": "Model sampling spacing, mm (0: automatic, from the model size and tool; smaller is finer but slower)"
+            },
+            "feed": {
+              "type": "number",
+              "default": 1000,
+              "description": "Cutting feed, mm/min"
+            },
+            "plunge_feed": {
+              "type": "number",
+              "default": 300,
+              "description": "Plunge feed, mm/min"
+            },
+            "rpm": {
+              "type": "number",
+              "default": 18000,
+              "description": "Spindle speed, rpm"
+            },
+            "preview": {
+              "type": "boolean",
+              "default": true,
+              "description": "Draw the toolpath as a 3D sketch"
+            }
+          }
+        },
+        "slots": [
+          {
+            "kind": "ribbon",
+            "name": "V-Carve"
+          }
+        ]
+      },
+      {
+        "name": "3d-finishing",
+        "kind": "command",
+        "effect": "edit",
+        "job": true,
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "default": "",
+              "description": "Toolpath name (empty: a new one, e.g. '3D Roughing 2'; an existing name replaces that toolpath)"
+            },
+            "body": {
+              "type": "string",
+              "default": "",
+              "description": "Body to machine, a mesh or solid (empty: the only visible body)"
+            },
+            "image": {
+              "type": "string",
+              "default": "",
+              "description": "Grayscale image to machine instead of a body (PNG or JPEG, in the approved images folder; white is high)"
+            },
+            "image_width": {
+              "type": "number",
+              "default": 100,
+              "description": "Image width on the stock, mm (height follows its proportions)"
+            },
+            "image_depth": {
+              "type": "number",
+              "default": 3,
+              "description": "Image relief depth, black to white, mm"
+            },
+            "image_x": {
+              "type": "number",
+              "default": 0,
+              "description": "Image lower-left corner X, mm"
+            },
+            "image_y": {
+              "type": "number",
+              "default": 0,
+              "description": "Image lower-left corner Y, mm"
+            },
+            "image_invert": {
+              "type": "boolean",
+              "default": false,
+              "description": "Swap black and white"
+            },
+            "tool_type": {
+              "type": "string",
+              "enum": [
+                "ball_nose",
+                "end_mill"
+              ],
+              "default": "ball_nose",
+              "description": "Finishing tool"
+            },
+            "tool_diameter": {
+              "type": "number",
+              "default": 3.175,
+              "description": "Tool diameter, mm"
+            },
+            "stepover": {
+              "type": "number",
+              "default": 0.1,
+              "description": "Raster line spacing, fraction of the tool diameter"
+            },
+            "direction": {
+              "type": "string",
+              "enum": [
+                "x",
+                "y",
+                "xy"
+              ],
+              "default": "x",
+              "description": "Raster lines along X, along Y, or X then Y"
+            },
+            "allowance": {
+              "type": "number",
+              "default": 0,
+              "description": "Material left on the surface, mm"
+            },
+            "tolerance": {
+              "type": "number",
+              "default": 0.005,
+              "description": "How far points may be merged from the sampled surface, mm"
+            },
+            "scale": {
+              "type": "number",
+              "default": 1,
+              "description": "Model scale in X, Y and Z, about its lowest XY corner"
+            },
+            "z_scale": {
+              "type": "number",
+              "default": 1,
+              "description": "Extra scale on Z only (below 1: a flatter relief)"
+            },
+            "top_offset": {
+              "type": "number",
+              "default": 0,
+              "description": "How far below the stock top the model's highest point sits, mm"
+            },
+            "resolution": {
+              "type": "number",
+              "default": 0,
+              "description": "Model sampling spacing, mm (0: automatic, from the model size and tool; smaller is finer but slower)"
+            },
+            "feed": {
+              "type": "number",
+              "default": 1000,
+              "description": "Cutting feed, mm/min"
+            },
+            "plunge_feed": {
+              "type": "number",
+              "default": 300,
+              "description": "Plunge feed, mm/min"
+            },
+            "rpm": {
+              "type": "number",
+              "default": 18000,
+              "description": "Spindle speed, rpm"
+            },
+            "preview": {
+              "type": "boolean",
+              "default": true,
+              "description": "Draw the toolpath as a 3D sketch"
+            }
+          }
+        },
+        "slots": [
+          {
+            "kind": "ribbon",
+            "name": "V-Carve"
+          }
+        ]
+      },
+      {
+        "name": "photo-v-carve",
+        "kind": "command",
+        "effect": "edit",
+        "job": true,
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "default": "",
+              "description": "Toolpath name (empty: a new one, e.g. 'Photo V-Carve 2'; an existing name replaces that toolpath)"
+            },
+            "image": {
+              "type": "string",
+              "default": "",
+              "description": "Photo (PNG or JPEG) in the approved images folder: dark areas carve deeper"
+            },
+            "width": {
+              "type": "number",
+              "default": 100,
+              "description": "Width on the stock, mm (height follows the image's proportions)"
+            },
+            "image_x": {
+              "type": "number",
+              "default": 0,
+              "description": "Lower-left corner X, mm"
+            },
+            "image_y": {
+              "type": "number",
+              "default": 0,
+              "description": "Lower-left corner Y, mm"
+            },
+            "image_invert": {
+              "type": "boolean",
+              "default": false,
+              "description": "Carve the light areas instead (for a dark fill or dark wood)"
+            },
+            "bit_angle_deg": {
+              "type": "number",
+              "default": 60,
+              "description": "V-bit included angle, degrees"
+            },
+            "line_spacing": {
+              "type": "number",
+              "default": 1,
+              "description": "Distance between grooves, mm"
+            },
+            "max_depth": {
+              "type": "number",
+              "default": 0,
+              "description": "Groove depth for black, mm (0: neighbouring grooves just meet)"
+            },
+            "min_depth": {
+              "type": "number",
+              "default": 0,
+              "description": "Groove depth for white, mm (0: no cut)"
+            },
+            "direction": {
+              "type": "string",
+              "enum": [
+                "x",
+                "y"
+              ],
+              "default": "x",
+              "description": "Grooves along X or along Y"
+            },
+            "lift_length": {
+              "type": "number",
+              "default": 2,
+              "description": "Lift over white stretches at least this long, mm"
+            },
+            "feed": {
+              "type": "number",
+              "default": 1500,
+              "description": "Cutting feed, mm/min"
+            },
+            "plunge_feed": {
+              "type": "number",
+              "default": 500,
+              "description": "Plunge feed, mm/min"
+            },
+            "rpm": {
+              "type": "number",
+              "default": 18000,
+              "description": "Spindle speed, rpm"
+            },
+            "preview": {
+              "type": "boolean",
+              "default": true,
+              "description": "Draw the toolpath as a 3D sketch"
+            }
+          }
+        },
+        "slots": [
+          {
+            "kind": "ribbon",
+            "name": "V-Carve"
+          }
+        ]
+      },
+      {
+        "name": "toolpaths",
+        "kind": "command",
+        "effect": "edit",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "enum": [
+                "list",
+                "remove",
+                "move",
+                "clear"
+              ],
+              "default": "list",
+              "description": "List the design's toolpaths, remove or move one, or clear the list"
+            },
+            "name": {
+              "type": "string",
+              "default": "",
+              "description": "Toolpath to remove or move"
+            },
+            "position": {
+              "type": "number",
+              "default": 1,
+              "description": "New position in the list (move)"
+            }
+          }
+        },
+        "slots": [
+          {
+            "kind": "ribbon",
+            "name": "V-Carve"
+          }
+        ]
+      }
+    ]
+  }
+}

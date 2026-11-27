@@ -1,0 +1,649 @@
+//! SolidCraft "V-Carve" plugin: VCarve-style toolpaths kept as a list in the
+//! design (its metadata), computed by vcarve-core. Each toolpath command saves
+//! (or replaces, by name) one toolpath and draws a preview of it; the
+//! "V-Carve G-code" exporter writes the whole list.
+
+wit_bindgen::generate!({ world: "vcarve", path: "wit" });
+
+use craft::plugin::commands::{self, CommandFailure, FieldProblem, PluginError};
+use serde_json::{json, Value};
+use vcarve_core::job::{self, compute, compute_relief, InlayPart, Job, Kind, ToolpathDef, METADATA_KEY};
+use vcarve_core::relief::{self, FinishParams, RasterDir, ReliefSource, RoughParams};
+use vcarve_core::image::{self as img, Gray, ImagePlace, ImageRelief, PhotoParams};
+use vcarve_core::ops::{self, Direction, Operation, PocketStyle, Side, Tool, ToolKind};
+use vcarve_core::{parse_sketch, Params};
+
+struct Plugin;
+
+fn bad(field: &str, reason: impl Into<String>) -> PluginError {
+    PluginError::InvalidInput(FieldProblem { field: field.into(), reason: reason.into() })
+}
+
+fn run(cmd: &str, params: Value) -> Result<Value, PluginError> {
+    let reply = commands::run(cmd, &params.to_string())?;
+    serde_json::from_str(&reply).map_err(|e| {
+        PluginError::CommandFailed(CommandFailure { command: cmd.into(), reason: format!("reply is not JSON: {e}") })
+    })
+}
+
+// ------------------------------------------------------------ form values ----
+
+fn num(p: &Value, key: &str, default: f64) -> Result<f64, PluginError> {
+    match p.get(key) {
+        None | Some(Value::Null) => Ok(default),
+        Some(v) => v.as_f64().filter(|x| x.is_finite()).ok_or_else(|| bad(key, "must be a number")),
+    }
+}
+
+fn text<'a>(p: &'a Value, key: &str) -> Option<&'a str> {
+    p.get(key).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty())
+}
+
+fn flag(p: &Value, key: &str, default: bool) -> bool {
+    p.get(key).and_then(Value::as_bool).unwrap_or(default)
+}
+
+fn choice<T: serde::de::DeserializeOwned>(p: &Value, key: &str, default: &str, allowed: &str) -> Result<T, PluginError> {
+    let v = text(p, key).unwrap_or(default).to_ascii_lowercase();
+    serde_json::from_value(json!(v)).map_err(|_| bad(key, format!("must be one of {allowed}")))
+}
+
+fn one_of(p: &Value, key: &str, default: &str, allowed: &[&str]) -> Result<String, PluginError> {
+    let v = text(p, key).unwrap_or(default).to_ascii_lowercase();
+    if allowed.contains(&v.as_str()) {
+        Ok(v)
+    } else {
+        Err(bad(key, format!("must be one of {}", allowed.join(", "))))
+    }
+}
+
+/// The cutter fields every toolpath form has.
+fn tool_from(p: &Value, kind: ToolKind, defaults: &Tool) -> Result<Tool, PluginError> {
+    Ok(Tool {
+        kind,
+        diameter: num(p, "tool_diameter", defaults.diameter)?,
+        angle_deg: num(p, "bit_angle_deg", defaults.angle_deg)?,
+        tip_diameter: num(p, "tip_diameter", defaults.tip_diameter)?,
+        feed: num(p, "feed", defaults.feed)?,
+        plunge_feed: num(p, "plunge_feed", defaults.plunge_feed)?,
+        rpm: num(p, "rpm", defaults.rpm)?,
+        pass_depth: num(p, "pass_depth", defaults.pass_depth)?,
+        stepover: num(p, "stepover", defaults.stepover)?,
+    })
+}
+
+// ----------------------------------------------------------- design access ----
+
+fn read_job() -> Result<Job, PluginError> {
+    let meta = run("document.metadata", json!({}))?;
+    match meta["metadata"].get(METADATA_KEY) {
+        None | Some(Value::Null) => Ok(Job::default()),
+        Some(v) => serde_json::from_value(v.clone()).map_err(|e| bad("toolpaths", format!("the design's toolpath list can't be read: {e}"))),
+    }
+}
+
+fn write_job(job: &Job) -> Result<(), PluginError> {
+    let mut job = job.clone();
+    job.version = 1;
+    run("document.metadata.set", json!({ "key": METADATA_KEY, "value": job }))?;
+    Ok(())
+}
+
+fn sketch_names_with_profiles(doc: &Value) -> Vec<String> {
+    doc["sketches"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter(|s| s["profiles"].as_u64().unwrap_or(0) > 0)
+                .filter_map(|s| s["name"].as_str().map(String::from))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The sketch to work on: the one named, else the one being edited, else the
+/// only suitable sketch (closed profiles, or circles for drilling).
+fn pick_sketch(p: &Value, want_circles: bool) -> Result<Value, PluginError> {
+    if let Some(n) = text(p, "sketch") {
+        return Ok(json!(n));
+    }
+    let doc = run("document.inspect", json!({ "timeline": false, "bodies": false }))?;
+    if let Some(active) = doc.get("active_sketch").filter(|v| !v.is_null()) {
+        return Ok(active.clone());
+    }
+    let names: Vec<String> = if want_circles {
+        // Circles don't make profiles reliably known from the summary; any sketch with curves.
+        doc["sketches"].as_array().map(|a| a.iter().filter(|s| s["curves"].as_u64().unwrap_or(0) > 0)
+            .filter_map(|s| s["name"].as_str().map(String::from)).collect()).unwrap_or_default()
+    } else {
+        sketch_names_with_profiles(&doc)
+    };
+    let names: Vec<String> = names.into_iter().filter(|n| !n.ends_with(" toolpath")).collect();
+    match names.len() {
+        0 => Err(bad("sketch", "no suitable sketch in this design; name one")),
+        1 => Ok(json!(names[0])),
+        _ => Err(bad("sketch", format!("several sketches could be meant; name one: {}", names.join(", ")))),
+    }
+}
+
+fn v3(v: &Value) -> Option<[f64; 3]> {
+    let a = v.as_array()?;
+    Some([a.first()?.as_f64()?, a.get(1)?.as_f64()?, a.get(2)?.as_f64()?])
+}
+
+// ---------------------------------------------------------------- preview ----
+
+/// Draw operations (sketch-plane coordinates of `inspected`) as 3D lines in a
+/// sketch "<name> toolpath", replacing an earlier one of that name.
+fn draw_preview(name: &str, ops: &[Operation], inspected: &Value) -> Result<Value, PluginError> {
+    let plane = &inspected["world_plane"];
+    let (o, xd, yd) = match (v3(&plane["origin"]), v3(&plane["x_dir"]), v3(&plane["y_dir"])) {
+        (Some(o), Some(x), Some(y)) => (o, x, y),
+        _ => return Err(bad("sketch", "sketch.inspect gave no world_plane")),
+    };
+    let n = [xd[1] * yd[2] - xd[2] * yd[1], xd[2] * yd[0] - xd[0] * yd[2], xd[0] * yd[1] - xd[1] * yd[0]];
+    let world = |q: [f64; 3]| -> [f64; 3] {
+        let mut w = [0.0; 3];
+        for i in 0..3 {
+            w[i] = o[i] + q[0] * xd[i] + q[1] * yd[i] + q[2] * n[i];
+        }
+        w
+    };
+    let sketch_name = format!("{name} toolpath");
+    let doc = run("document.inspect", json!({ "timeline": "summary", "bodies": false }))?;
+    let exists = doc["timeline"].as_array().map_or(false, |t| t.iter().any(|f| f["name"].as_str() == Some(sketch_name.as_str())));
+    if exists {
+        run("timeline.delete", json!({ "feature": sketch_name }))?;
+    }
+    run("sketch.create", json!({ "plane": "XY", "name": sketch_name }))?;
+    run("sketch.options", json!({ "sketch_3d": true }))?;
+    let mut lines = 0usize;
+    for op in ops {
+        for pass in &op.passes {
+            // Distinct consecutive points only (a 3D line needs length).
+            let mut pts: Vec<[f64; 3]> = Vec::new();
+            for m in &pass.moves {
+                let w = world(m.to);
+                if pts.last().map_or(true, |l: &[f64; 3]| (0..3).any(|i| (l[i] - w[i]).abs() > 1e-6)) {
+                    pts.push(w);
+                }
+            }
+            // sketch.line3d takes at most 500 points: draw long passes in
+            // chunks that share their joining point.
+            let mut i = 0;
+            while i + 1 < pts.len() {
+                let end = (i + 499).min(pts.len() - 1);
+                run("sketch.line3d", json!({ "points": &pts[i..=end] }))?;
+                lines += end - i;
+                i = end;
+            }
+        }
+    }
+    run("sketch.finish", json!({}))?;
+    Ok(json!({ "sketch": sketch_name, "lines": lines }))
+}
+
+fn summary(ops: &[Operation]) -> Value {
+    json!(ops.iter().map(|o| json!({
+        "operation": o.name,
+        "tool": o.tool.name(),
+        "passes": o.passes.len(),
+        "deepest_mm": (o.deepest() * 1000.0).round() / 1000.0,
+        "cut_length_mm": (o.cut_length() * 10.0).round() / 10.0,
+    })).collect::<Vec<_>>())
+}
+
+// ------------------------------------------------------------ definitions ----
+
+fn vcarve_params(p: &Value) -> Result<Params, PluginError> {
+    let d = Params::default();
+    Ok(Params {
+        bit_angle_deg: num(p, "bit_angle_deg", d.bit_angle_deg)?,
+        max_depth: num(p, "max_depth", d.max_depth)?,
+        safe_z: num(p, "safe_z", d.safe_z)?,
+        feed: num(p, "feed", d.feed)?,
+        plunge_feed: num(p, "plunge_feed", d.plunge_feed)?,
+        flat_tool_diameter: num(p, "flat_tool_diameter", d.flat_tool_diameter)?,
+        stepover: num(p, "stepover", d.stepover)?,
+        stepdown: num(p, "stepdown", d.stepdown)?,
+        floor_ridge: num(p, "floor_ridge", d.floor_ridge)?,
+        ramp_angle_deg: num(p, "ramp_angle_deg", d.ramp_angle_deg)?,
+        rpm: num(p, "rpm", d.rpm)?,
+        ..d
+    })
+}
+
+fn kind_for(entry: &str, p: &Value) -> Result<Kind, PluginError> {
+    let em = Tool::default();
+    Ok(match entry {
+        "carve" => {
+            let params = vcarve_params(p)?;
+            Kind::Vcarve {
+                params,
+                v_tool: job::v_tool_for(&params, params.feed, params.plunge_feed, params.rpm),
+                clear_tool: job::clear_tool_for(&params, params.feed, params.plunge_feed, params.rpm),
+            }
+        }
+        "profile" => {
+            let d = ops::ProfileParams::default();
+            Kind::Profile(ops::ProfileParams {
+                tool: tool_from(p, ToolKind::EndMill, &em)?,
+                depth: num(p, "depth", d.depth)?,
+                side: choice::<Side>(p, "side", "outside", "outside, inside, on")?,
+                direction: choice::<Direction>(p, "direction", "climb", "climb, conventional")?,
+                allowance: num(p, "allowance", d.allowance)?,
+                ramp_angle_deg: num(p, "ramp_angle_deg", d.ramp_angle_deg)?,
+                tabs: num(p, "tabs", 0.0)?.max(0.0).round() as usize,
+                tab_length: num(p, "tab_length", d.tab_length)?,
+                tab_thickness: num(p, "tab_thickness", d.tab_thickness)?,
+                step: d.step,
+            })
+        }
+        "pocket" => {
+            let d = ops::PocketParams::default();
+            Kind::Pocket(ops::PocketParams {
+                tool: tool_from(p, ToolKind::EndMill, &em)?,
+                depth: num(p, "depth", d.depth)?,
+                style: choice::<PocketStyle>(p, "style", "offset", "offset, raster")?,
+                raster_angle_deg: num(p, "raster_angle_deg", d.raster_angle_deg)?,
+                allowance: num(p, "allowance", d.allowance)?,
+                ramp_angle_deg: num(p, "ramp_angle_deg", d.ramp_angle_deg)?,
+                step: d.step,
+            })
+        }
+        "drill" => {
+            let d = ops::DrillParams::default();
+            Kind::Drill(ops::DrillParams {
+                tool: tool_from(p, ToolKind::Drill, &d.tool)?,
+                depth: num(p, "depth", d.depth)?,
+                peck: num(p, "peck", d.peck)?,
+                full_retract: flag(p, "full_retract", d.full_retract),
+                dwell_s: num(p, "dwell_s", d.dwell_s)?,
+                min_diameter: num(p, "min_diameter", d.min_diameter)?,
+                max_diameter: num(p, "max_diameter", d.max_diameter)?,
+            })
+        }
+        "chamfer" => {
+            let d = ops::ChamferParams::default();
+            Kind::Chamfer(ops::ChamferParams {
+                tool: tool_from(p, ToolKind::VBit, &d.tool)?,
+                width: num(p, "width", d.width)?,
+                side: choice::<Side>(p, "side", "outside", "outside, inside")?,
+                direction: choice::<Direction>(p, "direction", "climb", "climb, conventional")?,
+                step: d.step,
+            })
+        }
+        "inlay" => {
+            let d = ops::InlayParams::default();
+            let params = vcarve_params(p)?;
+            Kind::Inlay {
+                inlay: ops::InlayParams {
+                    pocket_depth: num(p, "pocket_depth", d.pocket_depth)?,
+                    start_depth: num(p, "start_depth", d.start_depth)?,
+                    male_depth: num(p, "male_depth", d.male_depth)?,
+                    margin: num(p, "margin", d.margin)?,
+                },
+                params,
+                v_tool: job::v_tool_for(&params, params.feed, params.plunge_feed, params.rpm),
+                clear_tool: job::clear_tool_for(&params, params.feed, params.plunge_feed, params.rpm),
+                part: choice::<InlayPart>(p, "part", "both", "both, female, male")?,
+            }
+        }
+        "quick-engrave" => {
+            let d = ops::EngraveParams::default();
+            let kind_name = text(p, "tool_type").unwrap_or("v_bit").to_ascii_lowercase().replace('-', "_").replace(' ', "_");
+            let tk: ToolKind = serde_json::from_value(json!(kind_name)).map_err(|_| bad("tool_type", "must be v_bit or end_mill"))?;
+            Kind::QuickEngrave(ops::EngraveParams {
+                tool: tool_from(p, tk, &d.tool)?,
+                depth: num(p, "depth", d.depth)?,
+                fill: choice::<ops::Fill>(p, "fill", "none", "none, offset, raster")?,
+                fill_stepover: num(p, "fill_stepover", d.fill_stepover)?,
+                raster_angle_deg: num(p, "raster_angle_deg", d.raster_angle_deg)?,
+                step: d.step,
+            })
+        }
+        "fluting" => {
+            let d = ops::FluteParams::default();
+            let kind_name = text(p, "tool_type").unwrap_or("ball_nose").to_ascii_lowercase().replace('-', "_").replace(' ', "_");
+            let tk: ToolKind = serde_json::from_value(json!(kind_name)).map_err(|_| bad("tool_type", "must be ball_nose, v_bit or end_mill"))?;
+            Kind::Fluting(ops::FluteParams {
+                tool: tool_from(p, tk, &d.tool)?,
+                depth: num(p, "depth", d.depth)?,
+                ramp: choice::<ops::FluteRamp>(p, "ramp", "both", "full, start, end, both")?,
+                ramp_length: num(p, "ramp_length", d.ramp_length)?,
+                smooth: flag(p, "smooth", d.smooth),
+                step: d.step,
+            })
+        }
+        "prism" => {
+            let d = ops::PrismParams::default();
+            Kind::Prism(ops::PrismParams {
+                tool: tool_from(p, ToolKind::VBit, &d.tool)?,
+                height: num(p, "height", d.height)?,
+                direction: choice::<Direction>(p, "direction", "climb", "climb, conventional")?,
+                step: d.step,
+            })
+        }
+        "thread-milling" => {
+            let d = ops::ThreadParams::default();
+            Kind::ThreadMill(ops::ThreadParams {
+                tool: tool_from(p, ToolKind::ThreadMill, &d.tool)?,
+                pitch: num(p, "pitch", d.pitch)?,
+                length: num(p, "length", d.length)?,
+                internal: one_of(p, "kind", "internal", &["internal", "external"])? == "internal",
+                right_hand: one_of(p, "hand", "right", &["right", "left"])? == "right",
+                major_diameter: num(p, "major_diameter", d.major_diameter)?,
+                thread_depth: num(p, "thread_depth", d.thread_depth)?,
+                radial_passes: num(p, "radial_passes", d.radial_passes as f64)?.max(1.0).round() as usize,
+                min_diameter: num(p, "min_diameter", d.min_diameter)?,
+                max_diameter: num(p, "max_diameter", d.max_diameter)?,
+            })
+        }
+        "3d-roughing" => {
+            let d = RoughParams::default();
+            let tk = relief_tool_kind(p, "end_mill")?;
+            Kind::Roughing3d(RoughParams {
+                tool: tool_from(p, tk, &d.tool)?,
+                allowance: num(p, "allowance", d.allowance)?,
+                ramp_angle_deg: num(p, "ramp_angle_deg", d.ramp_angle_deg)?,
+                source: relief_source(p)?,
+                image: image_relief(p)?,
+            })
+        }
+        "3d-finishing" => {
+            let d = FinishParams::default();
+            let tk = relief_tool_kind(p, "ball_nose")?;
+            Kind::Finishing3d(FinishParams {
+                tool: tool_from(p, tk, &d.tool)?,
+                direction: choice::<RasterDir>(p, "direction", "x", "x, y, xy")?,
+                allowance: num(p, "allowance", d.allowance)?,
+                tolerance: num(p, "tolerance", d.tolerance)?,
+                source: relief_source(p)?,
+                image: image_relief(p)?,
+            })
+        }
+        "photo-v-carve" => {
+            let d = PhotoParams::default();
+            let place = image_place(p, "width")?.ok_or_else(|| bad("image", "name the image file (in the images folder)"))?;
+            Kind::PhotoVcarve(PhotoParams {
+                tool: tool_from(p, ToolKind::VBit, &d.tool)?,
+                place,
+                line_spacing: num(p, "line_spacing", d.line_spacing)?,
+                max_depth: num(p, "max_depth", d.max_depth)?,
+                min_depth: num(p, "min_depth", d.min_depth)?,
+                direction: choice::<img::LineDir>(p, "direction", "x", "x, y")?,
+                lift_length: num(p, "lift_length", d.lift_length)?,
+            })
+        }
+        other => return Err(PluginError::Unsupported(format!("unknown entry {other}"))),
+    })
+}
+
+/// An image's placement from the form (`image`, its width under `width_key`,
+/// `image_x`, `image_y`, `image_invert`); None without an image.
+fn image_place(p: &Value, width_key: &str) -> Result<Option<ImagePlace>, PluginError> {
+    let Some(path) = text(p, "image") else { return Ok(None) };
+    let d = ImagePlace::default();
+    let place = ImagePlace {
+        image: path.to_string(),
+        width: num(p, width_key, d.width)?,
+        x: num(p, "image_x", d.x)?,
+        y: num(p, "image_y", d.y)?,
+        invert: flag(p, "image_invert", d.invert),
+    };
+    place.check().map_err(|e| bad("image", e.0))?;
+    Ok(Some(place))
+}
+
+fn image_relief(p: &Value) -> Result<Option<ImageRelief>, PluginError> {
+    Ok(match image_place(p, "image_width")? {
+        None => None,
+        Some(place) => Some(ImageRelief { place, depth: num(p, "image_depth", ImageRelief::default().depth)? }),
+    })
+}
+
+/// Read an image from the granted "images" folder, shrink it to fit beside
+/// the other images the job uses and keep it in the design, where the
+/// exporter finds it.
+fn read_image(place: &ImagePlace, job: &Job, replacing: &str) -> Result<Gray, PluginError> {
+    let bytes = craft::plugin::files::read_file("images", place.image.trim()).map_err(|e| match e {
+        PluginError::LimitExceeded(m) => bad("image", format!("{}: too big to read ({m}); a plugin reads files up to about 1 MiB: save it smaller (or as JPEG)", place.image)),
+        other => other,
+    })?;
+    let g = Gray::decode(&bytes).map_err(|e| bad("image", format!("{}: {}", place.image, e.0)))?;
+    let key = img::image_key(&place.image);
+    let others: Vec<String> = job
+        .toolpaths
+        .iter()
+        .filter(|t| t.name != replacing)
+        .filter_map(|t| t.kind.image())
+        .map(|p| img::image_key(&p.image))
+        .filter(|k| *k != key)
+        .collect();
+    let meta = run("document.metadata", json!({}))?;
+    let kept = img::for_keeping(&g, img::budget_for(&meta["metadata"], &others));
+    let values = img::keep_image(&meta["metadata"], &key, &kept, &others);
+    run("document.metadata.set", json!({ "values": values }))?;
+    Ok(kept)
+}
+
+/// Create or replace a toolpath made from an image.
+fn save_image_toolpath(entry: &str, p: &Value) -> Result<Value, PluginError> {
+    let kind = kind_for(entry, p)?;
+    let place = kind.image().cloned().unwrap();
+    let mut job = read_job()?;
+    let name = text(p, "name").map(String::from).unwrap_or_else(|| job.fresh_name(kind.label()));
+    let g = read_image(&place, &job, &name)?;
+    let def = ToolpathDef { name: name.clone(), sketch: place.image.clone(), kind };
+    let ops = job::compute_image(&def, &g).map_err(|e| bad("settings", e.to_string()))?;
+    job.upsert(def.clone());
+    write_job(&job)?;
+    let preview = if flag(p, "preview", true) {
+        let mut light = def.clone();
+        if let Kind::Finishing3d(f) = &mut light.kind {
+            let span = place.width.max(place.height(&g));
+            let lines_step = (span / 60.0).max(f.tool.stepover * f.tool.diameter);
+            f.tool.stepover = (lines_step / f.tool.diameter).min(1.0);
+        }
+        let shown = job::compute_image(&light, &g).map_err(|e| bad("settings", e.to_string()))?;
+        let shown = relief::thin_for_preview(&shown, 12_000);
+        let plane = json!({ "world_plane": { "origin": [0.0, 0.0, 0.0], "x_dir": [1.0, 0.0, 0.0], "y_dir": [0.0, 1.0, 0.0] } });
+        draw_preview(&name, &shown, &plane)?
+    } else {
+        Value::Null
+    };
+    Ok(json!({
+        "saved": name,
+        "image": { "file": place.image, "kept_pixels": [g.w, g.h], "size_mm": [place.width, (place.height(&g) * 1000.0).round() / 1000.0], "at": [place.x, place.y] },
+        "operations": summary(&ops),
+        "preview": preview,
+        "toolpaths": job.toolpaths.iter().map(|t| json!({ "name": t.name, "type": t.kind.label(), "source": t.sketch })).collect::<Vec<_>>(),
+    }))
+}
+
+fn relief_tool_kind(p: &Value, default: &str) -> Result<ToolKind, PluginError> {
+    let name = text(p, "tool_type").unwrap_or(default).to_ascii_lowercase().replace(['-', ' '], "_");
+    match name.as_str() {
+        "ball_nose" => Ok(ToolKind::BallNose),
+        "end_mill" => Ok(ToolKind::EndMill),
+        _ => Err(bad("tool_type", "must be ball_nose or end_mill")),
+    }
+}
+
+fn relief_source(p: &Value) -> Result<ReliefSource, PluginError> {
+    let d = ReliefSource::default();
+    let s = ReliefSource {
+        scale: num(p, "scale", d.scale)?,
+        z_scale: num(p, "z_scale", d.z_scale)?,
+        top_offset: num(p, "top_offset", d.top_offset)?,
+        resolution: num(p, "resolution", d.resolution)?,
+    };
+    s.check().map_err(|e| bad("scale", e.0))?;
+    Ok(s)
+}
+
+/// The body to machine: the one named, else the only visible body.
+fn pick_body(p: &Value) -> Result<String, PluginError> {
+    if let Some(n) = text(p, "body") {
+        return Ok(n.to_string());
+    }
+    let doc = run("document.inspect", json!({ "timeline": false }))?;
+    let names: Vec<String> = doc["bodies"]
+        .as_array()
+        .map(|a| a.iter().filter(|b| b["visible"].as_bool() != Some(false)).filter_map(|b| b["name"].as_str().map(String::from)).collect())
+        .unwrap_or_default();
+    match names.len() {
+        0 => Err(bad("body", "the design has no visible body to machine; insert a model (mesh or solid) first")),
+        1 => Ok(names[0].clone()),
+        _ => Err(bad("body", format!("several bodies could be meant; name one: {}", names.join(", ")))),
+    }
+}
+
+/// Read a body into a height map for a 3D toolpath. A map read by rays
+/// (slow) is kept in the design so exports needn't read it again.
+fn read_model(body: &str, src: &ReliefSource, tool_diameter: f64) -> Result<relief::ReadModel, PluginError> {
+    let meta = run("document.metadata", json!({}))?;
+    let cached = meta["metadata"].clone();
+    let r = relief::read_body(src, body, tool_diameter, &cached, |cmd, params| {
+        run(cmd, params).map_err(|e| vcarve_core::Error(format!("{cmd}: {e:?}")))
+    })
+    .map_err(|e| bad("body", format!("{body}: {}", e.0)))?;
+    if r.by == relief::ReadBy::Rays {
+        run("document.metadata.set", json!({ "values": relief::cache_with(&cached, &r.key, &r.map) }))?;
+    }
+    Ok(r)
+}
+
+/// Create or replace a 3D toolpath, machining a body.
+fn save_relief(entry: &str, p: &Value) -> Result<Value, PluginError> {
+    let kind = kind_for(entry, p)?;
+    let body = pick_body(p)?;
+    let (src, tool_d) = kind.relief().map(|(s, d)| (s.clone(), d)).unwrap();
+    let rm = read_model(&body, &src, tool_d)?;
+    let (hm, top) = (rm.map, rm.top);
+    let mut job = read_job()?;
+    let name = text(p, "name").map(String::from).unwrap_or_else(|| job.fresh_name(kind.label()));
+    let def = ToolpathDef { name: name.clone(), sketch: body.clone(), kind };
+    let ops = compute_relief(&def, &hm).map_err(|e| bad("settings", e.to_string()))?;
+    job.upsert(def.clone());
+    write_job(&job)?;
+    let preview = if flag(p, "preview", true) {
+        // Finishing: fewer raster lines, so the preview stays readable and light.
+        let mut light = def.clone();
+        if let Kind::Finishing3d(f) = &mut light.kind {
+            let span = ((hm.nx.max(hm.ny) - 1) as f64) * hm.d;
+            let lines_step = (span / 60.0).max(f.tool.stepover * f.tool.diameter);
+            f.tool.stepover = (lines_step / f.tool.diameter).min(1.0);
+        }
+        let shown = compute_relief(&light, &hm).map_err(|e| bad("settings", e.to_string()))?;
+        let shown = relief::thin_for_preview(&shown, 12_000);
+        // Toolpath Z0 is the stock top: the model's top (plus any offset).
+        let plane = json!({ "world_plane": { "origin": [0.0, 0.0, top[2] + src.top_offset], "x_dir": [1.0, 0.0, 0.0], "y_dir": [0.0, 1.0, 0.0] } });
+        draw_preview(&name, &shown, &plane)?
+    } else {
+        Value::Null
+    };
+    Ok(json!({
+        "saved": name,
+        "body": body,
+        "model_samples": { "grid": [hm.nx, hm.ny], "spacing_mm": (hm.d * 10000.0).round() / 10000.0, "read_by": match rm.by { relief::ReadBy::Mesh => "mesh", relief::ReadBy::Rays => "rays (kept in the design for export)", relief::ReadBy::Cache => "kept from an earlier read" } },
+        "note": rm.note,
+        "operations": summary(&ops),
+        "preview": preview,
+        "toolpaths": job.toolpaths.iter().map(|t| json!({ "name": t.name, "type": t.kind.label(), "source": t.sketch })).collect::<Vec<_>>(),
+    }))
+}
+
+/// Create or replace one toolpath in the design's list.
+fn save_toolpath(entry: &str, p: &Value) -> Result<Value, PluginError> {
+    let kind = kind_for(entry, p)?;
+    let sketch_ref = pick_sketch(p, matches!(entry, "drill" | "quick-engrave" | "fluting" | "thread-milling"))?;
+    let inspected = run("sketch.inspect", json!({ "sketch": sketch_ref }))?;
+    let sketch = parse_sketch(&inspected.to_string()).map_err(|e| bad("sketch", e.to_string()))?;
+    let mut job = read_job()?;
+    let name = text(p, "name").map(String::from).unwrap_or_else(|| job.fresh_name(kind.label()));
+    let def = ToolpathDef { name: name.clone(), sketch: sketch.name.clone(), kind };
+    // Compute now: it checks the settings against the geometry before saving.
+    let ops = compute(&def, &sketch).map_err(|e| bad("settings", e.to_string()))?;
+    job.upsert(def);
+    write_job(&job)?;
+    let preview = if flag(p, "preview", true) { draw_preview(&name, &ops, &inspected)? } else { Value::Null };
+    Ok(json!({
+        "saved": name,
+        "sketch": sketch.name,
+        "operations": summary(&ops),
+        "preview": preview,
+        "toolpaths": job.toolpaths.iter().map(|t| json!({ "name": t.name, "type": t.kind.label(), "sketch": t.sketch })).collect::<Vec<_>>(),
+    }))
+}
+
+/// List, remove, reorder or clear the design's toolpaths.
+fn manage(p: &Value) -> Result<Value, PluginError> {
+    let mut job = read_job()?;
+    let action = text(p, "action").unwrap_or("list").to_ascii_lowercase();
+    let name = text(p, "name");
+    let mut note = String::new();
+    match action.as_str() {
+        "list" => {}
+        "remove" => {
+            let n = name.ok_or_else(|| bad("name", "which toolpath to remove"))?;
+            if !job.remove(n) {
+                return Err(bad("name", format!("no toolpath called '{n}'")));
+            }
+            // Its preview goes too, if there is one.
+            let preview = format!("{n} toolpath");
+            let doc = run("document.inspect", json!({ "timeline": "summary", "bodies": false }))?;
+            if doc["timeline"].as_array().map_or(false, |t| t.iter().any(|f| f["name"].as_str() == Some(preview.as_str()))) {
+                run("timeline.delete", json!({ "feature": preview }))?;
+            }
+            write_job(&job)?;
+            note = format!("removed {n}");
+        }
+        "move" => {
+            let n = name.ok_or_else(|| bad("name", "which toolpath to move"))?;
+            let pos = num(p, "position", 1.0)?.max(1.0) as usize - 1;
+            if !job.move_to(n, pos) {
+                return Err(bad("name", format!("no toolpath called '{n}'")));
+            }
+            write_job(&job)?;
+            note = format!("moved {n} to position {}", pos + 1);
+        }
+        "clear" => {
+            job.toolpaths.clear();
+            write_job(&job)?;
+            note = "cleared the list (preview sketches are left in place)".into();
+        }
+        _ => return Err(bad("action", "must be list, remove, move or clear")),
+    }
+    Ok(json!({
+        "note": note,
+        "toolpaths": job.toolpaths.iter().enumerate().map(|(i, t)| json!({ "position": i + 1, "name": t.name, "type": t.kind.label(), "sketch": t.sketch })).collect::<Vec<_>>(),
+    }))
+}
+
+impl exports::craft::plugin::entry::Guest for Plugin {
+    fn execute(entry: String, params: String) -> Result<String, PluginError> {
+        let p: Value = if params.trim().is_empty() {
+            json!({})
+        } else {
+            serde_json::from_str(&params).map_err(|e| bad("params", format!("not JSON: {e}")))?
+        };
+        // Menu-facing entry names -> internal kinds.
+        let kind = match entry.as_str() {
+            "v-carve" | "carve" => "carve",
+            "drilling" | "drill" => "drill",
+            "v-carve-inlay" | "inlay" => "inlay",
+            other => other,
+        };
+        let out = match kind {
+            "toolpaths" => manage(&p)?,
+            "carve" | "profile" | "pocket" | "drill" | "chamfer" | "inlay" | "quick-engrave" | "fluting" | "prism" | "thread-milling" => save_toolpath(kind, &p)?,
+            "3d-roughing" | "3d-finishing" if text(&p, "image").is_some() => save_image_toolpath(kind, &p)?,
+            "3d-roughing" | "3d-finishing" => save_relief(kind, &p)?,
+            "photo-v-carve" => save_image_toolpath(kind, &p)?,
+            other => return Err(PluginError::Unsupported(format!("unknown entry {other}"))),
+        };
+        Ok(out.to_string())
+    }
+}
+export!(Plugin);

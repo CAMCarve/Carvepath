@@ -1,0 +1,1317 @@
+//! Toolpath operations beyond V-carving (Profile, Pocket, Drilling, Chamfer,
+//! V-Carve Inlay) and the job G-code writer that runs a list of them, grouped
+//! by tool.
+//!
+//! Every operation works on regions (filled areas with holes) or circles from
+//! a sketch, in sketch-plane millimetres, Z0 = top of the stock, cutting down
+//! into negative Z.
+
+use serde::{Deserialize, Serialize};
+
+use crate::clearing::{inset, pocket as concentric_loops};
+use crate::{err, point_in_loop, seg_dist, simplify, Error, Region, P2};
+
+// ------------------------------------------------------------------ tools ----
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ToolKind {
+    EndMill,
+    BallNose,
+    VBit,
+    Drill,
+    ThreadMill,
+}
+
+/// A cutter and the speeds it runs at.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(default)]
+pub struct Tool {
+    pub kind: ToolKind,
+    /// Cutting diameter, mm (for a V-bit: its widest diameter, informational).
+    pub diameter: f64,
+    /// V-bit included angle, degrees.
+    pub angle_deg: f64,
+    /// V-bit flat tip diameter, mm (0 = pointed).
+    pub tip_diameter: f64,
+    /// Feed, mm/min.
+    pub feed: f64,
+    /// Plunge feed, mm/min.
+    pub plunge_feed: f64,
+    /// Spindle speed, rpm (written as M3 S...).
+    pub rpm: f64,
+    /// Deepest cut per pass, mm.
+    pub pass_depth: f64,
+    /// Step-over as a fraction of the diameter (pocketing).
+    pub stepover: f64,
+}
+
+impl Default for Tool {
+    fn default() -> Self {
+        Tool {
+            kind: ToolKind::EndMill,
+            diameter: 3.175,
+            angle_deg: 90.0,
+            tip_diameter: 0.0,
+            feed: 1000.0,
+            plunge_feed: 300.0,
+            rpm: 18000.0,
+            pass_depth: 1.5,
+            stepover: 0.4,
+        }
+    }
+}
+
+impl Tool {
+    pub fn radius(&self) -> f64 {
+        self.diameter / 2.0
+    }
+    pub fn tan_half(&self) -> f64 {
+        (self.angle_deg.to_radians() / 2.0).tan()
+    }
+    /// A name that tells tools apart in the job ("6.35 mm end mill").
+    pub fn name(&self) -> String {
+        match self.kind {
+            ToolKind::EndMill => format!("{} mm end mill", fmt_num(self.diameter)),
+            ToolKind::BallNose => format!("{} mm ball nose", fmt_num(self.diameter)),
+            ToolKind::Drill => format!("{} mm drill", fmt_num(self.diameter)),
+            ToolKind::ThreadMill => format!("{} mm thread mill", fmt_num(self.diameter)),
+            ToolKind::VBit if self.tip_diameter > 0.0 => {
+                format!("{}deg V-bit ({} mm flat tip)", fmt_num(self.angle_deg), fmt_num(self.tip_diameter))
+            }
+            ToolKind::VBit => format!("{}deg V-bit", fmt_num(self.angle_deg)),
+        }
+    }
+    fn validate(&self, what: &str) -> Result<(), Error> {
+        let bad = |m: &str| err(format!("{what}: {m}"));
+        if !(self.diameter > 0.0) && self.kind != ToolKind::VBit {
+            return bad("tool diameter must be positive");
+        }
+        if self.kind == ToolKind::VBit && !(1.0..179.0).contains(&self.angle_deg) {
+            return bad("V-bit angle must be between 1 and 179 degrees");
+        }
+        if !(self.feed > 0.0 && self.plunge_feed > 0.0) {
+            return bad("feeds must be positive");
+        }
+        if !(self.pass_depth > 0.0) {
+            return bad("pass depth must be positive");
+        }
+        if !(0.05..=0.95).contains(&self.stepover) {
+            return bad("step-over must be between 0.05 and 0.95 of the tool diameter");
+        }
+        Ok(())
+    }
+}
+
+fn fmt_num(x: f64) -> String {
+    let s = format!("{x:.3}");
+    s.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+// ------------------------------------------------------------- operations ----
+
+/// One move of the tool: a rapid (G0) or a cutting move (G1).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Move {
+    pub to: [f64; 3],
+    pub rapid: bool,
+}
+
+/// A run of moves. The writer rapids to safe Z, then over the first point,
+/// feeds down to it, and follows the moves; it lifts to safe Z between passes.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Pass {
+    pub moves: Vec<Move>,
+}
+
+impl Pass {
+    fn cut(points: impl IntoIterator<Item = [f64; 3]>) -> Pass {
+        Pass { moves: points.into_iter().map(|to| Move { to, rapid: false }).collect() }
+    }
+    pub fn start(&self) -> Option<[f64; 3]> {
+        self.moves.first().map(|m| m.to)
+    }
+}
+
+/// A toolpath: one tool, its passes in cutting order.
+#[derive(Debug, Clone, Serialize)]
+pub struct Operation {
+    pub name: String,
+    pub tool: Tool,
+    pub passes: Vec<Pass>,
+    /// Pause at the bottom of each drilled hole, seconds.
+    pub dwell_s: f64,
+}
+
+impl Operation {
+    pub fn deepest(&self) -> f64 {
+        self.passes.iter().flat_map(|p| p.moves.iter()).map(|m| -m.to[2]).fold(0.0, f64::max)
+    }
+    pub fn cut_length(&self) -> f64 {
+        let mut total = 0.0;
+        for p in &self.passes {
+            for w in p.moves.windows(2) {
+                if !w[1].rapid {
+                    total += ((w[1].to[0] - w[0].to[0]).powi(2) + (w[1].to[1] - w[0].to[1]).powi(2) + (w[1].to[2] - w[0].to[2]).powi(2)).sqrt();
+                }
+            }
+        }
+        total
+    }
+}
+
+/// Equal pass depths (each ≤ pass_depth) from the top down to `depth`.
+pub fn pass_depths(depth: f64, pass_depth: f64) -> Vec<f64> {
+    let n = (depth / pass_depth - 1e-9).ceil().max(1.0) as usize;
+    (1..=n).map(|k| depth * k as f64 / n as f64).collect()
+}
+
+fn signed_area(l: &[P2]) -> f64 {
+    let n = l.len();
+    (0..n).map(|i| l[i][0] * l[(i + 1) % n][1] - l[(i + 1) % n][0] * l[i][1]).sum::<f64>() / 2.0
+}
+
+fn len2(a: P2, b: P2) -> f64 {
+    (b[0] - a[0]).hypot(b[1] - a[1])
+}
+
+// ------------------------------------------------------------------ ramps ----
+
+/// Cut once around a closed ring (first point not repeated) at depth z,
+/// entering at start_z (the depth already cleared above, ≥ z) by ramping down
+/// along the ring at `angle_deg` (lapping as often as needed), then a full lap
+/// at depth so the ramp's shallow part is cut too. Angle 0: start at depth.
+/// The result starts at ring[0] and follows the ring's direction.
+pub fn ramp_closed(ring: &[P2], z: f64, start_z: f64, angle_deg: f64) -> Vec<[f64; 3]> {
+    let n = ring.len();
+    let perimeter: f64 = (0..n).map(|i| len2(ring[i], ring[(i + 1) % n])).sum();
+    let at = |q: P2, z: f64| [q[0], q[1], z];
+    if angle_deg <= 0.0 || n < 2 || perimeter < 1e-6 || start_z - z < 1e-9 {
+        let mut out: Vec<[f64; 3]> = ring.iter().map(|&q| at(q, z)).collect();
+        out.push(at(ring[0], z));
+        return out;
+    }
+    let slope = angle_deg.to_radians().tan();
+    let mut out = vec![at(ring[0], start_z)];
+    let mut cur = out[0];
+    let mut i = 0;
+    loop {
+        let next = ring[(i + 1) % n];
+        let seg = len2([cur[0], cur[1]], next);
+        let z_next = cur[2] - seg * slope;
+        if z_next <= z {
+            let t = if seg > 0.0 { (cur[2] - z) / slope / seg } else { 0.0 };
+            cur = [cur[0] + (next[0] - cur[0]) * t, cur[1] + (next[1] - cur[1]) * t, z];
+            out.push(cur);
+            break;
+        }
+        cur = [next[0], next[1], z_next];
+        out.push(cur);
+        i = (i + 1) % n;
+    }
+    let end = cur;
+    for k in 1..=n {
+        out.push(at(ring[(i + k) % n], z));
+    }
+    out.push(end);
+    out
+}
+
+/// Cut along an open polyline at depth z, entering from start_z by ramping
+/// back and forth along its first segment, then returning to its start at
+/// depth. Angle 0 (or a first segment shorter than 0.5 mm): start at depth.
+pub fn ramp_open(poly: &[P2], z: f64, start_z: f64, angle_deg: f64) -> Vec<[f64; 3]> {
+    let at = |q: P2, z: f64| [q[0], q[1], z];
+    let plain = || poly.iter().map(|&q| at(q, z)).collect::<Vec<_>>();
+    if angle_deg <= 0.0 || poly.len() < 2 || start_z - z < 1e-9 {
+        return plain();
+    }
+    let (a, b) = (poly[0], poly[1]);
+    let seg = len2(a, b);
+    if seg < 0.5 {
+        return plain();
+    }
+    let slope = angle_deg.to_radians().tan();
+    let mut out = vec![at(a, start_z)];
+    let mut zc = start_z;
+    let mut forward = true;
+    while zc > z + 1e-12 {
+        let full_drop = seg * slope;
+        let (from, to) = if forward { (a, b) } else { (b, a) };
+        if zc - full_drop <= z {
+            let t = (zc - z) / full_drop;
+            out.push([from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t, z]);
+            zc = z;
+        } else {
+            zc -= full_drop;
+            out.push(at(to, zc));
+        }
+        forward = !forward;
+    }
+    out.push(at(a, z));
+    out.extend(poly[1..].iter().map(|&q| at(q, z)));
+    out
+}
+
+// ------------------------------------------------------------------- tabs ----
+
+/// Holding tabs on a closed-loop pass: within each interval of arc length
+/// (measured along the ring from its first point, modulo the perimeter) the
+/// cut is held up at `tab_top`. Pass points must follow the ring from ring[0].
+fn apply_tabs(pass: &[[f64; 3]], perimeter: f64, intervals: &[(f64, f64)], tab_top: f64) -> Vec<[f64; 3]> {
+    if intervals.is_empty() || pass.len() < 2 || perimeter <= 0.0 {
+        return pass.to_vec();
+    }
+    let in_tab = |s: f64| {
+        let m = s.rem_euclid(perimeter);
+        intervals.iter().any(|&(a, b)| (m > a && m < b) || (m + perimeter > a && m + perimeter < b))
+    };
+    let mut out: Vec<[f64; 3]> = Vec::new();
+    let mut s = 0.0;
+    for w in pass.windows(2) {
+        let (p0, p1) = (w[0], w[1]);
+        let l = len2([p0[0], p0[1]], [p1[0], p1[1]]);
+        // Interval edges crossed on this segment.
+        let mut cuts = vec![0.0, 1.0];
+        if l > 0.0 {
+            let laps = ((s + l) / perimeter).floor() as i64 + 1;
+            for k in 0..=laps {
+                for &(a, b) in intervals {
+                    for e in [a, b] {
+                        let se = e + k as f64 * perimeter;
+                        if se > s && se < s + l {
+                            cuts.push((se - s) / l);
+                        }
+                    }
+                }
+            }
+        }
+        cuts.sort_by(|x, y| x.partial_cmp(y).unwrap());
+        for c in cuts.windows(2) {
+            let (t0, t1) = (c[0], c[1]);
+            if t1 - t0 < 1e-12 {
+                continue;
+            }
+            let lerp = |t: f64| [p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t, p0[2] + (p1[2] - p0[2]) * t];
+            let (mut q0, mut q1) = (lerp(t0), lerp(t1));
+            if in_tab(s + l * (t0 + t1) / 2.0) {
+                q0[2] = q0[2].max(tab_top);
+                q1[2] = q1[2].max(tab_top);
+            }
+            if out.last().map_or(true, |&last: &[f64; 3]| (last[0] - q0[0]).abs() > 1e-9 || (last[1] - q0[1]).abs() > 1e-9 || (last[2] - q0[2]).abs() > 1e-9) {
+                out.push(q0);
+            }
+            out.push(q1);
+        }
+        s += l;
+    }
+    out
+}
+
+// ---------------------------------------------------------------- profile ----
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Side {
+    /// Cut outside the region (the region is the part).
+    Outside,
+    /// Cut inside the region (the region is a hole or opening).
+    Inside,
+    /// Tool centre on the outline.
+    On,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Direction {
+    Climb,
+    Conventional,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(default)]
+pub struct ProfileParams {
+    pub tool: Tool,
+    /// Cut depth, mm (to the bottom of the material for a cut-out).
+    pub depth: f64,
+    pub side: Side,
+    pub direction: Direction,
+    /// Material left on the part, mm (negative cuts into it).
+    pub allowance: f64,
+    /// Ramp-in angle along the path, degrees (0: plunge).
+    pub ramp_angle_deg: f64,
+    /// Holding tabs per closed loop (0: none).
+    pub tabs: usize,
+    /// Tab length along the cut (the material left), mm.
+    pub tab_length: f64,
+    /// Tab thickness (height left above the bottom of the cut), mm.
+    pub tab_thickness: f64,
+    pub step: f64,
+}
+
+impl Default for ProfileParams {
+    fn default() -> Self {
+        ProfileParams {
+            tool: Tool::default(),
+            depth: 6.0,
+            side: Side::Outside,
+            direction: Direction::Climb,
+            allowance: 0.0,
+            ramp_angle_deg: 3.0,
+            tabs: 0,
+            tab_length: 6.0,
+            tab_thickness: 1.5,
+            step: 0.15,
+        }
+    }
+}
+
+/// Orient a loop for the cutting direction. With a clockwise spindle, climb
+/// milling keeps the material on the tool's right. `material_inside` says
+/// whether the material is inside this loop (to its left when the loop runs
+/// counter-clockwise).
+fn orient(mut ring: Vec<P2>, material_inside: bool, dir: Direction) -> Vec<P2> {
+    let ccw = signed_area(&ring) > 0.0;
+    // Material on the right when the material is inside a clockwise loop, or
+    // outside a counter-clockwise one.
+    let material_right = material_inside != ccw;
+    let want_right = dir == Direction::Climb;
+    if material_right != want_right {
+        ring.reverse();
+    }
+    ring
+}
+
+/// Offset loops for a cut on `side` of the region at tool-centre distance d,
+/// each with whether the material is inside it.
+fn side_loops(region: &Region, side: Side, d: f64, step: f64) -> Vec<(Vec<P2>, bool)> {
+    let signed = match side {
+        Side::Outside | Side::On => -d,
+        Side::Inside => d,
+    };
+    let loops = if side == Side::On && d.abs() < 1e-12 {
+        region.loops().cloned().collect::<Vec<_>>()
+    } else {
+        inset(&region.outer, &region.holes, signed, step)
+    };
+    loops
+        .into_iter()
+        .map(|l| {
+            // Loops of the offset shape run CCW around filled area, CW around
+            // holes. Outside: the material is the region, inside the filled
+            // area. Inside: the material is outside the region.
+            let ccw = signed_area(&l) > 0.0;
+            let material_inside = match side {
+                Side::Outside | Side::On => ccw,
+                Side::Inside => !ccw,
+            };
+            (l, material_inside)
+        })
+        .collect()
+}
+
+pub fn profile(regions: &[Region], p: &ProfileParams) -> Result<Operation, Error> {
+    p.tool.validate("profile")?;
+    if !(p.depth > 0.0) {
+        return err("profile: depth must be positive");
+    }
+    if p.tabs > 0 && !(p.tab_thickness > 0.0 && p.tab_thickness < p.depth && p.tab_length > 0.0) {
+        return err("profile: tabs need a length and a thickness less than the cut depth");
+    }
+    let r = p.tool.radius();
+    let d = if p.side == Side::On { 0.0 } else { r + p.allowance };
+    let depths = pass_depths(p.depth, p.tool.pass_depth);
+    let tab_top = -(p.depth - p.tab_thickness);
+    let mut passes = Vec::new();
+    for region in regions {
+        for (ring, material_inside) in side_loops(region, p.side, d, p.step) {
+            let ring = orient(ring, material_inside, p.direction);
+            let n = ring.len();
+            let perimeter: f64 = (0..n).map(|i| len2(ring[i], ring[(i + 1) % n])).sum();
+            // Tabs evenly spaced; the lifted stretch is the tab plus the tool's width.
+            let lift = p.tab_length + p.tool.diameter;
+            let intervals: Vec<(f64, f64)> = if p.tabs > 0 && perimeter > lift * p.tabs as f64 {
+                (0..p.tabs).map(|k| {
+                    let c = perimeter * (k as f64 + 0.5) / p.tabs as f64;
+                    (c - lift / 2.0, c + lift / 2.0)
+                }).collect()
+            } else {
+                Vec::new()
+            };
+            let mut prev = 0.0;
+            for &depth in &depths {
+                let pts = ramp_closed(&ring, -depth, -prev, p.ramp_angle_deg);
+                let pts = if !intervals.is_empty() && -depth < tab_top { apply_tabs(&pts, perimeter, &intervals, tab_top) } else { pts };
+                passes.push(Pass::cut(simplify(&pts, 0.002)));
+                prev = depth;
+            }
+        }
+    }
+    Ok(Operation { name: "Profile".into(), tool: p.tool.clone(), passes, dwell_s: 0.0 })
+}
+
+// ----------------------------------------------------------------- pocket ----
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PocketStyle {
+    /// Concentric loops following the outline.
+    Offset,
+    /// Back-and-forth lines at `raster_angle_deg`, then a pass around the edge.
+    Raster,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(default)]
+pub struct PocketParams {
+    pub tool: Tool,
+    pub depth: f64,
+    pub style: PocketStyle,
+    pub raster_angle_deg: f64,
+    /// Material left on the walls, mm.
+    pub allowance: f64,
+    pub ramp_angle_deg: f64,
+    pub step: f64,
+}
+
+impl Default for PocketParams {
+    fn default() -> Self {
+        PocketParams {
+            tool: Tool::default(),
+            depth: 3.0,
+            style: PocketStyle::Offset,
+            raster_angle_deg: 0.0,
+            allowance: 0.0,
+            ramp_angle_deg: 3.0,
+            step: 0.15,
+        }
+    }
+}
+
+fn region_loops_contain(loops: &[Vec<P2>], q: P2) -> bool {
+    // Even-odd over all loops of an offset shape.
+    loops.iter().filter(|l| point_in_loop(q, l)).count() % 2 == 1
+}
+
+/// Raster lines over the area inside `loops` (an offset shape's loops), at
+/// `angle_deg`, `spacing` apart, joined into zig-zags where the link between
+/// line ends stays inside the area.
+fn raster_paths(loops: &[Vec<P2>], angle_deg: f64, spacing: f64) -> Vec<Vec<P2>> {
+    let (c, s) = (angle_deg.to_radians().cos(), angle_deg.to_radians().sin());
+    let rot = |q: P2| [q[0] * c + q[1] * s, -q[0] * s + q[1] * c]; // into the raster frame
+    let unrot = |q: P2| [q[0] * c - q[1] * s, q[0] * s + q[1] * c];
+    let rl: Vec<Vec<P2>> = loops.iter().map(|l| l.iter().map(|&q| rot(q)).collect()).collect();
+    let (ymin, ymax) = rl.iter().flatten().fold((f64::MAX, f64::MIN), |(a, b), q| (a.min(q[1]), b.max(q[1])));
+    if ymin >= ymax {
+        return Vec::new();
+    }
+    let lines = (((ymax - ymin) / spacing).ceil().max(1.0)) as usize;
+    let step = (ymax - ymin) / lines as f64;
+    // Segments per scan line (sorted by x).
+    let mut rows: Vec<Vec<(f64, f64)>> = Vec::new();
+    for k in 0..=lines {
+        let y = (ymin + step * k as f64).clamp(ymin + 1e-6, ymax - 1e-6);
+        let mut xs = Vec::new();
+        for l in &rl {
+            let n = l.len();
+            for i in 0..n {
+                let (a, b) = (l[i], l[(i + 1) % n]);
+                if (a[1] > y) != (b[1] > y) {
+                    xs.push(a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0]));
+                }
+            }
+        }
+        xs.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        rows.push(xs.chunks(2).filter(|c| c.len() == 2 && c[1] - c[0] > 1e-6).map(|c| (c[0], c[1])).collect());
+    }
+    let ys: Vec<f64> = (0..=lines).map(|k| (ymin + step * k as f64).clamp(ymin + 1e-6, ymax - 1e-6)).collect();
+    // Greedy zig-zag: start a path at the first unused segment of the lowest
+    // row; extend to an overlapping segment on the next row if the link is inside.
+    let mut used: Vec<Vec<bool>> = rows.iter().map(|r| vec![false; r.len()]).collect();
+    let inside = |a: P2, b: P2| (1..8).all(|k| {
+        let t = k as f64 / 8.0;
+        region_loops_contain(&rl, [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t])
+    });
+    let mut paths = Vec::new();
+    for r0 in 0..rows.len() {
+        for s0 in 0..rows[r0].len() {
+            if used[r0][s0] {
+                continue;
+            }
+            let mut path: Vec<P2> = Vec::new();
+            let (mut r, mut si, mut left_to_right) = (r0, s0, true);
+            loop {
+                used[r][si] = true;
+                let (x0, x1) = rows[r][si];
+                let (a, b) = if left_to_right { ([x0, ys[r]], [x1, ys[r]]) } else { ([x1, ys[r]], [x0, ys[r]]) };
+                path.push(a);
+                path.push(b);
+                if r + 1 >= rows.len() {
+                    break;
+                }
+                // Next row: an unused segment whose span covers the end we are at.
+                let end = b;
+                // The link runs from this row's end to the next segment's near
+                // end; it must stay inside the area along its whole length.
+                let next = rows[r + 1].iter().enumerate().find(|&(j, &(u0, u1))| {
+                    let start_next = if left_to_right { [u1, ys[r + 1]] } else { [u0, ys[r + 1]] };
+                    !used[r + 1][j] && end[0] >= u0 - 1e-9 && end[0] <= u1 + 1e-9 && inside(end, start_next)
+                });
+                match next {
+                    Some((j, _)) => {
+                        r += 1;
+                        si = j;
+                        left_to_right = !left_to_right;
+                    }
+                    None => break,
+                }
+            }
+            paths.push(path.into_iter().map(|q| unrot(q)).collect());
+        }
+    }
+    paths
+}
+
+pub fn pocket(regions: &[Region], p: &PocketParams) -> Result<Operation, Error> {
+    p.tool.validate("pocket")?;
+    if !(p.depth > 0.0) {
+        return err("pocket: depth must be positive");
+    }
+    let r = p.tool.radius();
+    let spacing = p.tool.stepover * p.tool.diameter;
+    let depths = pass_depths(p.depth, p.tool.pass_depth);
+    let mut passes = Vec::new();
+    for region in regions {
+        let edge = inset(&region.outer, &region.holes, r + p.allowance, p.step);
+        if edge.is_empty() {
+            continue; // the tool does not fit
+        }
+        let mut prev = 0.0;
+        for &depth in &depths {
+            match p.style {
+                PocketStyle::Offset => {
+                    // Innermost loops first, out to the edge (climb: material on the right).
+                    for ring in concentric_loops(&region.outer, &region.holes, p.allowance, r, spacing, p.step) {
+                        let island = signed_area(&ring) < 0.0;
+                        let ring = orient(ring, island, Direction::Climb);
+                        let pts = ramp_closed(&ring, -depth, -prev, p.ramp_angle_deg);
+                        passes.push(Pass::cut(simplify(&pts, 0.002)));
+                    }
+                }
+                PocketStyle::Raster => {
+                    for path in raster_paths(&edge, p.raster_angle_deg, spacing) {
+                        let pts = ramp_open(&path, -depth, -prev, p.ramp_angle_deg);
+                        passes.push(Pass::cut(pts));
+                    }
+                    // Clean the edge left scalloped by the raster.
+                    for ring in &edge {
+                        let island = signed_area(ring) < 0.0;
+                        let ring = orient(ring.clone(), island, Direction::Climb);
+                        let pts = ramp_closed(&ring, -depth, -prev, p.ramp_angle_deg);
+                        passes.push(Pass::cut(simplify(&pts, 0.002)));
+                    }
+                }
+            }
+            prev = depth;
+        }
+    }
+    if passes.is_empty() {
+        return err("pocket: the tool is too large for every selected area");
+    }
+    Ok(Operation { name: "Pocket".into(), tool: p.tool.clone(), passes, dwell_s: 0.0 })
+}
+
+// --------------------------------------------------------------- drilling ----
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(default)]
+pub struct DrillParams {
+    pub tool: Tool,
+    pub depth: f64,
+    /// Depth of each peck, mm (0: drill in one go).
+    pub peck: f64,
+    /// After each peck: true lifts clear of the hole, false lifts 0.5 mm to break the chip.
+    pub full_retract: bool,
+    /// Pause at the bottom, seconds.
+    pub dwell_s: f64,
+    /// Only circles with a diameter in this range, mm (0: no limit).
+    pub min_diameter: f64,
+    pub max_diameter: f64,
+}
+
+impl Default for DrillParams {
+    fn default() -> Self {
+        DrillParams {
+            tool: Tool { kind: ToolKind::Drill, diameter: 3.0, feed: 300.0, plunge_feed: 300.0, ..Tool::default() },
+            depth: 6.0,
+            peck: 2.0,
+            full_retract: true,
+            dwell_s: 0.0,
+            min_diameter: 0.0,
+            max_diameter: 0.0,
+        }
+    }
+}
+
+/// Above the stock before feeding into a hole, mm.
+const DRILL_CLEARANCE: f64 = 1.0;
+
+pub fn drill(circles: &[(P2, f64)], p: &DrillParams) -> Result<Operation, Error> {
+    if !(p.depth > 0.0) || p.peck < 0.0 || p.dwell_s < 0.0 {
+        return err("drilling: depth must be positive, peck and dwell not negative");
+    }
+    if !(p.tool.plunge_feed > 0.0) {
+        return err("drilling: plunge feed must be positive");
+    }
+    let picked: Vec<P2> = circles
+        .iter()
+        .filter(|(_, rad)| {
+            let d = rad * 2.0;
+            (p.min_diameter <= 0.0 || d >= p.min_diameter - 1e-9) && (p.max_diameter <= 0.0 || d <= p.max_diameter + 1e-9)
+        })
+        .map(|(c, _)| *c)
+        .collect();
+    if picked.is_empty() {
+        return err("drilling: no circles to drill (check the diameter limits)");
+    }
+    // Nearest-neighbour order from the origin.
+    let mut left = picked;
+    let mut order = Vec::new();
+    let mut at = [0.0, 0.0];
+    while !left.is_empty() {
+        let (i, _) = left.iter().enumerate().fold((0, f64::MAX), |b, (i, q)| {
+            let d = len2(at, *q);
+            if d < b.1 { (i, d) } else { b }
+        });
+        at = left.swap_remove(i);
+        order.push(at);
+    }
+    let depths = if p.peck > 0.0 { pass_depths(p.depth, p.peck) } else { vec![p.depth] };
+    let mut passes = Vec::new();
+    for c in order {
+        let mut moves = vec![Move { to: [c[0], c[1], DRILL_CLEARANCE], rapid: true }];
+        let mut prev = 0.0;
+        for (k, &d) in depths.iter().enumerate() {
+            if k > 0 {
+                // Back down quickly to 0.5 mm above where the last peck ended.
+                moves.push(Move { to: [c[0], c[1], 0.5 - prev], rapid: true });
+            }
+            moves.push(Move { to: [c[0], c[1], -d], rapid: false });
+            if k + 1 < depths.len() {
+                let up = if p.full_retract { DRILL_CLEARANCE } else { -(d - 0.5) };
+                moves.push(Move { to: [c[0], c[1], up], rapid: true });
+            }
+            prev = d;
+        }
+        passes.push(Pass { moves });
+    }
+    let mut tool = p.tool.clone();
+    tool.kind = ToolKind::Drill;
+    Ok(Operation { name: "Drilling".into(), tool, passes, dwell_s: p.dwell_s })
+}
+
+
+// ---------------------------------------------------------------- chamfer ----
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(default)]
+pub struct ChamferParams {
+    /// A V-bit.
+    pub tool: Tool,
+    /// Width of the chamfer across the top face, mm.
+    pub width: f64,
+    /// Outside: chamfer the edges of a part (air outside the region).
+    /// Inside: chamfer the edges of a hole or pocket (air inside the region).
+    pub side: Side,
+    pub direction: Direction,
+    pub step: f64,
+}
+
+impl Default for ChamferParams {
+    fn default() -> Self {
+        ChamferParams {
+            tool: Tool { kind: ToolKind::VBit, angle_deg: 90.0, diameter: 12.7, pass_depth: 3.0, ..Tool::default() },
+            width: 1.0,
+            side: Side::Outside,
+            direction: Direction::Climb,
+            step: 0.15,
+        }
+    }
+}
+
+/// Depth of a chamfer of `width` across the top with this V-bit.
+pub fn chamfer_depth(p: &ChamferParams) -> f64 {
+    (p.width - p.tool.tip_diameter / 2.0).max(0.0) / p.tool.tan_half()
+}
+
+pub fn chamfer(regions: &[Region], p: &ChamferParams) -> Result<Operation, Error> {
+    let mut tool = p.tool.clone();
+    tool.kind = ToolKind::VBit;
+    tool.validate("chamfer")?;
+    if p.side == Side::On {
+        return err("chamfer: side must be outside or inside");
+    }
+    if !(p.width > tool.tip_diameter / 2.0) {
+        return err("chamfer: width must be more than the V-bit's flat tip radius");
+    }
+    let t = tool.tan_half();
+    let depth = chamfer_depth(p);
+    let tip_r = tool.tip_diameter / 2.0;
+    let mut passes = Vec::new();
+    for region in regions {
+        for d in pass_depths(depth, tool.pass_depth) {
+            // The cone's flank lies on the chamfer face: the tool centre sits
+            // (depth - d)·tan(θ/2) + tip radius out from the edge, on the air side.
+            let off = (depth - d) * t + tip_r;
+            for (ring, material_inside) in side_loops(region, p.side, off, p.step) {
+                let ring = orient(ring, material_inside, p.direction);
+                let pts = ramp_closed(&ring, -d, -d, 0.0);
+                passes.push(Pass::cut(simplify(&pts, 0.002)));
+            }
+        }
+    }
+    Ok(Operation { name: "Chamfer".into(), tool, passes, dwell_s: 0.0 })
+}
+
+// ------------------------------------------------------------ V-carve ops ----
+
+/// V-carve toolpath as job operations: the flat clearing (if any), then the V-bit.
+pub fn vcarve_operations(tp: &crate::Toolpath, p: &crate::Params, v_tool: &Tool, clear_tool: Option<&Tool>, name: &str) -> Vec<Operation> {
+    let mut ops = Vec::new();
+    if let (Some(ct), false) = (clear_tool, tp.clearing.is_empty()) {
+        let passes = tp.clearing.iter().map(|pass| {
+            let (start, moves) = crate::ramp_loop(pass, p);
+            Pass::cut(std::iter::once(start).chain(moves))
+        }).collect();
+        ops.push(Operation { name: format!("{name} - clearing"), tool: ct.clone(), passes, dwell_s: 0.0 });
+    }
+    let passes = tp.passes.iter().map(|q| Pass::cut(q.iter().copied())).collect();
+    let mut vt = v_tool.clone();
+    vt.kind = ToolKind::VBit;
+    vt.angle_deg = p.bit_angle_deg;
+    ops.push(Operation { name: name.to_string(), tool: vt, passes, dwell_s: 0.0 });
+    ops
+}
+
+// ------------------------------------------------------------------ inlay ----
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(default)]
+pub struct InlayParams {
+    /// Female pocket depth (flat depth of its V-carve), mm.
+    pub pocket_depth: f64,
+    /// Male start depth, mm: the male V-carve starts this far below the
+    /// surface. The plug seats when its face is this deep in the pocket, so
+    /// the gap under it is pocket_depth - start_depth.
+    pub start_depth: f64,
+    /// How far the male carve goes below its start depth, mm.
+    pub male_depth: f64,
+    /// Background around the male plug, mm.
+    pub margin: f64,
+}
+
+impl Default for InlayParams {
+    fn default() -> Self {
+        InlayParams { pocket_depth: 5.0, start_depth: 2.5, male_depth: 5.0, margin: 5.0 }
+    }
+}
+
+fn bbox(regions: &[Region]) -> (f64, f64, f64, f64) {
+    regions.iter().flat_map(|r| r.outer.iter()).fold((f64::MAX, f64::MAX, f64::MIN, f64::MIN), |b, q| {
+        (b.0.min(q[0]), b.1.min(q[1]), b.2.max(q[0]), b.3.max(q[1]))
+    })
+}
+
+/// The male plug's background: a margin rectangle around the mirrored shapes,
+/// less the shapes; the shapes' holes (counters) are background too. The
+/// mirror is about the shapes' vertical centre line, so the plug lies where
+/// the pocket is.
+pub fn inlay_male_regions(regions: &[Region], margin: f64) -> Vec<Region> {
+    let (x0, y0, x1, y1) = bbox(regions);
+    let cx = (x0 + x1) / 2.0;
+    let mirror = |l: &Vec<P2>| -> Vec<P2> { l.iter().rev().map(|q| [2.0 * cx - q[0], q[1]]).collect() };
+    let rect = vec![[x0 - margin, y0 - margin], [x1 + margin, y0 - margin], [x1 + margin, y1 + margin], [x0 - margin, y1 + margin]];
+    let mut out = vec![Region { outer: rect, holes: regions.iter().map(|r| mirror(&r.outer)).collect() }];
+    for r in regions {
+        for h in &r.holes {
+            out.push(Region { outer: mirror(h), holes: Vec::new() });
+        }
+    }
+    out
+}
+
+/// V-Carve Inlay: the female pocket and the male plug, each as V-carve
+/// operations (with flat clearing when `base.flat_tool_diameter` > 0).
+pub fn inlay(regions: &[Region], ip: &InlayParams, base: &crate::Params, v_tool: &Tool, clear_tool: Option<&Tool>) -> Result<(Vec<Operation>, Vec<Operation>), Error> {
+    if !(ip.pocket_depth > 0.0 && ip.start_depth >= 0.0 && ip.start_depth < ip.pocket_depth && ip.male_depth > 0.0 && ip.margin >= 0.0) {
+        return err("inlay: need pocket depth > start depth ≥ 0, a positive male depth and a margin ≥ 0");
+    }
+    let fp = crate::Params { max_depth: ip.pocket_depth, ..*base };
+    let female = crate::vcarve_regions(regions, &fp)?;
+    let female_ops = vcarve_operations(&female, &fp, v_tool, clear_tool, "Inlay pocket (female)");
+
+    let mp = crate::Params { max_depth: ip.male_depth, ..*base };
+    let male_regions = inlay_male_regions(regions, ip.margin);
+    let male = crate::vcarve_regions(&male_regions, &mp)?;
+    let mut male_ops = vcarve_operations(&male, &mp, v_tool, clear_tool, "Inlay plug (male)");
+    for op in &mut male_ops {
+        for pass in &mut op.passes {
+            for m in &mut pass.moves {
+                m.to[2] -= ip.start_depth;
+            }
+        }
+    }
+    Ok((female_ops, male_ops))
+}
+
+// -------------------------------------------------------------------- job ----
+
+/// Write a list of operations as one G-code program (GRBL / LinuxCNC style,
+/// mm, absolute, Z0 = stock top). Consecutive operations with the same tool
+/// run together; between tools the spindle stops and M0 pauses for the change
+/// (GRBL rejects M6). `only_tool`: write just the operations of that tool
+/// (as `Tool::name` gives it), for one file per tool.
+pub fn job_gcode(ops: &[Operation], title: &str, safe_z: f64, only_tool: Option<&str>) -> String {
+    use std::fmt::Write;
+    let ops: Vec<&Operation> = ops.iter().filter(|o| only_tool.map_or(true, |t| o.tool.name() == t)).collect();
+    let mut g = String::new();
+    let _ = writeln!(g, "( {title} )");
+    let _ = writeln!(g, "( generated by vcarve-core; mm; Z0 = top of stock )");
+    for o in &ops {
+        let _ = writeln!(g, "( {} - {}, deepest {:.3} mm )", o.name.replace(['(', ')'], ""), o.tool.name(), o.deepest());
+    }
+    let _ = writeln!(g, "G21 G90 G17\nG0 Z{safe_z:.3}");
+    let mut current: Option<String> = None;
+    let mut tool_no = 0;
+    for o in &ops {
+        let name = o.tool.name();
+        if current.as_deref() != Some(name.as_str()) {
+            if current.is_some() {
+                let _ = writeln!(g, "G0 Z{safe_z:.3}\nM5\n( ==== change to the {name}, re-zero Z on the stock top, then resume ==== )\nM0");
+            }
+            tool_no += 1;
+            let _ = writeln!(g, "( ==== tool {tool_no}: {name} ==== )\nM3 S{:.0}", o.tool.rpm);
+            current = Some(name);
+        }
+        let _ = writeln!(g, "( -- {} -- )", o.name.replace(['(', ')'], ""));
+        let dwell = if o.dwell_s > 0.0 { Some(o.dwell_s) } else { None };
+        for (i, pass) in o.passes.iter().enumerate() {
+            let Some(first) = pass.start() else { continue };
+            let _ = writeln!(g, "G0 Z{safe_z:.3}\nG0 X{:.4} Y{:.4}", first[0], first[1]);
+            let mut at = [first[0], first[1], safe_z];
+            let _ = writeln!(g, "( pass {} )", i + 1);
+            for (k, m) in pass.moves.iter().enumerate() {
+                let q = m.to;
+                if k == 0 {
+                    if m.rapid {
+                        let _ = writeln!(g, "G0 Z{:.4}", q[2]);
+                    } else {
+                        let _ = writeln!(g, "G1 Z{:.4} F{:.0}", q[2], o.tool.plunge_feed);
+                    }
+                    at = q;
+                    continue;
+                }
+                let vertical_down = (q[0] - at[0]).abs() < 1e-9 && (q[1] - at[1]).abs() < 1e-9 && q[2] < at[2];
+                if m.rapid {
+                    let _ = writeln!(g, "G0 X{:.4} Y{:.4} Z{:.4}", q[0], q[1], q[2]);
+                } else {
+                    let f = if vertical_down { o.tool.plunge_feed } else { o.tool.feed };
+                    let _ = writeln!(g, "G1 X{:.4} Y{:.4} Z{:.4} F{:.0}", q[0], q[1], q[2], f);
+                    if let (Some(s), true) = (dwell, vertical_down && o.tool.kind == ToolKind::Drill) {
+                        let deepest_of_pass = pass.moves.iter().map(|m| m.to[2]).fold(f64::MAX, f64::min);
+                        if (q[2] - deepest_of_pass).abs() < 1e-9 {
+                            let _ = writeln!(g, "G4 P{s:.2}");
+                        }
+                    }
+                }
+                at = q;
+            }
+        }
+    }
+    let _ = writeln!(g, "G0 Z{safe_z:.3}\nM5\nM30");
+    g
+}
+
+/// The tools a job uses, in the order they run.
+pub fn job_tools(ops: &[Operation]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for o in ops {
+        let n = o.tool.name();
+        if out.last() != Some(&n) {
+            out.push(n);
+        }
+    }
+    out
+}
+
+/// Distance from p to the nearest edge of any loop (for tests and checks).
+pub fn distance_to_loops(p: P2, loops: &[Vec<P2>]) -> f64 {
+    loops
+        .iter()
+        .flat_map(|l| (0..l.len()).map(move |i| (l[i], l[(i + 1) % l.len()])))
+        .map(|(a, b)| seg_dist(p, a, b))
+        .fold(f64::MAX, f64::min)
+}
+
+// ----------------------------------------------------------- quick engrave ----
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Fill {
+    /// Along the lines only.
+    #[default]
+    None,
+    /// Closed shapes filled with loops following the outline.
+    Offset,
+    /// Closed shapes filled with back-and-forth lines.
+    Raster,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(default)]
+pub struct EngraveParams {
+    /// A V-bit (or engraving cutter) or an end mill.
+    pub tool: Tool,
+    pub depth: f64,
+    pub fill: Fill,
+    /// Fill line spacing as a fraction of the cut's width at depth.
+    pub fill_stepover: f64,
+    pub raster_angle_deg: f64,
+    pub step: f64,
+}
+
+impl Default for EngraveParams {
+    fn default() -> Self {
+        EngraveParams {
+            tool: Tool { kind: ToolKind::VBit, angle_deg: 30.0, tip_diameter: 0.2, pass_depth: 1.0, ..Tool::default() },
+            depth: 0.3,
+            fill: Fill::None,
+            fill_stepover: 0.5,
+            raster_angle_deg: 0.0,
+            step: 0.15,
+        }
+    }
+}
+
+/// Width of the cut a tool makes at a depth.
+pub fn cut_width(tool: &Tool, depth: f64) -> f64 {
+    match tool.kind {
+        ToolKind::VBit => tool.tip_diameter + 2.0 * depth * tool.tan_half(),
+        _ => tool.diameter,
+    }
+}
+
+/// Quick Engrave: the tool follows every sketch line at a fixed depth (one
+/// pass, plunging in, as engraving machines do); closed shapes can be filled.
+pub fn quick_engrave(paths: &[crate::Path], regions: &[Region], p: &EngraveParams) -> Result<Operation, Error> {
+    if !(p.depth > 0.0) {
+        return err("quick engrave: depth must be positive");
+    }
+    if !(p.tool.feed > 0.0 && p.tool.plunge_feed > 0.0) {
+        return err("quick engrave: feeds must be positive");
+    }
+    if p.tool.kind == ToolKind::VBit && !(1.0..179.0).contains(&p.tool.angle_deg) {
+        return err("quick engrave: V-bit angle must be between 1 and 179 degrees");
+    }
+    if p.fill != Fill::None && !(0.05..=1.0).contains(&p.fill_stepover) {
+        return err("quick engrave: fill step-over must be between 0.05 and 1 of the cut width");
+    }
+    let z = -p.depth;
+    let mut passes = Vec::new();
+    for path in paths {
+        let mut pts: Vec<[f64; 3]> = path.points.iter().map(|q| [q[0], q[1], z]).collect();
+        if path.closed {
+            pts.push(pts[0]);
+        }
+        if pts.len() >= 2 {
+            passes.push(Pass::cut(simplify(&pts, 0.002)));
+        }
+    }
+    if p.fill != Fill::None {
+        let w = cut_width(&p.tool, p.depth);
+        if !(w > 0.0) {
+            return err("quick engrave: the tool cuts no width at that depth");
+        }
+        let spacing = w * p.fill_stepover;
+        for region in regions {
+            match p.fill {
+                Fill::Offset => {
+                    for ring in concentric_loops(&region.outer, &region.holes, 0.0, w / 2.0, spacing, p.step) {
+                        let mut pts: Vec<[f64; 3]> = ring.iter().map(|q| [q[0], q[1], z]).collect();
+                        pts.push(pts[0]);
+                        passes.push(Pass::cut(simplify(&pts, 0.002)));
+                    }
+                }
+                Fill::Raster => {
+                    let edge = inset(&region.outer, &region.holes, w / 2.0, p.step);
+                    for path in raster_paths(&edge, p.raster_angle_deg, spacing) {
+                        passes.push(Pass::cut(path.iter().map(|q| [q[0], q[1], z])));
+                    }
+                }
+                Fill::None => {}
+            }
+        }
+    }
+    if passes.is_empty() {
+        return err("quick engrave: the sketch has no lines to engrave");
+    }
+    Ok(Operation { name: "Quick Engrave".into(), tool: p.tool.clone(), passes, dwell_s: 0.0 })
+}
+
+// ---------------------------------------------------------------- fluting ----
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum FluteRamp {
+    /// Full depth along the whole line.
+    Full,
+    /// Ramp down from the start.
+    Start,
+    /// Ramp up to the end.
+    End,
+    /// Both ends ramp: a flute that tapers in and out.
+    #[default]
+    Both,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(default)]
+pub struct FluteParams {
+    /// Usually a ball nose or a V-bit.
+    pub tool: Tool,
+    pub depth: f64,
+    pub ramp: FluteRamp,
+    /// Length of each ramp, mm (0: half the line, a full taper).
+    pub ramp_length: f64,
+    /// Smooth (eased) ramps instead of straight ones.
+    pub smooth: bool,
+    pub step: f64,
+}
+
+impl Default for FluteParams {
+    fn default() -> Self {
+        FluteParams {
+            tool: Tool { kind: ToolKind::BallNose, diameter: 6.35, pass_depth: 3.0, ..Tool::default() },
+            depth: 3.0,
+            ramp: FluteRamp::Both,
+            ramp_length: 0.0,
+            smooth: true,
+            step: 0.15,
+        }
+    }
+}
+
+/// Depth factor (0..1) at arc length s of a flute of length total.
+fn flute_factor(s: f64, total: f64, p: &FluteParams) -> f64 {
+    let both = p.ramp == FluteRamp::Both;
+    let l = if p.ramp_length > 0.0 { p.ramp_length } else if both { total / 2.0 } else { total };
+    let l = if both { l.min(total / 2.0) } else { l.min(total) };
+    let shape = |u: f64| {
+        let u = u.clamp(0.0, 1.0);
+        if p.smooth { (1.0 - (std::f64::consts::PI * u).cos()) / 2.0 } else { u }
+    };
+    let start = if matches!(p.ramp, FluteRamp::Start | FluteRamp::Both) && l > 0.0 { shape(s / l) } else { 1.0 };
+    let end = if matches!(p.ramp, FluteRamp::End | FluteRamp::Both) && l > 0.0 { shape((total - s) / l) } else { 1.0 };
+    start.min(end)
+}
+
+/// Fluting: the tool runs along each open line, its depth following the ramp
+/// profile (in passes no deeper than the pass depth).
+pub fn flute(paths: &[crate::Path], p: &FluteParams) -> Result<Operation, Error> {
+    p.tool.validate("fluting")?;
+    if !(p.depth > 0.0) || p.ramp_length < 0.0 {
+        return err("fluting: depth must be positive and ramp length not negative");
+    }
+    let open: Vec<&crate::Path> = paths.iter().filter(|q| !q.closed).collect();
+    if open.is_empty() {
+        return err("fluting: the sketch has no open lines to flute along");
+    }
+    let mut passes = Vec::new();
+    for path in open {
+        // Fine points so ramps keep their shape.
+        let mut pts: Vec<P2> = vec![path.points[0]];
+        for w in path.points.windows(2) {
+            let n = (len2(w[0], w[1]) / 0.5).ceil().max(1.0) as usize;
+            for k in 1..=n {
+                let t = k as f64 / n as f64;
+                pts.push([w[0][0] + (w[1][0] - w[0][0]) * t, w[0][1] + (w[1][1] - w[0][1]) * t]);
+            }
+        }
+        let mut s = vec![0.0];
+        for w in pts.windows(2) {
+            s.push(s.last().unwrap() + len2(w[0], w[1]));
+        }
+        let total = *s.last().unwrap();
+        for d in pass_depths(p.depth, p.tool.pass_depth) {
+            let pass: Vec<[f64; 3]> = pts.iter().zip(&s).map(|(q, &si)| [q[0], q[1], -d * flute_factor(si, total, p)]).collect();
+            passes.push(Pass::cut(simplify(&pass, 0.002)));
+        }
+    }
+    Ok(Operation { name: "Fluting".into(), tool: p.tool.clone(), passes, dwell_s: 0.0 })
+}
+
+// ------------------------------------------------------------------ prism ----
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(default)]
+pub struct PrismParams {
+    /// A V-bit: its angle sets the bevel.
+    pub tool: Tool,
+    /// Depth of the bevel at the shape's edge, mm. 0: deep enough that the
+    /// widest part of each shape peaks exactly at the surface.
+    pub height: f64,
+    pub direction: Direction,
+    pub step: f64,
+}
+
+impl Default for PrismParams {
+    fn default() -> Self {
+        PrismParams {
+            tool: Tool { kind: ToolKind::VBit, angle_deg: 90.0, diameter: 25.4, pass_depth: 3.0, ..Tool::default() },
+            height: 0.0,
+            direction: Direction::Climb,
+            step: 0.15,
+        }
+    }
+}
+
+/// Prism carving: each shape becomes a raised bevelled prism. The V-bit's tip
+/// runs along the shape's edge at the bevel depth (stepping in from outside
+/// for shallower passes), so its flank cuts faces rising at the bit's angle
+/// from the edge to a ridge along the shape's centre line.
+pub fn prism(regions: &[Region], p: &PrismParams) -> Result<Operation, Error> {
+    let mut tool = p.tool.clone();
+    tool.kind = ToolKind::VBit;
+    tool.validate("prism")?;
+    if p.height < 0.0 {
+        return err("prism: height must not be negative");
+    }
+    let t = tool.tan_half();
+    let mut passes = Vec::new();
+    for region in regions {
+        let h = if p.height > 0.0 { p.height } else { crate::max_inscribed_radius(region)? / t };
+        if !(h > 0.0) {
+            continue;
+        }
+        let c = ChamferParams { tool: tool.clone(), width: h * t + tool.tip_diameter / 2.0, side: Side::Outside, direction: p.direction, step: p.step };
+        passes.extend(chamfer(std::slice::from_ref(region), &c)?.passes);
+    }
+    Ok(Operation { name: "Prism".into(), tool, passes, dwell_s: 0.0 })
+}
+
+// --------------------------------------------------------- thread milling ----
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(default)]
+pub struct ThreadParams {
+    /// A single-form thread mill: its cutting diameter.
+    pub tool: Tool,
+    /// Thread pitch, mm.
+    pub pitch: f64,
+    /// Length of thread down from the top, mm.
+    pub length: f64,
+    /// Internal (a threaded hole; the circle is the hole) or external (a
+    /// threaded boss; the circle is the boss).
+    pub internal: bool,
+    pub right_hand: bool,
+    /// Major diameter, mm (0: the circle's diameter).
+    pub major_diameter: f64,
+    /// Radial thread depth, mm (0: 0.6134 × pitch, ISO metric).
+    pub thread_depth: f64,
+    /// Radial passes to reach full thread depth.
+    pub radial_passes: usize,
+    pub min_diameter: f64,
+    pub max_diameter: f64,
+}
+
+impl Default for ThreadParams {
+    fn default() -> Self {
+        ThreadParams {
+            tool: Tool { kind: ToolKind::ThreadMill, diameter: 4.0, feed: 300.0, plunge_feed: 200.0, ..Tool::default() },
+            pitch: 1.0,
+            length: 8.0,
+            internal: true,
+            right_hand: true,
+            major_diameter: 0.0,
+            thread_depth: 0.0,
+            radial_passes: 2,
+            min_diameter: 0.0,
+            max_diameter: 0.0,
+        }
+    }
+}
+
+/// Thread milling: helical passes round each circle, climb milling. A
+/// right-hand helix turns counter-clockwise as it rises, so internal threads
+/// climb from the bottom up and external ones from the top down. Radial passes
+/// step out (internal) or in (external) to full thread depth.
+pub fn thread_mill(circles: &[(P2, f64)], p: &ThreadParams) -> Result<Operation, Error> {
+    if !(p.pitch > 0.0 && p.length > 0.0 && p.tool.diameter > 0.0 && p.radial_passes >= 1) {
+        return err("thread milling: pitch, length, tool diameter and radial passes must be positive");
+    }
+    if !(p.tool.feed > 0.0 && p.tool.plunge_feed > 0.0) {
+        return err("thread milling: feeds must be positive");
+    }
+    let r_tool = p.tool.radius();
+    let depth = if p.thread_depth > 0.0 { p.thread_depth } else { 0.6134 * p.pitch };
+    let picked: Vec<(P2, f64)> = circles.iter().copied().filter(|(_, r)| {
+        let d = r * 2.0;
+        (p.min_diameter <= 0.0 || d >= p.min_diameter - 1e-9) && (p.max_diameter <= 0.0 || d <= p.max_diameter + 1e-9)
+    }).collect();
+    if picked.is_empty() {
+        return err("thread milling: no circles to thread (check the diameter limits)");
+    }
+    let mut passes = Vec::new();
+    for (c, r) in picked {
+        let major_r = if p.major_diameter > 0.0 { p.major_diameter / 2.0 } else { r };
+        // Tool-centre radius at full depth, and where the first pass starts.
+        let (final_rc, first_rc) = if p.internal {
+            (major_r - r_tool, major_r - depth - r_tool)
+        } else {
+            (major_r - depth + r_tool, major_r + r_tool)
+        };
+        if p.internal && final_rc <= 0.0 {
+            return err(format!("thread milling: a {:.2} mm thread mill is too big for a {:.2} mm thread", p.tool.diameter, major_r * 2.0));
+        }
+        let turns = p.length / p.pitch;
+        let segs = ((turns * 72.0).ceil() as usize).max(8);
+        // Rising helix turns CCW for a right-hand thread.
+        let ccw_rising = p.right_hand;
+        // Climb milling (CW spindle): internal bottom-up, external top-down.
+        let rising = p.internal;
+        let dir = if ccw_rising == rising { 1.0 } else { -1.0 };
+        for k in 1..=p.radial_passes {
+            let rc = first_rc + (final_rc - first_rc) * k as f64 / p.radial_passes as f64;
+            let (z0, z1) = if rising { (-p.length, 0.0) } else { (0.0, -p.length) };
+            let at = |a: f64, rad: f64, z: f64| [c[0] + rad * a.cos(), c[1] + rad * a.sin(), z];
+            let mut moves = Vec::new();
+            if p.internal {
+                // Down the middle of the hole, out to the helix, round and up, back to the middle.
+                moves.push(Move { to: [c[0], c[1], DRILL_CLEARANCE], rapid: true });
+                moves.push(Move { to: [c[0], c[1], z0], rapid: false });
+                moves.push(Move { to: at(0.0, rc, z0), rapid: false });
+            } else {
+                // Down beside the boss, clear of it, then in to the helix.
+                let out = major_r + r_tool + 1.0;
+                moves.push(Move { to: at(0.0, out, DRILL_CLEARANCE), rapid: true });
+                moves.push(Move { to: at(0.0, out, z0), rapid: false });
+                moves.push(Move { to: at(0.0, rc, z0), rapid: false });
+            }
+            for i in 1..=segs {
+                let f = i as f64 / segs as f64;
+                let a = dir * std::f64::consts::TAU * turns * f;
+                moves.push(Move { to: at(a, rc, z0 + (z1 - z0) * f), rapid: false });
+            }
+            let a_end = dir * std::f64::consts::TAU * turns;
+            if p.internal {
+                moves.push(Move { to: [c[0], c[1], z1], rapid: false });
+            } else {
+                moves.push(Move { to: at(a_end, major_r + r_tool + 1.0, z1), rapid: false });
+            }
+            passes.push(Pass { moves });
+        }
+    }
+    let mut tool = p.tool.clone();
+    tool.kind = ToolKind::ThreadMill;
+    Ok(Operation { name: "Thread Milling".into(), tool, passes, dwell_s: 0.0 })
+}

@@ -1,0 +1,1089 @@
+//! vcarve-core: V-carve toolpaths from closed 2D profiles.
+//!
+//! Input is the subset of SolidCraft's `sketch.inspect` reply that describes
+//! geometry: curves (lines and conics) and profiles (outer loop + holes).
+//! The engine has no SolidCraft dependency, so it can be unit-tested natively
+//! and compiled to Wasm for the plugin.
+//!
+//! Method: sample each region's boundary densely, build a constrained Delaunay
+//! triangulation, and join the circumcentres of adjacent interior triangles.
+//! That approximates the medial axis. A V-bit with included angle θ centred on
+//! a point at distance r from the nearest edge cuts exactly to that edge at
+//! depth r / tan(θ/2).
+
+use serde::{Deserialize, Serialize};
+use spade::{ConstrainedDelaunayTriangulation, Point2, Triangulation};
+use std::collections::{HashMap, HashSet};
+
+pub mod clearing;
+pub mod ops;
+pub mod job;
+pub mod relief;
+pub mod image;
+pub mod store;
+
+pub type P2 = [f64; 2];
+
+// ---------------------------------------------------------------- input ----
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Sketch {
+    #[serde(default)]
+    pub name: String,
+    pub curves: Vec<Curve>,
+    pub profiles: Vec<Profile>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Curve {
+    pub id: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    #[serde(default)]
+    pub start_at: Option<P2>,
+    #[serde(default)]
+    pub end_at: Option<P2>,
+    #[serde(default)]
+    pub apex_at: Option<P2>,
+    #[serde(default)]
+    pub center_at: Option<P2>,
+    #[serde(default)]
+    pub radius: Option<f64>,
+    #[serde(default)]
+    pub rho: Option<f64>,
+    #[serde(default)]
+    pub construction: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Profile {
+    pub index: usize,
+    pub curves: Vec<String>,
+    #[serde(default)]
+    pub holes: Vec<Vec<String>>,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, Serialize)]
+#[serde(default)]
+pub struct Params {
+    /// Included angle of the V-bit, degrees (60, 90, …).
+    pub bit_angle_deg: f64,
+    /// Deepest the bit may go, mm (positive). Wider areas are left flat-capped.
+    pub max_depth: f64,
+    /// Boundary sampling step, mm. Smaller = more accurate, slower.
+    pub step: f64,
+    /// Leaf branches shorter than this are pruned as sampling noise, mm.
+    pub spur_len: f64,
+    /// Polyline simplification tolerance, mm.
+    pub simplify_tol: f64,
+    pub safe_z: f64,
+    pub feed: f64,
+    pub plunge_feed: f64,
+    /// Flat end mill diameter for clearing the floor where `max_depth` caps the
+    /// V-bit, mm. 0 = no clearing (the V-bit alone, flat-capped).
+    pub flat_tool_diameter: f64,
+    /// Clearing step-over as a fraction of the flat tool's diameter.
+    pub stepover: f64,
+    /// Clearing depth per layer, mm. 0 = the full depth in one layer.
+    pub stepdown: f64,
+    /// Highest ridge the V-bit may leave on a floor the end mill can't reach
+    /// (narrower than the end mill), mm. Sets the spacing of extra V-bit floor
+    /// passes. 0 = no extra passes.
+    pub floor_ridge: f64,
+    /// End mill entry: ramp down along each clearing loop at this angle,
+    /// degrees from horizontal. 0 = plunge straight down.
+    pub ramp_angle_deg: f64,
+    /// Spindle speed, rpm (M3 S...).
+    pub rpm: f64,
+}
+
+impl Default for Params {
+    fn default() -> Self {
+        Params {
+            bit_angle_deg: 60.0,
+            max_depth: 3.0,
+            step: 0.15,
+            spur_len: 0.45,
+            simplify_tol: 0.005,
+            safe_z: 5.0,
+            feed: 1000.0,
+            plunge_feed: 300.0,
+            flat_tool_diameter: 0.0,
+            stepover: 0.4,
+            stepdown: 0.0,
+            floor_ridge: 0.1,
+            ramp_angle_deg: 3.0,
+            rpm: 18000.0,
+        }
+    }
+}
+
+// --------------------------------------------------------------- output ----
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Toolpath {
+    /// Each pass is a polyline of [x, y, z] (z ≤ 0).
+    pub passes: Vec<Vec<[f64; 3]>>,
+    /// Flat end mill passes (closed loops, one per layer), cut before the V-bit.
+    #[serde(default)]
+    pub clearing: Vec<Vec<[f64; 3]>>,
+    /// Boundary loops actually carved, for previews.
+    pub loops: Vec<Vec<P2>>,
+    pub stats: Stats,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Stats {
+    pub regions: usize,
+    pub skipped_counters: usize,
+    pub passes: usize,
+    pub points: usize,
+    pub cut_length_mm: f64,
+    pub deepest_mm: f64,
+    pub clamped_points: usize,
+    pub clearing_passes: usize,
+    pub clearing_length_mm: f64,
+}
+
+#[derive(Debug)]
+pub struct Error(pub String);
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+impl std::error::Error for Error {}
+fn err<T>(m: impl Into<String>) -> Result<T, Error> {
+    Err(Error(m.into()))
+}
+
+// ------------------------------------------------------------- geometry ----
+
+fn dist(a: P2, b: P2) -> f64 {
+    ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt()
+}
+
+/// Flatten one curve to a polyline (start..=end), segments ≤ step.
+fn flatten(c: &Curve, step: f64) -> Result<Vec<P2>, Error> {
+    let need = |o: Option<P2>, what: &str| {
+        o.ok_or_else(|| Error(format!("curve {}: missing {what}", c.id)))
+    };
+    match c.kind.as_str() {
+        "line" => {
+            let (a, b) = (need(c.start_at, "start_at")?, need(c.end_at, "end_at")?);
+            let n = (dist(a, b) / step).ceil().max(1.0) as usize;
+            Ok((0..=n)
+                .map(|i| {
+                    let t = i as f64 / n as f64;
+                    [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
+                })
+                .collect())
+        }
+        "conic" => {
+            // Rational quadratic Bézier; weight of the apex w = rho / (1 - rho).
+            // rho = 0.5 (TrueType glyphs) is an ordinary quadratic.
+            let (a, m, b) = (
+                need(c.start_at, "start_at")?,
+                need(c.apex_at, "apex_at")?,
+                need(c.end_at, "end_at")?,
+            );
+            let rho = c.rho.unwrap_or(0.5).clamp(1e-6, 1.0 - 1e-6);
+            let w = rho / (1.0 - rho);
+            let approx = dist(a, m) + dist(m, b);
+            let n = (approx / step).ceil().max(2.0) as usize;
+            Ok((0..=n)
+                .map(|i| {
+                    let t = i as f64 / n as f64;
+                    let (b0, b1, b2) = ((1.0 - t).powi(2), 2.0 * t * (1.0 - t) * w, t * t);
+                    let d = b0 + b1 + b2;
+                    [
+                        (b0 * a[0] + b1 * m[0] + b2 * b[0]) / d,
+                        (b0 * a[1] + b1 * m[1] + b2 * b[1]) / d,
+                    ]
+                })
+                .collect())
+        }
+        "circle" => {
+            let (o, r) = (
+                need(c.center_at, "center_at")?,
+                c.radius.ok_or_else(|| Error(format!("curve {}: missing radius", c.id)))?,
+            );
+            let n = ((std::f64::consts::TAU * r) / step).ceil().max(8.0) as usize;
+            Ok((0..=n)
+                .map(|i| {
+                    let t = std::f64::consts::TAU * i as f64 / n as f64;
+                    [o[0] + r * t.cos(), o[1] + r * t.sin()]
+                })
+                .collect())
+        }
+        "arc" => {
+            // SolidCraft arcs run counter-clockwise from start to end about centre.
+            let (o, a, b) = (
+                need(c.center_at, "center_at")?,
+                need(c.start_at, "start_at")?,
+                need(c.end_at, "end_at")?,
+            );
+            let r = dist(o, a);
+            let a0 = (a[1] - o[1]).atan2(a[0] - o[0]);
+            let mut a1 = (b[1] - o[1]).atan2(b[0] - o[0]);
+            while a1 <= a0 {
+                a1 += std::f64::consts::TAU;
+            }
+            let n = ((r * (a1 - a0)) / step).ceil().max(2.0) as usize;
+            Ok((0..=n)
+                .map(|i| {
+                    let t = a0 + (a1 - a0) * i as f64 / n as f64;
+                    [o[0] + r * t.cos(), o[1] + r * t.sin()]
+                })
+                .collect())
+        }
+        other => err(format!(
+            "curve {}: type '{other}' not supported yet (line, conic, arc, circle)",
+            c.id
+        )),
+    }
+}
+
+/// Join a profile loop's curves end to end into one closed polyline
+/// (first point not repeated). Curves may be listed in either direction.
+fn build_loop(ids: &[String], curves: &HashMap<&str, &Curve>, step: f64) -> Result<Vec<P2>, Error> {
+    const TOL: f64 = 1e-3;
+    let mut pieces: Vec<Vec<P2>> = Vec::new();
+    for id in ids {
+        let c = curves
+            .get(id.as_str())
+            .ok_or_else(|| Error(format!("profile names unknown curve {id}")))?;
+        pieces.push(flatten(c, step)?);
+    }
+    if pieces.len() == 1 {
+        let mut p = pieces.pop().unwrap();
+        p.pop();
+        return Ok(p);
+    }
+    // Orient the first piece so that its end touches the second piece.
+    let (s1, e1) = (pieces[1][0], *pieces[1].last().unwrap());
+    let end0 = *pieces[0].last().unwrap();
+    if dist(end0, s1).min(dist(end0, e1)) > TOL {
+        pieces[0].reverse();
+    }
+    let mut out = pieces[0].clone();
+    for (k, mut p) in pieces.into_iter().enumerate().skip(1) {
+        let cur = *out.last().unwrap();
+        if dist(cur, p[0]) > dist(cur, *p.last().unwrap()) {
+            p.reverse();
+        }
+        if dist(cur, p[0]) > TOL {
+            return err(format!("loop is not closed at curve {}", ids[k]));
+        }
+        out.extend_from_slice(&p[1..]);
+    }
+    if dist(out[0], *out.last().unwrap()) > TOL {
+        return err("loop does not close back on its first curve");
+    }
+    out.pop();
+    Ok(out)
+}
+
+fn point_in_loop(p: P2, poly: &[P2]) -> bool {
+    let mut inside = false;
+    let n = poly.len();
+    let mut j = n - 1;
+    for i in 0..n {
+        let (a, b) = (poly[i], poly[j]);
+        if (a[1] > p[1]) != (b[1] > p[1])
+            && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0]
+        {
+            inside = !inside;
+        }
+        j = i;
+    }
+    inside
+}
+
+/// A filled area: an outer loop and its holes (sketch-plane mm).
+#[derive(Debug, Clone)]
+pub struct Region {
+    pub outer: Vec<P2>,
+    pub holes: Vec<Vec<P2>>,
+}
+
+impl Region {
+    pub fn contains(&self, p: P2) -> bool {
+        point_in_loop(p, &self.outer) && !self.holes.iter().any(|h| point_in_loop(p, h))
+    }
+    pub fn loops(&self) -> impl Iterator<Item = &Vec<P2>> {
+        std::iter::once(&self.outer).chain(self.holes.iter())
+    }
+    /// Distance from p to the nearest boundary segment.
+    pub fn edge_distance(&self, p: P2) -> f64 {
+        let mut best = f64::INFINITY;
+        for l in self.loops() {
+            for i in 0..l.len() {
+                best = best.min(seg_dist(p, l[i], l[(i + 1) % l.len()]));
+            }
+        }
+        best
+    }
+}
+
+fn seg_dist(p: P2, a: P2, b: P2) -> f64 {
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    let l2 = dx * dx + dy * dy;
+    let t = if l2 == 0.0 {
+        0.0
+    } else {
+        (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2).clamp(0.0, 1.0)
+    };
+    dist(p, [a[0] + t * dx, a[1] + t * dy])
+}
+
+fn circumcenter(a: P2, b: P2, c: P2) -> Option<P2> {
+    let d = 2.0 * (a[0] * (b[1] - c[1]) + b[0] * (c[1] - a[1]) + c[0] * (a[1] - b[1]));
+    if d.abs() < 1e-12 {
+        return None;
+    }
+    let (a2, b2, c2) = (
+        a[0] * a[0] + a[1] * a[1],
+        b[0] * b[0] + b[1] * b[1],
+        c[0] * c[0] + c[1] * c[1],
+    );
+    Some([
+        (a2 * (b[1] - c[1]) + b2 * (c[1] - a[1]) + c2 * (a[1] - b[1])) / d,
+        (a2 * (c[0] - b[0]) + b2 * (a[0] - c[0]) + c2 * (b[0] - a[0])) / d,
+    ])
+}
+
+// ---------------------------------------------------------- medial axis ----
+
+/// Medial-axis graph of one region: node positions + radii, and edges.
+struct Axis {
+    pos: Vec<P2>,
+    radius: Vec<f64>,
+    adj: Vec<Vec<usize>>,
+}
+
+fn medial_axis(region: &Region) -> Result<Axis, Error> {
+    let mut cdt: ConstrainedDelaunayTriangulation<Point2<f64>> = ConstrainedDelaunayTriangulation::new();
+    for l in region.loops() {
+        let mut handles = Vec::with_capacity(l.len());
+        for p in l {
+            handles.push(
+                cdt.insert(Point2::new(p[0], p[1]))
+                    .map_err(|e| Error(format!("triangulation: {e:?}")))?,
+            );
+        }
+        for i in 0..handles.len() {
+            let (a, b) = (handles[i], handles[(i + 1) % handles.len()]);
+            if a != b && cdt.can_add_constraint(a, b) {
+                cdt.add_constraint(a, b);
+            }
+        }
+    }
+
+    // One node per interior triangle, placed at its circumcentre (or centroid
+    // when the circumcentre falls outside the region, as it can next to the
+    // boundary).
+    let mut node_of_face: HashMap<usize, usize> = HashMap::new();
+    let mut pos = Vec::new();
+    for f in cdt.inner_faces() {
+        let v = f.vertices().map(|v| {
+            let p = v.position();
+            [p.x, p.y]
+        });
+        let centroid = [(v[0][0] + v[1][0] + v[2][0]) / 3.0, (v[0][1] + v[1][1] + v[2][1]) / 3.0];
+        if !region.contains(centroid) {
+            continue;
+        }
+        let p = match circumcenter(v[0], v[1], v[2]) {
+            Some(c) if region.contains(c) => c,
+            _ => centroid,
+        };
+        node_of_face.insert(f.fix().index(), pos.len());
+        pos.push(p);
+    }
+    let mut adj = vec![Vec::new(); pos.len()];
+    for e in cdt.undirected_edges() {
+        if cdt.is_constraint_edge(e.fix()) {
+            continue;
+        }
+        let d = e.as_directed();
+        let (Some(f1), Some(f2)) = (d.face().as_inner(), d.rev().face().as_inner()) else {
+            continue;
+        };
+        if let (Some(&a), Some(&b)) = (
+            node_of_face.get(&f1.fix().index()),
+            node_of_face.get(&f2.fix().index()),
+        ) {
+            adj[a].push(b);
+            adj[b].push(a);
+        }
+    }
+    let radius = pos.iter().map(|&p| region.edge_distance(p)).collect();
+    Ok(Axis { pos, radius, adj })
+}
+
+/// Remove short leaf branches (sampling noise on smooth curves). A branch is
+/// the run of nodes from a leaf to the first junction.
+fn prune(axis: &mut Axis, spur_len: f64) {
+    let mut alive = vec![true; axis.pos.len()];
+    for _round in 0..3 {
+        let mut changed = false;
+        let degree = |n: usize, alive: &[bool], adj: &[Vec<usize>]| adj[n].iter().filter(|&&m| alive[m]).count();
+        for leaf in 0..axis.pos.len() {
+            if !alive[leaf] || degree(leaf, &alive, &axis.adj) != 1 {
+                continue;
+            }
+            let mut branch = vec![leaf];
+            let mut len = 0.0;
+            let (mut prev, mut cur) = (usize::MAX, leaf);
+            loop {
+                let next = axis.adj[cur].iter().copied().find(|&m| alive[m] && m != prev);
+                let Some(next) = next else { break };
+                len += dist(axis.pos[cur], axis.pos[next]);
+                if degree(next, &alive, &axis.adj) != 2 || len > spur_len {
+                    break;
+                }
+                branch.push(next);
+                prev = cur;
+                cur = next;
+            }
+            if len <= spur_len && degree(*branch.last().unwrap(), &alive, &axis.adj) <= 2 {
+                // Only prune when the branch really ends at a junction.
+                let end = *branch.last().unwrap();
+                let beyond = axis.adj[end].iter().copied().find(|&m| alive[m] && !branch.contains(&m));
+                if beyond.map_or(false, |b| degree(b, &alive, &axis.adj) >= 3) {
+                    for n in branch {
+                        alive[n] = false;
+                    }
+                    changed = true;
+                }
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    for n in 0..axis.pos.len() {
+        if !alive[n] {
+            axis.adj[n].clear();
+        } else {
+            axis.adj[n].retain(|&m| alive[m]);
+        }
+    }
+}
+
+/// Split the graph into polylines between junctions/leaves (and closed rings).
+fn chains(axis: &Axis) -> Vec<Vec<usize>> {
+    let mut used: HashSet<(usize, usize)> = HashSet::new();
+    let key = |a: usize, b: usize| (a.min(b), a.max(b));
+    let mut out = Vec::new();
+    let walk = |start: usize, first: usize, used: &mut HashSet<(usize, usize)>| {
+        let mut chain = vec![start, first];
+        used.insert(key(start, first));
+        let (mut prev, mut cur) = (start, first);
+        while axis.adj[cur].len() == 2 {
+            let next = if axis.adj[cur][0] == prev { axis.adj[cur][1] } else { axis.adj[cur][0] };
+            if used.contains(&key(cur, next)) {
+                break;
+            }
+            used.insert(key(cur, next));
+            chain.push(next);
+            prev = cur;
+            cur = next;
+        }
+        chain
+    };
+    for n in 0..axis.pos.len() {
+        if axis.adj[n].len() != 2 && !axis.adj[n].is_empty() {
+            for &m in &axis.adj[n] {
+                if !used.contains(&key(n, m)) {
+                    out.push(walk(n, m, &mut used));
+                }
+            }
+        }
+    }
+    // Rings with no junction (e.g. the centre line of an "O").
+    for n in 0..axis.pos.len() {
+        for &m in &axis.adj[n] {
+            if !used.contains(&key(n, m)) {
+                out.push(walk(n, m, &mut used));
+            }
+        }
+    }
+    out
+}
+
+pub fn simplify(pts: &[[f64; 3]], tol: f64) -> Vec<[f64; 3]> {
+    if pts.len() < 3 {
+        return pts.to_vec();
+    }
+    let mut keep = vec![false; pts.len()];
+    keep[0] = true;
+    keep[pts.len() - 1] = true;
+    let mut stack = vec![(0, pts.len() - 1)];
+    while let Some((a, b)) = stack.pop() {
+        let (pa, pb) = (pts[a], pts[b]);
+        let ab = [pb[0] - pa[0], pb[1] - pa[1], pb[2] - pa[2]];
+        let l2 = ab.iter().map(|v| v * v).sum::<f64>();
+        let (mut worst, mut idx) = (0.0, a);
+        for i in a + 1..b {
+            let ap = [pts[i][0] - pa[0], pts[i][1] - pa[1], pts[i][2] - pa[2]];
+            let t = if l2 == 0.0 { 0.0 } else { (ap[0] * ab[0] + ap[1] * ab[1] + ap[2] * ab[2]) / l2 };
+            let t = t.clamp(0.0, 1.0);
+            let d = ((ap[0] - t * ab[0]).powi(2) + (ap[1] - t * ab[1]).powi(2) + (ap[2] - t * ab[2]).powi(2)).sqrt();
+            if d > worst {
+                worst = d;
+                idx = i;
+            }
+        }
+        if worst > tol {
+            keep[idx] = true;
+            stack.push((a, idx));
+            stack.push((idx, b));
+        }
+    }
+    pts.iter().zip(keep).filter(|(_, k)| *k).map(|(p, _)| *p).collect()
+}
+
+/// Greedy ordering of passes to shorten rapid moves; passes may be reversed.
+fn order_passes(mut passes: Vec<Vec<[f64; 3]>>) -> Vec<Vec<[f64; 3]>> {
+    let mut out = Vec::with_capacity(passes.len());
+    let mut at = [0.0, 0.0];
+    while !passes.is_empty() {
+        let (mut best, mut best_d, mut rev) = (0, f64::INFINITY, false);
+        for (i, p) in passes.iter().enumerate() {
+            let (s, e) = (p[0], *p.last().unwrap());
+            let ds = dist(at, [s[0], s[1]]);
+            let de = dist(at, [e[0], e[1]]);
+            if ds < best_d {
+                (best, best_d, rev) = (i, ds, false);
+            }
+            if de < best_d {
+                (best, best_d, rev) = (i, de, true);
+            }
+        }
+        let mut p = passes.swap_remove(best);
+        if rev {
+            p.reverse();
+        }
+        let e = *p.last().unwrap();
+        at = [e[0], e[1]];
+        out.push(p);
+    }
+    out
+}
+
+// ------------------------------------------------------------------ API ----
+
+/// Compute V-carve passes for every inked region of the sketch. Profiles
+/// nested an odd number of times (the counter of an "O") are left uncut.
+pub fn validate(params: &Params) -> Result<(), Error> {
+    if !(1.0..179.0).contains(&params.bit_angle_deg) {
+        return err("bit angle must be between 1 and 179 degrees");
+    }
+    if params.max_depth <= 0.0 || params.step <= 0.0 {
+        return err("max_depth and step must be positive");
+    }
+    if params.flat_tool_diameter < 0.0 || params.stepdown < 0.0 {
+        return err("flat_tool_diameter and stepdown must not be negative");
+    }
+    if !(0.0..=45.0).contains(&params.ramp_angle_deg) {
+        return err("ramp_angle_deg must be between 0 (plunge) and 45 degrees");
+    }
+    if params.flat_tool_diameter > 0.0 && !(0.05..=0.95).contains(&params.stepover) {
+        return err("stepover must be between 0.05 and 0.95 of the flat tool's diameter");
+    }
+    Ok(())
+}
+
+/// The inked regions of a sketch: each profile with its holes, leaving out
+/// profiles nested an odd number of times (the counter of an "O"). Also
+/// returns how many were left out.
+pub fn sketch_regions(sketch: &Sketch, step: f64) -> Result<(Vec<Region>, usize), Error> {
+    let curves: HashMap<&str, &Curve> = sketch.curves.iter().filter(|c| !c.construction).map(|c| (c.id.as_str(), c)).collect();
+    let outers: Vec<Vec<P2>> = sketch
+        .profiles
+        .iter()
+        .map(|p| build_loop(&p.curves, &curves, step))
+        .collect::<Result<_, _>>()?;
+    let mut regions = Vec::new();
+    let mut skipped = 0;
+    for (i, prof) in sketch.profiles.iter().enumerate() {
+        // Nesting depth: how many other outer loops contain this one.
+        let probe = outers[i][0];
+        let probe_in = |j: usize| j != i && point_in_loop(probe, &outers[j]) && !outers[j].iter().all(|q| outers[i].contains(q));
+        let nesting = (0..outers.len()).filter(|&j| probe_in(j)).count();
+        if nesting % 2 == 1 {
+            skipped += 1;
+            continue;
+        }
+        let holes = prof.holes.iter().map(|h| build_loop(h, &curves, step)).collect::<Result<Vec<_>, _>>()?;
+        regions.push(Region { outer: outers[i].clone(), holes });
+    }
+    Ok((regions, skipped))
+}
+
+/// Circles of a sketch (not construction): centre and radius, for drilling.
+pub fn sketch_circles(sketch: &Sketch) -> Vec<(P2, f64)> {
+    sketch
+        .curves
+        .iter()
+        .filter(|c| !c.construction && c.kind == "circle")
+        .filter_map(|c| Some((c.center_at?, c.radius?)))
+        .collect()
+}
+
+/// A chain of sketch curves joined end to end.
+#[derive(Debug, Clone)]
+pub struct Path {
+    pub points: Vec<P2>,
+    /// Closed paths do not repeat their first point at the end.
+    pub closed: bool,
+}
+
+/// All non-construction curves of a sketch, chained into paths where their
+/// ends meet (only where exactly two curve ends meet; at a junction of three
+/// or more, paths stop). Circles are closed paths of their own.
+pub fn sketch_paths(sketch: &Sketch, step: f64) -> Result<Vec<Path>, Error> {
+    const TOL: f64 = 1e-3;
+    let mut pieces: Vec<Vec<P2>> = Vec::new();
+    for c in sketch.curves.iter().filter(|c| !c.construction) {
+        match c.kind.as_str() {
+            "line" | "arc" | "conic" | "circle" => pieces.push(flatten(c, step)?),
+            _ => {} // splines and ellipses: not yet
+        }
+    }
+    // Ends of every open piece, to find where exactly two meet.
+    let key = |q: P2| ((q[0] / TOL).round() as i64, (q[1] / TOL).round() as i64);
+    let mut ends: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
+    for (i, p) in pieces.iter().enumerate() {
+        if dist(p[0], *p.last().unwrap()) > TOL {
+            ends.entry(key(p[0])).or_default().push(i);
+            ends.entry(key(*p.last().unwrap())).or_default().push(i);
+        }
+    }
+    let mut used = vec![false; pieces.len()];
+    let mut out = Vec::new();
+    for i in 0..pieces.len() {
+        if used[i] {
+            continue;
+        }
+        used[i] = true;
+        let mut chain = pieces[i].clone();
+        if dist(chain[0], *chain.last().unwrap()) <= TOL {
+            chain.pop();
+            out.push(Path { points: chain, closed: true });
+            continue;
+        }
+        // Grow forward, then backward, through ends shared by exactly two pieces.
+        for _dir in 0..2 {
+            loop {
+                let tail = *chain.last().unwrap();
+                let Some(cands) = ends.get(&key(tail)) else { break };
+                if cands.len() != 2 {
+                    break;
+                }
+                let Some(&j) = cands.iter().find(|&&j| !used[j]) else { break };
+                used[j] = true;
+                let mut q = pieces[j].clone();
+                if dist(q[0], tail) > dist(*q.last().unwrap(), tail) {
+                    q.reverse();
+                }
+                chain.extend_from_slice(&q[1..]);
+            }
+            chain.reverse();
+        }
+        let closed = chain.len() > 2 && dist(chain[0], *chain.last().unwrap()) <= TOL;
+        if closed {
+            chain.pop();
+        }
+        out.push(Path { points: chain, closed });
+    }
+    Ok(out)
+}
+
+/// The largest circle that fits in a region (its radius), from the medial axis.
+pub fn max_inscribed_radius(region: &Region) -> Result<f64, Error> {
+    let axis = medial_axis(region)?;
+    Ok(axis.radius.iter().copied().fold(0.0, f64::max))
+}
+
+pub fn vcarve(sketch: &Sketch, params: &Params) -> Result<Toolpath, Error> {
+    validate(params)?;
+    let (regions, skipped) = sketch_regions(sketch, params.step)?;
+    let mut tp = vcarve_regions(&regions, params)?;
+    tp.stats.skipped_counters = skipped;
+    Ok(tp)
+}
+
+/// V-carve the given regions.
+pub fn vcarve_regions(regions: &[Region], params: &Params) -> Result<Toolpath, Error> {
+    validate(params)?;
+    let tan_half = (params.bit_angle_deg.to_radians() / 2.0).tan();
+    let mut stats = Stats::default();
+    let mut passes = Vec::new();
+    let mut clearing_passes: Vec<Vec<[f64; 3]>> = Vec::new();
+    let mut loops = Vec::new();
+
+    for region in regions {
+        let mut axis = medial_axis(&region)?;
+        prune(&mut axis, params.spur_len);
+
+        // Flat-area clearing: the floor is the region inset by w (where the
+        // capped V-bit meets the walls); the end mill pockets it.
+        let w = params.max_depth * tan_half;
+        let r = params.flat_tool_diameter / 2.0;
+        let mut pocketed = false;
+        if r > 0.0 {
+            let floor = clearing::inset(&region.outer, &region.holes, w, params.step);
+            if !floor.is_empty() {
+                let loops = clearing::pocket(&region.outer, &region.holes, w, r, params.stepover * params.flat_tool_diameter, params.step);
+                pocketed = !loops.is_empty();
+                let layers = if params.stepdown > 0.0 { (params.max_depth / params.stepdown).ceil().max(1.0) as usize } else { 1 };
+                for k in 1..=layers {
+                    let z = -params.max_depth * k as f64 / layers as f64;
+                    for l in &loops {
+                        let mut pass: Vec<[f64; 3]> = l.iter().map(|q| [q[0], q[1], z]).collect();
+                        pass.push(pass[0]);
+                        clearing_passes.push(simplify(&pass, params.simplify_tol));
+                    }
+                }
+                // The V-bit traces the floor's edge at full depth: it cuts the
+                // walls to the outline and the floor's corners the end mill can't reach.
+                for l in &floor {
+                    let mut pass: Vec<[f64; 3]> = l.iter().map(|q| [q[0], q[1], -params.max_depth]).collect();
+                    pass.push(pass[0]);
+                    passes.push(simplify(&pass, params.simplify_tol));
+                }
+                // Floor the end mill can't reach lies within r of the floor's edge.
+                // Cover it with V-bit offsets spaced so the ridges between tip
+                // passes stay under floor_ridge; skip what the end mill cleared.
+                if params.floor_ridge > 0.0 {
+                    let spacing = 2.0 * params.floor_ridge * tan_half;
+                    let segs: Vec<(P2, P2)> = loops
+                        .iter()
+                        .flat_map(|l| (0..l.len()).map(move |i| (l[i], l[(i + 1) % l.len()])))
+                        .collect();
+                    let cleared = |q: P2| segs.iter().any(|(a, b)| seg_dist(q, *a, *b) <= r - 1e-3);
+                    let mut k = 1;
+                    while (k as f64) * spacing < r {
+                        let band = clearing::inset(&region.outer, &region.holes, w + k as f64 * spacing, params.step);
+                        if band.is_empty() {
+                            break;
+                        }
+                        for l in &band {
+                            let mut ring: Vec<P2> = l.clone();
+                            ring.push(l[0]);
+                            let mut run: Vec<[f64; 3]> = Vec::new();
+                            for q in ring {
+                                if cleared(q) {
+                                    if run.len() >= 2 {
+                                        passes.push(simplify(&run, params.simplify_tol));
+                                    }
+                                    run.clear();
+                                } else {
+                                    run.push([q[0], q[1], -params.max_depth]);
+                                }
+                            }
+                            if run.len() >= 2 {
+                                passes.push(simplify(&run, params.simplify_tol));
+                            }
+                        }
+                        k += 1;
+                    }
+                }
+            }
+        }
+        // Centreline points inside the pocketed area are redundant: trim them.
+        let trimmed = |n: usize| pocketed && axis.radius[n] >= w + r - 1e-9;
+        for ch in chains(&axis) {
+            let mut run: Vec<[f64; 3]> = Vec::new();
+            let flush = |run: &mut Vec<[f64; 3]>, passes: &mut Vec<Vec<[f64; 3]>>| {
+                let pts = simplify(run, params.simplify_tol);
+                if pts.len() >= 2 {
+                    passes.push(pts);
+                }
+                run.clear();
+            };
+            for &n in &ch {
+                if trimmed(n) {
+                    flush(&mut run, &mut passes);
+                    continue;
+                }
+                let mut z = axis.radius[n] / tan_half;
+                if z > params.max_depth {
+                    z = params.max_depth;
+                    stats.clamped_points += 1;
+                }
+                stats.deepest_mm = stats.deepest_mm.max(z);
+                run.push([axis.pos[n][0], axis.pos[n][1], -z]);
+            }
+            flush(&mut run, &mut passes);
+        }
+        if pocketed {
+            stats.deepest_mm = stats.deepest_mm.max(params.max_depth);
+        }
+        loops.extend(region.loops().cloned());
+        stats.regions += 1;
+    }
+    let passes = order_passes(passes);
+    stats.passes = passes.len();
+    stats.points = passes.iter().map(|p| p.len()).sum();
+    stats.cut_length_mm = passes
+        .iter()
+        .map(|p| p.windows(2).map(|w| dist([w[0][0], w[0][1]], [w[1][0], w[1][1]])).sum::<f64>())
+        .sum();
+    stats.clearing_passes = clearing_passes.len();
+    stats.clearing_length_mm = clearing_passes
+        .iter()
+        .map(|p| p.windows(2).map(|w| dist([w[0][0], w[0][1]], [w[1][0], w[1][1]])).sum::<f64>())
+        .sum();
+    Ok(Toolpath { passes, clearing: clearing_passes, loops, stats })
+}
+
+/// Which tools' passes to write.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tools {
+    /// Clearing (if any), a pause to change tools, then the V-bit.
+    Both,
+    VBit,
+    Clearing,
+}
+
+impl Tools {
+    pub fn parse(s: &str) -> Option<Tools> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "" | "both" | "all" => Some(Tools::Both),
+            "vbit" | "v-bit" | "v" => Some(Tools::VBit),
+            "clearing" | "flat" | "endmill" | "end-mill" => Some(Tools::Clearing),
+            _ => None,
+        }
+    }
+}
+
+fn emit_passes(g: &mut String, passes: &[Vec<[f64; 3]>], p: &Params, label: &str) {
+    use std::fmt::Write;
+    let mut at: Option<[f64; 3]> = None; // tool position while down in the cut
+    for (i, pass) in passes.iter().enumerate() {
+        let s = pass[0];
+        let joined = at.map_or(false, |a| (a[0] - s[0]).hypot(a[1] - s[1]) < 1e-3 && (a[2] - s[2]).abs() < 1e-3);
+        if !joined {
+            if at.is_some() {
+                let _ = writeln!(g, "G0 Z{:.3}", p.safe_z);
+            }
+            let _ = writeln!(g, "G0 X{:.4} Y{:.4}", s[0], s[1]);
+            let _ = writeln!(g, "G1 Z{:.4} F{:.0}", s[2], p.plunge_feed);
+        }
+        let _ = writeln!(g, "( {label} pass {} )", i + 1);
+        let mut first = true;
+        for q in &pass[1..] {
+            if first {
+                let _ = writeln!(g, "G1 X{:.4} Y{:.4} Z{:.4} F{:.0}", q[0], q[1], q[2], p.feed);
+                first = false;
+            } else {
+                let _ = writeln!(g, "X{:.4} Y{:.4} Z{:.4}", q[0], q[1], q[2]);
+            }
+        }
+        at = pass.last().copied();
+    }
+    if at.is_some() {
+        let _ = writeln!(g, "G0 Z{:.3}", p.safe_z);
+    }
+}
+
+/// Depth change between clearing layers.
+fn layer_step(p: &Params) -> f64 {
+    if p.stepdown > 0.0 {
+        p.max_depth / (p.max_depth / p.stepdown).ceil().max(1.0)
+    } else {
+        p.max_depth
+    }
+}
+
+/// The moves that cut one closed clearing loop (all points at depth z): feed
+/// down to the depth the layer above left, ramp down along the loop at the ramp
+/// angle (lapping as often as needed), then one full lap at depth so the ramp's
+/// shallow section is cut too. Returns the start point and the moves after it.
+pub fn ramp_loop(pass: &[[f64; 3]], p: &Params) -> ([f64; 3], Vec<[f64; 3]>) {
+    let z = pass[0][2];
+    let start_z = (z + layer_step(p)).min(0.0);
+    // Ring of distinct points (the pass repeats its first point at the end).
+    let mut ring: Vec<[f64; 3]> = pass.to_vec();
+    if ring.len() > 1 && (ring[0][0] - ring[ring.len() - 1][0]).hypot(ring[0][1] - ring[ring.len() - 1][1]) < 1e-9 {
+        ring.pop();
+    }
+    let n = ring.len();
+    let perimeter: f64 = (0..n).map(|i| (ring[(i + 1) % n][0] - ring[i][0]).hypot(ring[(i + 1) % n][1] - ring[i][1])).sum();
+    if p.ramp_angle_deg <= 0.0 || n < 2 || perimeter < 1e-6 || start_z - z < 1e-9 {
+        // Plunge: start at depth and go once around.
+        let mut moves: Vec<[f64; 3]> = ring[1..].to_vec();
+        moves.push(ring[0]);
+        return ([ring[0][0], ring[0][1], z], moves);
+    }
+    let slope = p.ramp_angle_deg.to_radians().tan();
+    let mut moves = Vec::new();
+    let mut cur = [ring[0][0], ring[0][1], start_z];
+    let mut i = 0; // cur lies on segment i -> i+1 (or at vertex i)
+    // Ramp.
+    loop {
+        let next = ring[(i + 1) % n];
+        let seg = (next[0] - cur[0]).hypot(next[1] - cur[1]);
+        let z_at_next = cur[2] - seg * slope;
+        if z_at_next <= z {
+            // Depth is reached part-way along this segment.
+            let t = if seg > 0.0 { (cur[2] - z) / slope / seg } else { 0.0 };
+            cur = [cur[0] + (next[0] - cur[0]) * t, cur[1] + (next[1] - cur[1]) * t, z];
+            moves.push(cur);
+            break;
+        }
+        cur = [next[0], next[1], z_at_next];
+        moves.push(cur);
+        i = (i + 1) % n;
+    }
+    // One full lap at depth, back to where the ramp ended.
+    let end = cur;
+    for k in 1..=n {
+        let v = ring[(i + k) % n];
+        moves.push([v[0], v[1], z]);
+    }
+    moves.push(end);
+    ([ring[0][0], ring[0][1], start_z], moves)
+}
+
+fn emit_clearing(g: &mut String, passes: &[Vec<[f64; 3]>], p: &Params) {
+    use std::fmt::Write;
+    for (i, pass) in passes.iter().enumerate() {
+        if pass.len() < 2 {
+            continue;
+        }
+        let (start, moves) = ramp_loop(pass, p);
+        if i > 0 {
+            let _ = writeln!(g, "G0 Z{:.3}", p.safe_z);
+        }
+        let _ = writeln!(g, "G0 X{:.4} Y{:.4}", start[0], start[1]);
+        let _ = writeln!(g, "G1 Z{:.4} F{:.0}", start[2], p.plunge_feed);
+        let _ = writeln!(g, "( clearing pass {} )", i + 1);
+        let mut first = true;
+        for q in &moves {
+            if first {
+                let _ = writeln!(g, "G1 X{:.4} Y{:.4} Z{:.4} F{:.0}", q[0], q[1], q[2], p.feed);
+                first = false;
+            } else {
+                let _ = writeln!(g, "X{:.4} Y{:.4} Z{:.4}", q[0], q[1], q[2]);
+            }
+        }
+    }
+    if !passes.is_empty() {
+        let _ = writeln!(g, "G0 Z{:.3}", p.safe_z);
+    }
+}
+
+/// Plain G-code (GRBL / LinuxCNC dialect), mm, absolute, Z0 = stock top.
+/// Clearing (flat end mill) comes first, then an M0 pause to change to the
+/// V-bit (GRBL rejects M6), then the V-bit passes.
+pub fn gcode(tp: &Toolpath, p: &Params, title: &str) -> String {
+    gcode_tools(tp, p, title, Tools::Both)
+}
+
+pub fn gcode_tools(tp: &Toolpath, p: &Params, title: &str, tools: Tools) -> String {
+    use std::fmt::Write;
+    let mut g = String::new();
+    let clear = !tp.clearing.is_empty() && tools != Tools::VBit;
+    let vbit = tools != Tools::Clearing;
+    let _ = writeln!(g, "( {title} - V-carve, {}deg bit, max depth {:.3} mm )", p.bit_angle_deg, p.max_depth);
+    if !tp.clearing.is_empty() {
+        let _ = writeln!(g, "( flat clearing: {:.3} mm end mill, step-over {:.0}%, step-down {}, {} )",
+            p.flat_tool_diameter, p.stepover * 100.0,
+            if p.stepdown > 0.0 { format!("{:.3} mm", p.stepdown) } else { "full depth".into() },
+            if p.ramp_angle_deg > 0.0 { format!("ramped entry {}deg", p.ramp_angle_deg) } else { "plunge entry".into() });
+    }
+    let _ = writeln!(g, "( generated by vcarve-core; Z0 = top of stock )");
+    let _ = writeln!(g, "G21 G90 G17\nG0 Z{:.3}", p.safe_z);
+    if clear {
+        let _ = writeln!(g, "( ==== tool 1: {:.3} mm flat end mill - floor clearing ==== )\nM3 S{:.0}", p.flat_tool_diameter, p.rpm);
+        emit_clearing(&mut g, &tp.clearing, p);
+    }
+    if clear && vbit {
+        let _ = writeln!(g, "M5\n( ==== change to the {}deg V-bit, re-zero Z on the stock top, then resume ==== )\nM0", p.bit_angle_deg);
+    }
+    if vbit {
+        if clear {
+            let _ = writeln!(g, "( ==== tool 2: {}deg V-bit ==== )", p.bit_angle_deg);
+        }
+        let _ = writeln!(g, "M3 S{:.0}", p.rpm);
+        emit_passes(&mut g, &tp.passes, p, "v-carve");
+    }
+    let _ = writeln!(g, "M5\nM30");
+    g
+}
+
+/// SVG preview: letter outlines plus the toolpath shaded by depth, and the
+/// simulated groove edges (where each point's cone meets the stock top).
+pub fn svg(tp: &Toolpath, p: &Params) -> String {
+    use std::fmt::Write;
+    let all = tp.loops.iter().flatten().copied();
+    let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+    for q in all {
+        x0 = x0.min(q[0]);
+        y0 = y0.min(q[1]);
+        x1 = x1.max(q[0]);
+        y1 = y1.max(q[1]);
+    }
+    let m = 2.0;
+    let (w, h) = (x1 - x0 + 2.0 * m, y1 - y0 + 2.0 * m);
+    let sx = |x: f64| x - x0 + m;
+    let sy = |y: f64| y1 - y + m; // flip Y for SVG
+    let tan_half = (p.bit_angle_deg.to_radians() / 2.0).tan();
+    let mut s = String::new();
+    let _ = writeln!(s, r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w:.3} {h:.3}" width="{:.0}" height="{:.0}">"#, w * 25.0, h * 25.0);
+    let _ = writeln!(s, r##"<rect width="100%" height="100%" fill="#f4ede1"/>"##);
+    // Floor cleared by the flat end mill: its footprint along each pass.
+    let r = p.flat_tool_diameter / 2.0;
+    if r > 0.0 {
+        let _ = write!(s, r##"<g fill="#5b3a1a">"##);
+        for pass in &tp.clearing {
+            for win in pass.windows(2) {
+                let (a, b) = (win[0], win[1]);
+                let n = ((dist([a[0], a[1]], [b[0], b[1]]) / 0.05).ceil() as usize).max(1);
+                for k in 0..n {
+                    let t = k as f64 / n as f64;
+                    let _ = write!(s, r#"<circle cx="{:.3}" cy="{:.3}" r="{:.3}"/>"#, sx(a[0] + (b[0] - a[0]) * t), sy(a[1] + (b[1] - a[1]) * t), r);
+                }
+            }
+        }
+        let _ = writeln!(s, "</g>");
+    }
+    // Groove: each sample point's cone footprint, radius = depth * tan(θ/2).
+    let _ = write!(s, r##"<g fill="#8a5a2b" fill-opacity="0.9">"##);
+    for pass in &tp.passes {
+        for win in pass.windows(2) {
+            let (a, b) = (win[0], win[1]);
+            let n = ((dist([a[0], a[1]], [b[0], b[1]]) / 0.05).ceil() as usize).max(1);
+            for k in 0..n {
+                let t = k as f64 / n as f64;
+                let (x, y, z) = (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t);
+                let r = (-z) * tan_half;
+                let _ = write!(s, r#"<circle cx="{:.3}" cy="{:.3}" r="{:.3}"/>"#, sx(x), sy(y), r);
+            }
+        }
+    }
+    let _ = writeln!(s, "</g>");
+    for l in &tp.loops {
+        let pts: Vec<String> = l.iter().map(|q| format!("{:.3},{:.3}", sx(q[0]), sy(q[1]))).collect();
+        let _ = writeln!(s, r##"<polygon points="{}" fill="none" stroke="#1d4ed8" stroke-width="0.05"/>"##, pts.join(" "));
+    }
+    for pass in &tp.passes {
+        let pts: Vec<String> = pass.iter().map(|q| format!("{:.3},{:.3}", sx(q[0]), sy(q[1]))).collect();
+        let _ = writeln!(s, r##"<polyline points="{}" fill="none" stroke="#fde047" stroke-width="0.06"/>"##, pts.join(" "));
+    }
+    for pass in &tp.clearing {
+        let pts: Vec<String> = pass.iter().map(|q| format!("{:.3},{:.3}", sx(q[0]), sy(q[1]))).collect();
+        let _ = writeln!(s, r##"<polyline points="{}" fill="none" stroke="#22d3ee" stroke-width="0.05"/>"##, pts.join(" "));
+    }
+    let _ = writeln!(s, "</svg>");
+    s
+}
+
+pub fn parse_sketch(json: &str) -> Result<Sketch, Error> {
+    serde_json::from_str(json).map_err(|e| Error(format!("sketch JSON: {e}")))
+}

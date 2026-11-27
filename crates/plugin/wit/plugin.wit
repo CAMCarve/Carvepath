@@ -1,0 +1,88 @@
+// Reconstructed from SolidCraft 0.49.1's plugin host (craft:plugin@0.2.0) by
+// probing plugin.check / plugin.run. Names of types are ours; shapes are the host's.
+package craft:plugin@0.2.0;
+
+interface commands {
+  record command-failure { command: string, reason: string }
+  record field-problem { field: string, reason: string }
+  variant plugin-error {
+    permission-denied(string),
+    command-failed(command-failure),
+    limit-exceeded(string),
+    invalid-manifest(field-problem),
+    invalid-input(field-problem),
+    trap(string),
+    cancelled,
+    unsupported(string),
+  }
+  /// Run a SolidCraft command: id and JSON params in, JSON reply out.
+  run: func(command: string, params: string) -> result<string, plugin-error>;
+}
+
+interface files {
+  use commands.{plugin-error};
+  /// Read a file (at most about 1 MiB) from a folder the user granted, by
+  /// the grant's name and a path inside it.
+  read-file: func(folder: string, path: string) -> result<list<u8>, plugin-error>;
+}
+
+interface entry {
+  use commands.{plugin-error};
+  execute: func(entry: string, params: string) -> result<string, plugin-error>;
+}
+
+
+// UI (craft:plugin/ui@0.2.0, ui-provider@0.2.0): reconstructed from 0.49.1 by probing.
+interface types {
+  variant ui-value { none, flag(bool), integer(s64), number(f64), text(string), geometry-ref(string) }
+  record data-item { path: string, value: ui-value }
+}
+interface ui {
+  use commands.{plugin-error};
+  use types.{data-item, ui-value};
+  set-data: func(panel: string, items: list<data-item>) -> result<_, plugin-error>;
+  clear-data: func(path: string) -> result<_, plugin-error>;
+  show-panel: func(panel: string, visible: bool) -> result<_, plugin-error>;
+}
+interface ui-provider {
+  use commands.{plugin-error};
+  use types.{ui-value};
+  enum design-kind { part, assembly, sketch, drawing }
+  record ribbon-group { name: string, entries: list<string> }
+  record ribbon-tab { name: string, groups: list<ribbon-group> }
+  record workspace-spec { id: string, name: string, icon: string, applies-to: list<design-kind>, ribbon: list<ribbon-tab>, panels: list<tuple<dock-zone, list<string>>>, builtin-panels: list<string>, on-enter: option<string>, on-exit: option<string> }
+  enum dock-zone { left, right, bottom }
+  record tab { label: string, child: u32 }
+  record split-spec { vertical: bool, first: u32, second: u32 }
+  record button-spec { label: string, icon: option<string>, entry: string }
+  enum field-kind { number, length, angle, text, toggle, choice, selection }
+  record field { key: string, label: string, kind: field-kind, choices: list<string>, on-change: option<string> }
+  record form-spec { bind: string, fields: list<field> }
+  record list-spec { bind: string, on-select: option<string> }
+  record tree-spec { bind: string, on-select: option<string> }
+  record column { key: string, label: string, unit: option<string> }
+  enum selection-mode { none, single, multi }
+  record table-spec { bind: string, row-id: string, columns: list<column>, select: selection-mode, on-select: option<string>, on-edit: option<string> }
+  enum chart-kind { line, bar, scatter }
+  enum color-role { accent, ok, warn, danger, dim, series-1, series-2, series-3, series-4, series-5, series-6, series-7, series-8 }
+  record chart-series { label: string, role: color-role, x: string, y: string }
+  record chart-spec { kind: chart-kind, series: list<chart-series> }
+  variant widget { group(list<u32>), tabs(list<tab>), split(split-spec), toolbar(list<button-spec>), button(button-spec), form(form-spec), item-list(list-spec), item-tree(tree-spec), table(table-spec), chart(chart-spec), text(string), progress(string), empty-state(string) }
+  record node { widget: widget }
+  record layout { root: u32, nodes: list<node> }
+  record panel-spec { id: string, title: string, zones: list<dock-zone>, layout: layout }
+  record declarations { ui-version: u32, panels: list<panel-spec>, workspaces: list<workspace-spec> }
+  enum event-kind { press, select, edit, change, enter, exit }
+  record ui-event { panel: string, event: event-kind, path: string, row: option<string>, value: option<ui-value> }
+  describe: func() -> declarations;
+  on-event: func(event: ui-event) -> result<_, plugin-error>;
+  on-enter: func(workspace: string) -> result<_, plugin-error>;
+  on-exit: func(workspace: string) -> result<_, plugin-error>;
+}
+world vcarve {
+  import commands;
+  import files;
+  import ui;
+  export entry;
+  export ui-provider;
+}

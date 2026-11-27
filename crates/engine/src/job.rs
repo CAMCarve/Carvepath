@@ -1,0 +1,289 @@
+//! The toolpath list a design carries: each entry names a toolpath, the
+//! sketch it works on and its settings. Toolpaths are computed from the
+//! sketch's current geometry whenever they are needed, so they follow edits.
+
+use serde::{Deserialize, Serialize};
+
+use crate::ops::{self, Operation, Tool, ToolKind};
+use crate::{err, Error, Params, Sketch};
+
+/// Where the list lives in the design's metadata.
+pub const METADATA_KEY: &str = "org.vcarve-plugin.job";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum InlayPart {
+    #[default]
+    Both,
+    Female,
+    Male,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Kind {
+    Vcarve { params: Params, v_tool: Tool, clear_tool: Option<Tool> },
+    Profile(ops::ProfileParams),
+    Pocket(ops::PocketParams),
+    Drill(ops::DrillParams),
+    Chamfer(ops::ChamferParams),
+    Inlay { inlay: ops::InlayParams, params: Params, v_tool: Tool, clear_tool: Option<Tool>, part: InlayPart },
+    QuickEngrave(ops::EngraveParams),
+    Fluting(ops::FluteParams),
+    Prism(ops::PrismParams),
+    ThreadMill(ops::ThreadParams),
+    Roughing3d(crate::relief::RoughParams),
+    Finishing3d(crate::relief::FinishParams),
+    PhotoVcarve(crate::image::PhotoParams),
+}
+
+impl Kind {
+    pub fn label(&self) -> &'static str {
+        match self {
+            Kind::Vcarve { .. } => "V-Carve",
+            Kind::Profile(_) => "Profile",
+            Kind::Pocket(_) => "Pocket",
+            Kind::Drill(_) => "Drilling",
+            Kind::Chamfer(_) => "Chamfer",
+            Kind::Inlay { .. } => "V-Carve Inlay",
+            Kind::QuickEngrave(_) => "Quick Engrave",
+            Kind::Fluting(_) => "Fluting",
+            Kind::Prism(_) => "Prism",
+            Kind::ThreadMill(_) => "Thread Milling",
+            Kind::Roughing3d(_) => "3D Roughing",
+            Kind::Finishing3d(_) => "3D Finishing",
+            Kind::PhotoVcarve(_) => "Photo V-Carve",
+        }
+    }
+}
+
+impl Kind {
+    /// For 3D toolpaths: how the model is placed, and the finest tool
+    /// diameter the model must be sampled for.
+    pub fn relief(&self) -> Option<(&crate::relief::ReliefSource, f64)> {
+        match self {
+            Kind::Roughing3d(p) if p.image.is_none() => Some((&p.source, p.tool.diameter)),
+            Kind::Finishing3d(p) if p.image.is_none() => Some((&p.source, p.tool.diameter)),
+            _ => None,
+        }
+    }
+    /// For toolpaths made from an image: where it is placed.
+    pub fn image(&self) -> Option<&crate::image::ImagePlace> {
+        match self {
+            Kind::Roughing3d(p) => p.image.as_ref().map(|i| &i.place),
+            Kind::Finishing3d(p) => p.image.as_ref().map(|i| &i.place),
+            Kind::PhotoVcarve(p) => Some(&p.place),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct ToolpathDef {
+    pub name: String,
+    /// The sketch whose geometry it cuts (for 3D toolpaths: the body).
+    pub sketch: String,
+    #[serde(flatten)]
+    pub kind: Kind,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+pub struct Job {
+    #[serde(default)]
+    pub version: u32,
+    #[serde(default)]
+    pub toolpaths: Vec<ToolpathDef>,
+}
+
+impl Job {
+    /// Add or replace (by name, keeping its place in the list).
+    pub fn upsert(&mut self, def: ToolpathDef) {
+        match self.toolpaths.iter_mut().find(|t| t.name == def.name) {
+            Some(t) => *t = def,
+            None => self.toolpaths.push(def),
+        }
+    }
+    pub fn remove(&mut self, name: &str) -> bool {
+        let n = self.toolpaths.len();
+        self.toolpaths.retain(|t| t.name != name);
+        n != self.toolpaths.len()
+    }
+    /// Move a toolpath to a 0-based position in the list.
+    pub fn move_to(&mut self, name: &str, position: usize) -> bool {
+        match self.toolpaths.iter().position(|t| t.name == name) {
+            Some(i) => {
+                let t = self.toolpaths.remove(i);
+                let pos = position.min(self.toolpaths.len());
+                self.toolpaths.insert(pos, t);
+                true
+            }
+            None => false,
+        }
+    }
+    /// A name not yet used: "Profile 1", "Profile 2", ...
+    pub fn fresh_name(&self, base: &str) -> String {
+        (1..).map(|i| format!("{base} {i}")).find(|n| !self.toolpaths.iter().any(|t| &t.name == n)).unwrap()
+    }
+}
+
+/// Compute one toolpath's operations from its sketch (sketch-plane mm).
+pub fn compute(def: &ToolpathDef, sketch: &Sketch) -> Result<Vec<Operation>, Error> {
+    let step = 0.15;
+    let named = |mut ops: Vec<Operation>| {
+        for o in &mut ops {
+            o.name = if o.name.starts_with(def.kind.label()) || o.name == def.kind.label() {
+                def.name.clone()
+            } else {
+                format!("{} - {}", def.name, o.name)
+            };
+        }
+        ops
+    };
+    let regions = || -> Result<Vec<crate::Region>, Error> {
+        let (r, _) = crate::sketch_regions(sketch, step)?;
+        if r.is_empty() {
+            return err(format!("{}: sketch '{}' has no closed profiles", def.name, sketch.name));
+        }
+        Ok(r)
+    };
+    match &def.kind {
+        Kind::Vcarve { params, v_tool, clear_tool } => {
+            let tp = crate::vcarve(sketch, params)?;
+            let mut ops = ops::vcarve_operations(&tp, params, v_tool, clear_tool.as_ref(), &def.name);
+            for o in &mut ops {
+                o.name = o.name.replace(" - clearing", " (clearing)");
+            }
+            Ok(ops)
+        }
+        Kind::Profile(p) => Ok(named(vec![ops::profile(&regions()?, p)?])),
+        Kind::Pocket(p) => Ok(named(vec![ops::pocket(&regions()?, p)?])),
+        Kind::Chamfer(p) => Ok(named(vec![ops::chamfer(&regions()?, p)?])),
+        Kind::Drill(p) => {
+            let circles = crate::sketch_circles(sketch);
+            if circles.is_empty() {
+                return err(format!("{}: sketch '{}' has no circles to drill", def.name, sketch.name));
+            }
+            Ok(named(vec![ops::drill(&circles, p)?]))
+        }
+        Kind::QuickEngrave(p) => {
+            let paths = crate::sketch_paths(sketch, step)?;
+            let regions = if p.fill != ops::Fill::None { crate::sketch_regions(sketch, step)?.0 } else { Vec::new() };
+            Ok(named(vec![ops::quick_engrave(&paths, &regions, p)?]))
+        }
+        Kind::Fluting(p) => Ok(named(vec![ops::flute(&crate::sketch_paths(sketch, step)?, p)?])),
+        Kind::Prism(p) => Ok(named(vec![ops::prism(&regions()?, p)?])),
+        Kind::ThreadMill(p) => {
+            let circles = crate::sketch_circles(sketch);
+            if circles.is_empty() {
+                return err(format!("{}: sketch '{}' has no circles to thread", def.name, sketch.name));
+            }
+            Ok(named(vec![ops::thread_mill(&circles, p)?]))
+        }
+        Kind::Roughing3d(_) | Kind::Finishing3d(_) | Kind::PhotoVcarve(_) => err(format!("{}: a 3D toolpath is computed from its model, not a sketch", def.name)),
+        Kind::Inlay { inlay, params, v_tool, clear_tool, part } => {
+            // The plug's background must be cleared flat around it: uncut
+            // background would stop the plug from seating in the pocket.
+            if *part != InlayPart::Female && clear_tool.is_none() {
+                return err(format!(
+                    "{}: the plug (male) needs a flat end mill to clear its background (set flat_tool_diameter); \
+                     without it the uncut background keeps the plug from seating",
+                    def.name
+                ));
+            }
+            let (female, male) = ops::inlay(&regions()?, inlay, params, v_tool, clear_tool.as_ref())?;
+            let tag = |mut v: Vec<Operation>, what: &str| {
+                for o in &mut v {
+                    let clearing = o.name.contains("clearing");
+                    o.name = format!("{} - {what}{}", def.name, if clearing { " (clearing)" } else { "" });
+                }
+                v
+            };
+            Ok(match part {
+                InlayPart::Female => tag(female, "pocket"),
+                InlayPart::Male => tag(male, "plug"),
+                InlayPart::Both => {
+                    let mut v = tag(female, "pocket");
+                    v.extend(tag(male, "plug"));
+                    v
+                }
+            })
+        }
+    }
+}
+
+/// Compute a 3D toolpath from its model's height map (machine coordinates).
+pub fn compute_relief(def: &ToolpathDef, hm: &crate::relief::Heightmap) -> Result<Vec<Operation>, Error> {
+    let mut op = match &def.kind {
+        Kind::Roughing3d(p) => crate::relief::roughing(hm, p),
+        Kind::Finishing3d(p) => crate::relief::finishing(hm, p),
+        _ => return err(format!("{} is not a 3D toolpath", def.name)),
+    }
+    .map_err(|e| Error(format!("{}: {}", def.name, e.0)))?;
+    op.name = def.name.clone();
+    Ok(vec![op])
+}
+
+impl Job {
+    /// The kept-image keys of the images the toolpaths use.
+    pub fn image_keys(&self) -> Vec<String> {
+        let mut v: Vec<String> = self.toolpaths.iter().filter_map(|t| t.kind.image()).map(|p| crate::image::image_key(&p.image)).collect();
+        v.sort();
+        v.dedup();
+        v
+    }
+}
+
+/// Compute a toolpath made from an image (machine coordinates).
+pub fn compute_image(def: &ToolpathDef, g: &crate::image::Gray) -> Result<Vec<Operation>, Error> {
+    let named = |r: Result<Operation, Error>| -> Result<Vec<Operation>, Error> {
+        let mut op = r.map_err(|e| Error(format!("{}: {}", def.name, e.0)))?;
+        op.name = def.name.clone();
+        Ok(vec![op])
+    };
+    let map = |img: &crate::image::ImageRelief, src: &crate::relief::ReliefSource, d: f64| {
+        img.heightmap(g, src.resolution, src.top_offset, d).map_err(|e| Error(format!("{}: {}", def.name, e.0)))
+    };
+    match &def.kind {
+        Kind::Roughing3d(p) if p.image.is_some() => named(crate::relief::roughing(&map(p.image.as_ref().unwrap(), &p.source, p.tool.diameter)?, p)),
+        Kind::Finishing3d(p) if p.image.is_some() => named(crate::relief::finishing(&map(p.image.as_ref().unwrap(), &p.source, p.tool.diameter)?, p)),
+        Kind::PhotoVcarve(p) => named(crate::image::photo_vcarve(g, p)),
+        _ => err(format!("{} is not made from an image", def.name)),
+    }
+}
+
+/// Map an operation from its sketch plane to machine XY. The sketch must lie
+/// parallel to world XY; Z stays relative to the sketch plane (the stock top).
+pub fn to_machine(ops: &mut [Operation], origin: [f64; 3], x_dir: [f64; 3], y_dir: [f64; 3]) -> Result<(), Error> {
+    if x_dir[2].abs() > 1e-6 || y_dir[2].abs() > 1e-6 {
+        return err("the sketch is not parallel to the XY plane");
+    }
+    for o in ops {
+        for p in &mut o.passes {
+            for m in &mut p.moves {
+                let (x, y) = (m.to[0], m.to[1]);
+                m.to[0] = origin[0] + x * x_dir[0] + y * y_dir[0];
+                m.to[1] = origin[1] + x * x_dir[1] + y * y_dir[1];
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A V-bit tool from V-carve params (its angle).
+pub fn v_tool_for(params: &Params, feed: f64, plunge: f64, rpm: f64) -> Tool {
+    Tool { kind: ToolKind::VBit, angle_deg: params.bit_angle_deg, feed, plunge_feed: plunge, rpm, ..Tool::default() }
+}
+
+/// The flat clearing tool from V-carve params, if any.
+pub fn clear_tool_for(params: &Params, feed: f64, plunge: f64, rpm: f64) -> Option<Tool> {
+    (params.flat_tool_diameter > 0.0).then(|| Tool {
+        kind: ToolKind::EndMill,
+        diameter: params.flat_tool_diameter,
+        feed,
+        plunge_feed: plunge,
+        rpm,
+        stepover: params.stepover,
+        pass_depth: if params.stepdown > 0.0 { params.stepdown } else { params.max_depth },
+        ..Tool::default()
+    })
+}

@@ -1,0 +1,342 @@
+use vcarve_core::ops::*;
+use vcarve_core::{parse_sketch, sketch_circles, sketch_regions, Params, Region};
+
+fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> Vec<[f64; 2]> {
+    vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+}
+fn rect_region() -> Vec<Region> {
+    vec![Region { outer: rect(0.0, 0.0, 40.0, 20.0), holes: vec![] }]
+}
+/// A 40 x 20 plate with a 10 x 6 hole in it.
+fn plate_with_hole() -> Vec<Region> {
+    vec![Region { outer: rect(0.0, 0.0, 40.0, 20.0), holes: vec![rect(15.0, 7.0, 25.0, 13.0)] }]
+}
+fn ob() -> Vec<Region> {
+    let s = parse_sketch(include_str!("data/ob_sketch.json")).unwrap();
+    sketch_regions(&s, 0.15).unwrap().0
+}
+fn pts(op: &Operation) -> Vec<[f64; 3]> {
+    op.passes.iter().flat_map(|p| p.moves.iter().map(|m| m.to)).collect()
+}
+fn signed_area(l: &[[f64; 3]]) -> f64 {
+    let n = l.len();
+    (0..n).map(|i| l[i][0] * l[(i + 1) % n][1] - l[(i + 1) % n][0] * l[i][1]).sum::<f64>() / 2.0
+}
+fn end_mill(d: f64) -> Tool {
+    Tool { kind: ToolKind::EndMill, diameter: d, pass_depth: 2.0, ..Tool::default() }
+}
+
+// ---------------------------------------------------------------- profile ----
+
+#[test]
+fn profile_outside_keeps_the_tool_radius_off_the_part() {
+    let p = ProfileParams { tool: end_mill(3.0), depth: 6.0, ramp_angle_deg: 0.0, ..ProfileParams::default() };
+    let op = profile(&rect_region(), &p).unwrap();
+    assert_eq!(op.passes.len(), 3, "6 mm in 2 mm passes");
+    let loops = vec![rect(0.0, 0.0, 40.0, 20.0)];
+    for q in pts(&op) {
+        let inside = q[0] > 0.0 && q[0] < 40.0 && q[1] > 0.0 && q[1] < 20.0;
+        assert!(!inside, "tool centre inside the part at {q:?}");
+        let d = distance_to_loops([q[0], q[1]], &loops);
+        assert!((d - 1.5).abs() < 0.01, "tool centre {d:.4} mm from the edge, want 1.5");
+    }
+    assert!((op.deepest() - 6.0).abs() < 1e-9);
+}
+
+#[test]
+fn profile_climb_and_conventional_run_opposite_ways() {
+    let base = ProfileParams { tool: end_mill(3.0), depth: 2.0, ramp_angle_deg: 0.0, ..ProfileParams::default() };
+    let climb = profile(&rect_region(), &base).unwrap();
+    let conv = profile(&rect_region(), &ProfileParams { direction: Direction::Conventional, ..base.clone() }).unwrap();
+    // Outside cut, CW spindle: climb keeps the part on the right, so the tool runs clockwise.
+    assert!(signed_area(&pts(&climb)) < 0.0, "climb outside = clockwise");
+    assert!(signed_area(&pts(&conv)) > 0.0, "conventional outside = counter-clockwise");
+    // Inside cut: climb runs counter-clockwise.
+    let inside = profile(&rect_region(), &ProfileParams { side: Side::Inside, ..base }).unwrap();
+    assert!(signed_area(&pts(&inside)) > 0.0, "climb inside = counter-clockwise");
+}
+
+#[test]
+fn profile_outside_of_a_plate_with_a_hole_cuts_into_the_hole() {
+    let p = ProfileParams { tool: end_mill(3.0), depth: 2.0, ramp_angle_deg: 0.0, ..ProfileParams::default() };
+    let op = profile(&plate_with_hole(), &p).unwrap();
+    assert_eq!(op.passes.len(), 2, "around the outside and around the hole");
+    let hole_pass = op.passes.iter().find(|ps| ps.moves.iter().all(|m| m.to[0] > 10.0 && m.to[0] < 30.0)).expect("a pass in the hole");
+    for m in &hole_pass.moves {
+        let q = m.to;
+        let d = distance_to_loops([q[0], q[1]], &[rect(15.0, 7.0, 25.0, 13.0)]);
+        assert!(q[0] > 15.0 && q[0] < 25.0 && q[1] > 7.0 && q[1] < 13.0 && (d - 1.5).abs() < 0.01, "{q:?}");
+    }
+}
+
+#[test]
+fn profile_tabs_hold_the_part() {
+    let p = ProfileParams { tool: end_mill(3.0), depth: 6.0, tabs: 4, tab_length: 5.0, tab_thickness: 2.0, ramp_angle_deg: 0.0, ..ProfileParams::default() };
+    let op = profile(&rect_region(), &p).unwrap();
+    let last = &op.passes[2];
+    let low: Vec<_> = last.moves.iter().filter(|m| (m.to[2] + 6.0).abs() < 1e-9).collect();
+    let tab: Vec<_> = last.moves.iter().filter(|m| (m.to[2] + 4.0).abs() < 1e-9).collect();
+    assert!(!low.is_empty() && !tab.is_empty(), "final pass dips to -6 and lifts to -4 over tabs");
+    // Total lifted length = 4 tabs x (5 mm tab + 3 mm tool).
+    let lifted: f64 = last.moves.windows(2).filter(|w| (w[0].to[2] + 4.0).abs() < 1e-9 && (w[1].to[2] + 4.0).abs() < 1e-9)
+        .map(|w| (w[1].to[0] - w[0].to[0]).hypot(w[1].to[1] - w[0].to[1])).sum();
+    assert!((lifted - 32.0).abs() < 0.05, "lifted {lifted:.3} mm, want 32");
+    // Earlier passes (above the tab top) are not touched.
+    assert!(op.passes[0].moves.iter().all(|m| (m.to[2] + 2.0).abs() < 1e-9));
+}
+
+#[test]
+fn profile_ramps_in_at_the_angle() {
+    let p = ProfileParams { tool: end_mill(3.0), depth: 4.0, ramp_angle_deg: 5.0, ..ProfileParams::default() };
+    let op = profile(&rect_region(), &p).unwrap();
+    let slope = 5f64.to_radians().tan();
+    for ps in &op.passes {
+        for w in ps.moves.windows(2) {
+            let (a, b) = (w[0].to, w[1].to);
+            let h = (b[0] - a[0]).hypot(b[1] - a[1]);
+            assert!(a[2] - b[2] <= h * slope + 1e-6, "descends too steeply {a:?} -> {b:?}");
+        }
+    }
+    assert_eq!(op.passes[1].moves[0].to[2], -2.0, "second pass starts where the first left off");
+}
+
+// ----------------------------------------------------------------- pocket ----
+
+fn covered(op: &Operation, q: [f64; 2], r: f64, z: f64) -> bool {
+    op.passes.iter().any(|ps| ps.moves.windows(2).any(|w| {
+        (w[0].to[2] - z).abs() < 1e-6 && (w[1].to[2] - z).abs() < 1e-6 && {
+            let (a, b) = (w[0].to, w[1].to);
+            let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+            let l2 = dx * dx + dy * dy;
+            let t = if l2 == 0.0 { 0.0 } else { (((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / l2).clamp(0.0, 1.0) };
+            ((q[0] - a[0] - t * dx).powi(2) + (q[1] - a[1] - t * dy).powi(2)).sqrt() <= r + 1e-6
+        }
+    }))
+}
+
+fn check_pocket(style: PocketStyle) {
+    let p = PocketParams { tool: end_mill(6.0), depth: 3.0, style, ramp_angle_deg: 3.0, ..PocketParams::default() };
+    let op = pocket(&plate_with_hole(), &p).unwrap();
+    let r = 3.0;
+    let outer = rect(0.0, 0.0, 40.0, 20.0);
+    let hole = rect(15.0, 7.0, 25.0, 13.0);
+    let corners: Vec<[f64; 2]> = outer.iter().chain(hole.iter()).copied().collect();
+    let mut x = 0.25;
+    while x < 40.0 {
+        let mut y = 0.25;
+        while y < 20.0 {
+            let in_island = x > 15.0 && x < 25.0 && y > 7.0 && y < 13.0;
+            // Inside corners of the walls stay rounded to the tool radius.
+            let corner = corners.iter().any(|c| (x - c[0]).hypot(y - c[1]) < r * 1.0);
+            if !in_island && !corner {
+                assert!(covered(&op, [x, y], r, -3.0), "{style:?}: floor point ({x}, {y}) left uncut");
+            }
+            y += 0.5;
+        }
+        x += 0.5;
+    }
+    // Never into the island or past the walls, anywhere along the moves
+    // (checked every 0.05 mm, not just at the vertices).
+    for ps in &op.passes {
+        for w in ps.moves.windows(2) {
+            let (a, b) = (w[0].to, w[1].to);
+            let n = (((b[0] - a[0]).hypot(b[1] - a[1])) / 0.05).ceil().max(1.0) as usize;
+            for k in 0..=n {
+                let t = k as f64 / n as f64;
+                let q = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+                let d = distance_to_loops(q, &[outer.clone(), hole.clone()]);
+                assert!(d >= r - 0.01, "{style:?}: tool centre {d:.3} mm from a wall at {q:?}");
+                assert!(!(q[0] > 15.0 && q[0] < 25.0 && q[1] > 7.0 && q[1] < 13.0), "{style:?}: in the island at {q:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn pocket_offset_clears_around_an_island() {
+    check_pocket(PocketStyle::Offset);
+}
+
+#[test]
+fn pocket_raster_clears_around_an_island() {
+    check_pocket(PocketStyle::Raster);
+}
+
+#[test]
+fn pocket_raster_at_an_angle_also_clears() {
+    let p = PocketParams { tool: end_mill(4.0), depth: 1.0, style: PocketStyle::Raster, raster_angle_deg: 30.0, ..PocketParams::default() };
+    let op = pocket(&rect_region(), &p).unwrap();
+    let mut x = 2.0;
+    while x <= 38.0 {
+        let mut y = 2.0;
+        while y <= 18.0 {
+            assert!(covered(&op, [x, y], 2.0, -1.0), "({x}, {y}) uncut");
+            y += 0.5;
+        }
+        x += 0.5;
+    }
+}
+
+#[test]
+fn pocket_too_small_for_the_tool_is_an_error() {
+    let tiny = vec![Region { outer: rect(0.0, 0.0, 4.0, 4.0), holes: vec![] }];
+    let p = PocketParams { tool: end_mill(6.0), ..PocketParams::default() };
+    assert!(pocket(&tiny, &p).is_err());
+}
+
+// --------------------------------------------------------------- drilling ----
+
+fn circles_sketch() -> Vec<([f64; 2], f64)> {
+    let s = parse_sketch(r#"{"curves":[
+        {"id":"c1","type":"circle","center_at":[10,10],"radius":2.5},
+        {"id":"c2","type":"circle","center_at":[30,10],"radius":1.5},
+        {"id":"c3","type":"circle","center_at":[20,25],"radius":4.0},
+        {"id":"c4","type":"circle","center_at":[50,5],"radius":1.0,"construction":true},
+        {"id":"l1","type":"line","start_at":[0,0],"end_at":[5,0]}],"profiles":[]}"#).unwrap();
+    sketch_circles(&s)
+}
+
+#[test]
+fn drilling_pecks_every_circle_to_depth() {
+    let circles = circles_sketch();
+    assert_eq!(circles.len(), 3, "construction circles are left out");
+    let p = DrillParams { depth: 5.0, peck: 2.0, ..DrillParams::default() };
+    let op = drill(&circles, &p).unwrap();
+    assert_eq!(op.passes.len(), 3);
+    for ps in &op.passes {
+        let c = ps.moves[0].to;
+        assert!(ps.moves.iter().all(|m| m.to[0] == c[0] && m.to[1] == c[1]), "stays over its hole");
+        assert!((ps.moves.iter().map(|m| m.to[2]).fold(f64::MAX, f64::min) + 5.0).abs() < 1e-9, "reaches -5");
+        // Each feed move goes down at most one peck (5/3 mm) plus the 0.5 mm re-entry gap.
+        let mut z = ps.moves[0].to[2];
+        for m in &ps.moves[1..] {
+            if !m.rapid {
+                // Depth fed into material (the part below the stock top).
+                assert!(z.min(0.0) - m.to[2] <= 5.0 / 3.0 + 0.5 + 1e-9, "peck too deep: {z} -> {}", m.to[2]);
+                assert!(m.to[2] < z, "feeds only go down");
+            } else {
+                assert!(m.to[2] > -5.0 + 1e-9 || m.to[2] >= z, "no rapid into uncut material");
+            }
+            z = m.to[2];
+        }
+    }
+}
+
+#[test]
+fn drilling_filters_by_diameter_and_chip_breaks() {
+    let p = DrillParams { depth: 4.0, peck: 1.0, full_retract: false, min_diameter: 4.0, max_diameter: 6.0, ..DrillParams::default() };
+    let op = drill(&circles_sketch(), &p).unwrap();
+    assert_eq!(op.passes.len(), 1, "only the 5 mm circle");
+    let ups: Vec<f64> = op.passes[0].moves.iter().filter(|m| m.rapid).map(|m| m.to[2]).collect();
+    // Chip-break retracts lift 0.5 mm, staying in the hole.
+    assert!(ups[1..].iter().all(|&z| z <= 0.0), "{ups:?}");
+}
+
+#[test]
+fn drilling_dwell_is_written() {
+    let p = DrillParams { depth: 3.0, peck: 0.0, dwell_s: 0.5, ..DrillParams::default() };
+    let op = drill(&circles_sketch(), &p).unwrap();
+    let g = job_gcode(&[op], "holes", 5.0, None);
+    assert_eq!(g.matches("G4 P0.50").count(), 3, "one dwell per hole");
+}
+
+// ---------------------------------------------------------------- chamfer ----
+
+#[test]
+fn chamfer_depth_and_offsets() {
+    // 90° bit, 1 mm chamfer: 1 mm deep, tool tip on the edge.
+    let p = ChamferParams { width: 1.0, ..ChamferParams::default() };
+    assert!((chamfer_depth(&p) - 1.0).abs() < 1e-9);
+    let op = chamfer(&rect_region(), &p).unwrap();
+    assert_eq!(op.passes.len(), 1);
+    for q in pts(&op) {
+        assert!((q[2] + 1.0).abs() < 1e-9);
+        let d = distance_to_loops([q[0], q[1]], &[rect(0.0, 0.0, 40.0, 20.0)]);
+        assert!(d < 1e-6, "tip on the edge: {d}");
+    }
+    // In 0.5 mm passes: the first pass sits 0.5 mm out (on the air side), at -0.5.
+    let p2 = ChamferParams { tool: Tool { kind: ToolKind::VBit, angle_deg: 90.0, pass_depth: 0.5, ..Tool::default() }, width: 1.0, ..ChamferParams::default() };
+    let op2 = chamfer(&rect_region(), &p2).unwrap();
+    assert_eq!(op2.passes.len(), 2);
+    for m in &op2.passes[0].moves {
+        let q = m.to;
+        assert!((q[2] + 0.5).abs() < 1e-9);
+        let outside = !(q[0] > 0.0 && q[0] < 40.0 && q[1] > 0.0 && q[1] < 20.0);
+        let d = distance_to_loops([q[0], q[1]], &[rect(0.0, 0.0, 40.0, 20.0)]);
+        assert!(outside && (d - 0.5).abs() < 0.01, "first pass 0.5 mm outside: {q:?} {d}");
+    }
+}
+
+#[test]
+fn chamfer_inside_a_hole_goes_into_the_hole() {
+    let p = ChamferParams { width: 1.0, side: Side::Inside, tool: Tool { kind: ToolKind::VBit, angle_deg: 60.0, pass_depth: 0.6, ..Tool::default() }, ..ChamferParams::default() };
+    let hole = vec![Region { outer: rect(10.0, 10.0, 20.0, 16.0), holes: vec![] }];
+    let op = chamfer(&hole, &p).unwrap();
+    let depth = 1.0 / 30f64.to_radians().tan();
+    assert!((op.deepest() - depth).abs() < 1e-9, "60° bit, 1 mm wide: {depth:.4} deep");
+    for q in pts(&op) {
+        assert!(q[0] >= 10.0 - 1e-9 && q[0] <= 20.0 + 1e-9 && q[1] >= 10.0 - 1e-9 && q[1] <= 16.0 + 1e-9, "inside the hole: {q:?}");
+    }
+}
+
+// ------------------------------------------------------------------ inlay ----
+
+#[test]
+fn inlay_female_and_mirrored_male() {
+    let regions = ob();
+    let ip = InlayParams { pocket_depth: 3.0, start_depth: 1.5, male_depth: 3.0, margin: 4.0 };
+    let base = Params { bit_angle_deg: 60.0, ..Params::default() };
+    let v = Tool { kind: ToolKind::VBit, angle_deg: 60.0, ..Tool::default() };
+    let (female, male) = inlay(&regions, &ip, &base, &v, None).unwrap();
+    let fdeep = female.iter().map(|o| o.deepest()).fold(0.0, f64::max);
+    assert!(fdeep <= 3.0 + 1e-9 && fdeep > 2.0, "female flat depth 3: {fdeep}");
+    // The male never cuts above its start depth, and no deeper than start + male depth.
+    for o in &male {
+        for q in pts(o) {
+            assert!(q[2] <= -1.5 + 1e-9 && q[2] >= -4.5 - 1e-9, "male z {q:?}");
+        }
+    }
+    // Mirrored: the male's background is the margin box minus the mirrored letters.
+    let male_regions = inlay_male_regions(&regions, 4.0);
+    assert_eq!(male_regions.len(), 1 + 2, "background plus the two counters");
+    let (minx, maxx) = regions.iter().flat_map(|r| r.outer.iter()).fold((f64::MAX, f64::MIN), |b, q| (b.0.min(q[0]), b.1.max(q[0])));
+    let cx = (minx + maxx) / 2.0;
+    // The O (left in the original) is on the right in the mirror.
+    let o_centroid_x = regions[0].outer.iter().map(|q| q[0]).sum::<f64>() / regions[0].outer.len() as f64;
+    let mirrored_o_x = male_regions[0].holes[0].iter().map(|q| q[0]).sum::<f64>() / male_regions[0].holes[0].len() as f64;
+    assert!((mirrored_o_x - (2.0 * cx - o_centroid_x)).abs() < 1e-6);
+}
+
+#[test]
+fn inlay_rejects_start_deeper_than_pocket() {
+    let ip = InlayParams { pocket_depth: 2.0, start_depth: 2.5, ..InlayParams::default() };
+    let v = Tool { kind: ToolKind::VBit, ..Tool::default() };
+    assert!(inlay(&ob(), &ip, &Params::default(), &v, None).is_err());
+}
+
+// -------------------------------------------------------------------- job ----
+
+#[test]
+fn job_groups_tools_and_starts_the_spindle() {
+    let em = end_mill(6.0);
+    let pk = pocket(&plate_with_hole(), &PocketParams { tool: em.clone(), depth: 2.0, ..PocketParams::default() }).unwrap();
+    let pr = profile(&rect_region(), &ProfileParams { tool: em.clone(), depth: 4.0, ..ProfileParams::default() }).unwrap();
+    let dr = drill(&circles_sketch(), &DrillParams::default()).unwrap();
+    let ch = chamfer(&rect_region(), &ChamferParams::default()).unwrap();
+    let ops = vec![pk, pr, dr, ch];
+    assert_eq!(job_tools(&ops), vec!["6 mm end mill", "3 mm drill", "90deg V-bit"]);
+    let g = job_gcode(&ops, "job", 5.0, None);
+    assert_eq!(g.matches("\nM0").count(), 2, "two tool changes");
+    assert_eq!(g.matches("\nM3 S18000").count(), 3, "spindle on for each tool");
+    assert!(g.trim_end().ends_with("M5\nM30"));
+    // One tool only.
+    let only = job_gcode(&ops, "job", 5.0, Some("3 mm drill"));
+    assert!(!only.contains("\nM0") && only.contains("-- Drilling --") && !only.contains("-- Pocket --"));
+    // Never deeper than the deepest operation, never a G1 cut above the stock except drill clearance.
+    for line in g.lines().filter(|l| l.starts_with("G1")) {
+        if let Some(z) = line.split_whitespace().find_map(|w| w.strip_prefix('Z')) {
+            let z: f64 = z.parse().unwrap();
+            assert!(z <= 1e-9 && z >= -6.0 - 1e-9, "{line}");
+        }
+    }
+}
