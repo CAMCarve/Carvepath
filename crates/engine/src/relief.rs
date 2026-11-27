@@ -221,6 +221,19 @@ impl Heightmap {
                 }
                 let lift = match tool.kind {
                     ToolKind::BallNose => (reach * reach - dist * dist).max(0.0).sqrt() - r,
+                    // Any other profile: the exact shape, grown by the allowance (sampled).
+                    ToolKind::BullNose | ToolKind::TaperedBallNose | ToolKind::VBit => {
+                        if a <= 1e-9 {
+                            -tool.profile_height(dist)
+                        } else {
+                            let (lo, hi) = ((dist - a).max(0.0), (dist + a).min(r));
+                            let n = 24;
+                            (0..=n)
+                                .map(|k| lo + (hi - lo) * k as f64 / n as f64)
+                                .map(|q| -tool.profile_height(q) + (a * a - (dist - q).powi(2)).max(0.0).sqrt())
+                                .fold(f64::MIN, f64::max)
+                        }
+                    }
                     _ => {
                         if dist <= r {
                             a

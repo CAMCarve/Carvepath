@@ -21,6 +21,7 @@ pub mod ops;
 pub mod job;
 pub mod relief;
 pub mod image;
+pub mod library;
 pub mod setup;
 pub mod store;
 

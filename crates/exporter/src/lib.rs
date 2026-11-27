@@ -217,9 +217,9 @@ fn export_job(job: &carvepath_engine::job::Job, options: &Value, cached: &Value,
         return Err(bad("side", format!("no toolpaths cut side {}", if side == Side::Two { 2 } else { 1 })));
     }
     // Into the machine's coordinates, from the Job Setup; first, warnings against the material.
-    let mut warnings = Vec::new();
+    let mut warnings = carvepath_engine::setup::check_tools(&ops);
     if let Some(j) = &setup.job {
-        warnings = carvepath_engine::setup::check_against(&ops, j);
+        warnings.extend(carvepath_engine::setup::check_against(&ops, j));
         carvepath_engine::setup::place_side(&mut ops, j, side);
     }
     // Which tool: all, a number in running order (1, 2, ...), or a tool name.

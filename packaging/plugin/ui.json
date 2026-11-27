@@ -1,0 +1,299 @@
+{
+ "ui_version": 1,
+ "panels": [
+  {
+   "id": "tool-database",
+   "title": "Tool Database",
+   "zones": [
+    "right",
+    "left",
+    "bottom"
+   ],
+   "layout": {
+    "root": 0,
+    "nodes": [
+     {
+      "widget": {
+       "tabs": [
+        {
+         "label": "Tools",
+         "child": 1
+        },
+        {
+         "label": "Tool info",
+         "child": 5
+        },
+        {
+         "label": "Geometry",
+         "child": 6
+        },
+        {
+         "label": "Cutting",
+         "child": 7
+        }
+       ]
+      }
+     },
+     {
+      "widget": {
+       "group": [
+        2,
+        3,
+        4
+       ]
+      }
+     },
+     {
+      "widget": {
+       "form": {
+        "bind": "/context",
+        "fields": [
+         {
+          "key": "material",
+          "label": "Material",
+          "kind": "text",
+          "choices": [],
+          "on_change": "tool-database"
+         },
+         {
+          "key": "machine",
+          "label": "Machine",
+          "kind": "text",
+          "choices": [],
+          "on_change": "tool-database"
+         }
+        ]
+       }
+      }
+     },
+     {
+      "widget": {
+       "form": {
+        "bind": "/actions",
+        "fields": [
+         {
+          "key": "do",
+          "label": "Action",
+          "kind": "choice",
+          "choices": [
+           "Choose an action",
+           "New tool",
+           "New group",
+           "Copy tool",
+           "Delete",
+           "Use for toolpaths"
+          ],
+          "on_change": "tool-database"
+         }
+        ]
+       }
+      }
+     },
+     {
+      "widget": {
+       "table": {
+        "bind": "/tools",
+        "row_id": "id",
+        "columns": [
+         {
+          "key": "name",
+          "label": "Tool",
+          "unit": null
+         },
+         {
+          "key": "number",
+          "label": "No.",
+          "unit": null
+         },
+         {
+          "key": "diameter",
+          "label": "Diameter",
+          "unit": "length"
+         }
+        ],
+        "select": "single",
+        "on_select": "tool-database",
+        "on_edit": null
+       }
+      }
+     },
+     {
+      "widget": {
+       "form": {
+        "bind": "/tool",
+        "fields": [
+         {
+          "key": "name",
+          "label": "Name",
+          "kind": "text",
+          "choices": [],
+          "on_change": "tool-database"
+         },
+         {
+          "key": "notes",
+          "label": "Notes",
+          "kind": "text",
+          "choices": [],
+          "on_change": "tool-database"
+         },
+         {
+          "key": "group",
+          "label": "Group",
+          "kind": "text",
+          "choices": [],
+          "on_change": "tool-database"
+         },
+         {
+          "key": "type",
+          "label": "Tool type",
+          "kind": "choice",
+          "choices": [
+           "End mill",
+           "Ball nose",
+           "Bull nose",
+           "Tapered ball nose",
+           "V-bit",
+           "Drill",
+           "Thread mill"
+          ],
+          "on_change": "tool-database"
+         },
+         {
+          "key": "number",
+          "label": "Tool number",
+          "kind": "number",
+          "choices": [],
+          "on_change": "tool-database"
+         }
+        ]
+       }
+      }
+     },
+     {
+      "widget": {
+       "form": {
+        "bind": "/tool",
+        "fields": [
+         {
+          "key": "diameter",
+          "label": "Diameter",
+          "kind": "length",
+          "choices": [],
+          "on_change": "tool-database"
+         },
+         {
+          "key": "angle",
+          "label": "Angle",
+          "kind": "angle",
+          "choices": [],
+          "on_change": "tool-database"
+         },
+         {
+          "key": "tip_diameter",
+          "label": "Tip diameter",
+          "kind": "length",
+          "choices": [],
+          "on_change": "tool-database"
+         },
+         {
+          "key": "tip_radius",
+          "label": "Tip radius",
+          "kind": "length",
+          "choices": [],
+          "on_change": "tool-database"
+         },
+         {
+          "key": "corner_radius",
+          "label": "Corner radius",
+          "kind": "length",
+          "choices": [],
+          "on_change": "tool-database"
+         },
+         {
+          "key": "flutes",
+          "label": "Flutes",
+          "kind": "number",
+          "choices": [],
+          "on_change": "tool-database"
+         },
+         {
+          "key": "flute_length",
+          "label": "Flute length",
+          "kind": "length",
+          "choices": [],
+          "on_change": "tool-database"
+         }
+        ]
+       }
+      }
+     },
+     {
+      "widget": {
+       "group": [
+        8,
+        9
+       ]
+      }
+     },
+     {
+      "widget": {
+       "form": {
+        "bind": "/tool",
+        "fields": [
+         {
+          "key": "pass_depth",
+          "label": "Pass depth",
+          "kind": "length",
+          "choices": [],
+          "on_change": "tool-database"
+         },
+         {
+          "key": "stepover",
+          "label": "Stepover (×D)",
+          "kind": "number",
+          "choices": [],
+          "on_change": "tool-database"
+         },
+         {
+          "key": "rpm",
+          "label": "Spindle rpm",
+          "kind": "number",
+          "choices": [],
+          "on_change": "tool-database"
+         },
+         {
+          "key": "feed",
+          "label": "Feed mm/min",
+          "kind": "number",
+          "choices": [],
+          "on_change": "tool-database"
+         },
+         {
+          "key": "plunge_feed",
+          "label": "Plunge mm/min",
+          "kind": "number",
+          "choices": [],
+          "on_change": "tool-database"
+         },
+         {
+          "key": "chip_load",
+          "label": "Chip load mm",
+          "kind": "number",
+          "choices": [],
+          "on_change": null
+         }
+        ]
+       }
+      }
+     },
+     {
+      "widget": {
+       "text": "For the material and machine on the Tools tab. Starting values: check them against the bit maker's figures."
+      }
+     }
+    ]
+   }
+  }
+ ],
+ "workspaces": []
+}

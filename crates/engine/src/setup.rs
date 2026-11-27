@@ -320,12 +320,17 @@ impl MachineSetup {
 
 /// Both halves, as kept in the design. Either may be missing: toolpaths then keep the design's
 /// own XY and Z0 on the material top, and the program the built-in defaults.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Deserialize, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
 pub struct Setup {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub job: Option<JobSetup>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub machine: Option<MachineSetup>,
+    /// The material and machine the job is cut in and on: the tool library's cutting data for them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub material_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine_name: Option<String>,
     /// The 3D model's thickness as last read by a 3D toolpath, mm: shown in the Material Setup.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_thickness: Option<f64>,
@@ -482,4 +487,16 @@ pub fn gap_for_map(hm: &crate::relief::Heightmap, top_offset: f64, setup: &Setup
         (Some(j), Some(m)) => m.model_gap_above(j.thickness, model_depth(hm) - top_offset),
         _ => 0.0,
     }
+}
+
+/// Warnings about the tools themselves: a cut deeper than the tool can reach (its flute length,
+/// or for a V-bit the depth at which it is full width).
+pub fn check_tools(ops: &[Operation]) -> Vec<String> {
+    ops.iter()
+        .filter_map(|o| {
+            let max = o.tool.max_cut_depth()?;
+            let deepest = o.deepest();
+            (deepest > max + 1e-6).then(|| format!("{} cuts {:.2} mm deep; the {} only reaches {:.2} mm", o.name, deepest, o.tool.name(), max))
+        })
+        .collect()
 }

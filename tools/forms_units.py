@@ -74,6 +74,24 @@ def main():
         for r in rows:
             t.write(f'    ("{r[0]}", "{r[1]}", {r[2]!r}, {str(r[3]).lower()}),\n')
         t.write("];\n")
+        t.write("/// Every toolpath form's fields, for the dialog hook (a patch may only name declared fields).\n")
+        t.write("pub const PROPS: &[(&str, &[&str])] = &[\n")
+        for e in m["runtime"]["entries"]:
+            if e["name"] in SKIP:
+                continue
+            names = ", ".join(f'"{k}"' for k in e["input_schema"]["properties"])
+            t.write(f'    ("{e["name"]}", &[{names}]),\n')
+        t.write("];\n")
+        t.write("/// The tool types each form's tool_type offers.\n")
+        t.write("pub const TOOL_TYPES: &[(&str, &[&str])] = &[\n")
+        for e in m["runtime"]["entries"]:
+            tt = e["input_schema"]["properties"].get("tool_type")
+            if e["name"] in SKIP or not tt:
+                continue
+            vals = tt.get("enum") or [o["const"] for o in tt.get("oneOf", [])]
+            names = ", ".join(f'"{v}"' for v in vals)
+            t.write(f'    ("{e["name"]}", &[{names}]),\n')
+        t.write("];\n")
     print(f"{len(rows)} fields")
 
 

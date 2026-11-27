@@ -517,6 +517,25 @@ def machine_setup():
     return ic
 
 
+def tool_database():
+    """A rack of cutters: end mill, V-bit and ball nose standing in a holder."""
+    ic = Icon("Tool Database")
+    g = Iso(cx=32, cy=36, s=28, t=7)
+    slab(ic, g)
+    slab_lines(ic, g)
+    for (u, v), kind in zip([(0.25, 0.75), (0.5, 0.5), (0.75, 0.25)], ("em", "v", "ball")):
+        x, y = g.p(u, v)
+        _shank(ic, x, y - 34, y - 14, 3.2)
+        if kind == "em":
+            ic.fill([(x - 4.5, y - 14), (x + 4.5, y - 14), (x + 4.5, y), (x - 4.5, y)], A2)
+            ic.line([(x - 4.5, y - 14), (x + 4.5, y - 14), (x + 4.5, y), (x - 4.5, y)], INK, 2, close=True)
+        elif kind == "v":
+            vbit(ic, x, y, 14, 5)
+        else:
+            ballnose(ic, x, y, 9, 4.5)
+    return ic
+
+
 def fam_setup():
     """A large X0 Y0 Z0 origin standing on the corner of the material."""
     ic, g = Icon("Setup"), Iso(cx=40, cy=30, s=22, t=8)
@@ -658,7 +677,7 @@ ICONS = {
     "chamfer": chamfer, "v-carve-inlay": inlay, "quick-engrave": quick_engrave, "fluting": fluting,
     "prism": prism, "thread-milling": thread_milling, "3d-roughing": roughing_3d,
     "3d-finishing": finishing_3d, "photo-v-carve": photo_v_carve, "toolpaths": toolpaths,
-    "job-setup": job_setup, "material-setup": machine_setup, "family-setup": fam_setup,
+    "job-setup": job_setup, "tool-database": tool_database, "material-setup": machine_setup, "family-setup": fam_setup,
     "family-cut": fam_cut, "family-carve": fam_carve, "family-relief": fam_relief,
 }
 

@@ -18,6 +18,10 @@ use crate::{err, point_in_loop, seg_dist, simplify, Error, Region, P2};
 pub enum ToolKind {
     EndMill,
     BallNose,
+    /// An end mill with rounded corners (`corner_radius`).
+    BullNose,
+    /// A conical cutter with a ball tip (`tip_radius`, `angle_deg` the included taper angle).
+    TaperedBallNose,
     VBit,
     Drill,
     ThreadMill,
@@ -44,6 +48,20 @@ pub struct Tool {
     pub pass_depth: f64,
     /// Step-over as a fraction of the diameter (pocketing).
     pub stepover: f64,
+    /// Number of cutting flutes (for chip load).
+    pub flutes: u32,
+    /// Cutting length, mm (0: not known). Cuts deeper than this are flagged.
+    pub flute_length: f64,
+    /// Bull nose: corner radius, mm.
+    pub corner_radius: f64,
+    /// Tapered ball nose: radius of the ball tip, mm.
+    pub tip_radius: f64,
+    /// The machine's tool number, from the tool library (None: numbered in running order).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub number: Option<u32>,
+    /// The tool library entry it came from.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub library_name: Option<String>,
 }
 
 impl Default for Tool {
@@ -58,6 +76,12 @@ impl Default for Tool {
             rpm: 18000.0,
             pass_depth: 1.5,
             stepover: 0.4,
+            flutes: 2,
+            flute_length: 0.0,
+            corner_radius: 0.0,
+            tip_radius: 0.0,
+            number: None,
+            library_name: None,
         }
     }
 }
@@ -69,9 +93,66 @@ impl Tool {
     pub fn tan_half(&self) -> f64 {
         (self.angle_deg.to_radians() / 2.0).tan()
     }
+    /// Height of the cutter's surface above its tip at `r` from its axis, mm: its exact profile.
+    /// Beyond the cutting diameter (or a V-bit's width) it is the height at the edge.
+    pub fn profile_height(&self, r: f64) -> f64 {
+        let big = self.radius().max(1e-9);
+        let r = r.abs().min(big);
+        match self.kind {
+            ToolKind::BallNose => big - (big * big - r * r).max(0.0).sqrt(),
+            ToolKind::BullNose => {
+                let rc = self.corner_radius.clamp(0.0, big);
+                let flat = big - rc;
+                if r <= flat {
+                    0.0
+                } else {
+                    rc - (rc * rc - (r - flat).powi(2)).max(0.0).sqrt()
+                }
+            }
+            ToolKind::TaperedBallNose => {
+                // A ball of radius rt, then a cone tangent to it at its half angle.
+                let rt = self.tip_radius.max(1e-6);
+                let half = (self.angle_deg / 2.0).to_radians().clamp(1e-4, 1.5);
+                let r0 = rt * half.cos();
+                if r <= r0 {
+                    rt - (rt * rt - r * r).max(0.0).sqrt()
+                } else {
+                    rt - rt * half.sin() + (r - r0) / half.tan()
+                }
+            }
+            ToolKind::VBit => {
+                let t = self.tip_diameter / 2.0;
+                if r <= t {
+                    0.0
+                } else {
+                    (r - t) / self.tan_half().max(1e-9)
+                }
+            }
+            _ => 0.0,
+        }
+    }
+    /// Chip load, mm per tooth: feed / (rpm x flutes). None without speeds or flutes.
+    pub fn chip_load(&self) -> Option<f64> {
+        (self.rpm > 0.0 && self.flutes > 0).then(|| self.feed / (self.rpm * self.flutes as f64))
+    }
+    /// The deepest cut the tool can make: its flute length, and for a V-bit with a known diameter
+    /// the depth at which it is full width. None when neither is known.
+    pub fn max_cut_depth(&self) -> Option<f64> {
+        let mut m = if self.flute_length > 0.0 { Some(self.flute_length) } else { None };
+        if self.kind == ToolKind::VBit && self.diameter > self.tip_diameter && self.tan_half() > 0.0 {
+            let full = (self.diameter - self.tip_diameter) / (2.0 * self.tan_half());
+            m = Some(m.map_or(full, |x: f64| x.min(full)));
+        }
+        m
+    }
     /// A name that tells tools apart in the job ("6.35 mm end mill").
     pub fn name(&self) -> String {
+        if let Some(n) = &self.library_name {
+            return n.clone();
+        }
         match self.kind {
+            ToolKind::BullNose => format!("{} mm bull nose (r{})", fmt_num(self.diameter), fmt_num(self.corner_radius)),
+            ToolKind::TaperedBallNose => format!("{}deg tapered ball nose (r{} tip)", fmt_num(self.angle_deg), fmt_num(self.tip_radius)),
             ToolKind::EndMill => format!("{} mm end mill", fmt_num(self.diameter)),
             ToolKind::BallNose => format!("{} mm ball nose", fmt_num(self.diameter)),
             ToolKind::Drill => format!("{} mm drill", fmt_num(self.diameter)),
@@ -89,6 +170,12 @@ impl Tool {
         }
         if self.kind == ToolKind::VBit && !(1.0..179.0).contains(&self.angle_deg) {
             return bad("V-bit angle must be between 1 and 179 degrees");
+        }
+        if self.kind == ToolKind::BullNose && !(self.corner_radius >= 0.0 && self.corner_radius <= self.radius()) {
+            return bad("the corner radius must be between 0 and the tool's radius");
+        }
+        if self.kind == ToolKind::TaperedBallNose && !(self.tip_radius > 0.0 && (0.1..90.0).contains(&self.angle_deg)) {
+            return bad("a tapered ball nose needs a tip radius above 0 and a taper angle between 0.1 and 90 degrees");
         }
         if !(self.feed > 0.0 && self.plunge_feed > 0.0) {
             return bad("feeds must be positive");
@@ -920,9 +1007,11 @@ pub fn job_gcode_post(ops: &[Operation], title: &str, post: &crate::setup::Post,
                 }
                 (false, _) => {}
             }
-            let _ = writeln!(g, "( ==== tool {tool_no}: {name} ==== )");
+            // The machine's tool number from the library, else the running order.
+            let number = o.tool.number.unwrap_or(tool_no);
+            let _ = writeln!(g, "( ==== tool {number}: {name} ==== )");
             if post.tool_change == ToolChange::M6 {
-                let _ = writeln!(g, "T{tool_no} M6");
+                let _ = writeln!(g, "T{number} M6");
             }
             let _ = writeln!(g, "M3 S{:.0}", o.tool.rpm);
             if post.spindle_delay_s > 0.0 {

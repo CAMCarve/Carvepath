@@ -15,6 +15,7 @@ use carvepath_engine::image::{self as img, Gray, ImagePlace, ImageRelief, PhotoP
 use carvepath_engine::ops::{self, Direction, Operation, PocketStyle, Side, Tool, ToolKind};
 use carvepath_engine::{parse_sketch, setup, Params};
 
+mod tooldb;
 mod units_table;
 
 struct Plugin;
@@ -73,6 +74,7 @@ fn tool_from(p: &Value, kind: ToolKind, defaults: &Tool) -> Result<Tool, PluginE
         rpm: num(p, "rpm", defaults.rpm)?,
         pass_depth: num(p, "pass_depth", defaults.pass_depth)?,
         stepover: num(p, "stepover", defaults.stepover)?,
+        ..defaults.clone()
     })
 }
 
@@ -192,6 +194,8 @@ fn summary(ops: &[Operation]) -> Value {
     json!(ops.iter().map(|o| json!({
         "operation": o.name,
         "tool": o.tool.name(),
+        "chip_load_mm": o.tool.chip_load().map(|c| (c * 10000.0).round() / 10000.0),
+        "warning": setup::check_tools(std::slice::from_ref(o)).into_iter().next(),
         "passes": o.passes.len(),
         "deepest_mm": (o.deepest() * 1000.0).round() / 1000.0,
         "cut_length_mm": (o.cut_length() * 10.0).round() / 10.0,
@@ -218,7 +222,17 @@ fn vcarve_params(p: &Value) -> Result<Params, PluginError> {
     })
 }
 
+/// The toolpath's settings, with a library tool's exact shape, flutes and number when the form
+/// names one ("tool").
 fn kind_for(entry: &str, p: &Value) -> Result<Kind, PluginError> {
+    let mut kind = kind_for_form(entry, p)?;
+    if let Some(t) = tooldb::lookup(p)? {
+        kind.use_library_tool(&t).map_err(|e| bad("tool", e.0))?;
+    }
+    Ok(kind)
+}
+
+fn kind_for_form(entry: &str, p: &Value) -> Result<Kind, PluginError> {
     let em = Tool::default();
     Ok(match entry {
         "carve" => {
@@ -495,7 +509,9 @@ fn relief_tool_kind(p: &Value, default: &str) -> Result<ToolKind, PluginError> {
     match name.as_str() {
         "ball_nose" => Ok(ToolKind::BallNose),
         "end_mill" => Ok(ToolKind::EndMill),
-        _ => Err(bad("tool_type", "must be ball_nose or end_mill")),
+        "bull_nose" => Ok(ToolKind::BullNose),
+        "tapered_ball_nose" => Ok(ToolKind::TaperedBallNose),
+        _ => Err(bad("tool_type", "must be ball_nose, end_mill, bull_nose or tapered_ball_nose")),
     }
 }
 
@@ -840,9 +856,26 @@ fn setup_summary(s: &setup::Setup) -> Value {
     out
 }
 
+impl exports::craft::plugin::ui_provider::Guest for Plugin {
+    fn describe() -> craft::plugin::ui::Declarations {
+        tooldb::declarations()
+    }
+    /// Panel actions run as their entries (with the event as params); nothing more to do here.
+    fn on_event(_event: craft::plugin::ui::UiEvent) -> Result<(), PluginError> {
+        Ok(())
+    }
+    fn on_enter(_workspace: String) -> Result<(), PluginError> {
+        Ok(())
+    }
+    fn on_exit(_workspace: String) -> Result<(), PluginError> {
+        Ok(())
+    }
+}
+
 impl exports::craft::plugin::dialog_provider::Guest for Plugin {
     /// Fill the setup forms with what the design has, so reopening one shows the current setup.
-    fn update_fields(entry: String, _values: String) -> Result<String, PluginError> {
+    fn update_fields(entry: String, values: String) -> Result<String, PluginError> {
+        let values: Value = serde_json::from_str(&values).unwrap_or(Value::Null);
         let s = read_setup()?;
         let d = |v: Value| json!({ "default": v });
         let out = match entry.as_str() {
@@ -894,7 +927,11 @@ impl exports::craft::plugin::dialog_provider::Guest for Plugin {
             // Every toolpath form takes the job's units.
             _ if units_table::FIELDS.iter().any(|f| f.0 == entry) => {
                 let u = s.job.map_or(setup::JobUnits::Mm, |j| j.units);
-                json!({ "units": d(json!(word(u))) })
+                let mut o = json!({ "units": d(json!(word(u))) });
+                // The library tool's sizes, speeds and feeds (the one named, else the one chosen in
+                // the Tool Database).
+                tooldb::form_defaults(&entry, &values, u, &mut o);
+                o
             }
             _ => json!({}),
         };
@@ -930,6 +967,9 @@ impl exports::craft::plugin::entry::Guest for Plugin {
         let out = match kind {
             "toolpaths" => manage(&p)?,
             "job-setup" => job_setup(&p)?,
+            // The ribbon button opens the panel; the panel's own events come back here too.
+            "tool-database" if p.get("panel").is_some() => tooldb::on_change(&p)?,
+            "tool-database" => tooldb::open()?,
             "material-setup" | "machine-setup" => material_setup(&p)?,
             "carve" | "profile" | "pocket" | "drill" | "chamfer" | "inlay" | "quick-engrave" | "fluting" | "prism" | "thread-milling" => save_toolpath(kind, &p)?,
             "3d-roughing" | "3d-finishing" if text(&p, "image").is_some() => save_image_toolpath(kind, &p)?,

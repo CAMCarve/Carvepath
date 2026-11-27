@@ -444,8 +444,11 @@ world importer-dialog-plugin {
 world carvepath {
     import commands;
     import files;
+    import user-storage;
+    import ui;
     export entry;
     export dialog-provider;
+    export ui-provider;
 }
 
 world carvepath-gcode {

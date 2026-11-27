@@ -99,3 +99,27 @@ pub const FIELDS: &[(&str, &str, f64, bool)] = &[
     ("photo-v-carve", "feed", 1500.0, true),
     ("photo-v-carve", "plunge_feed", 500.0, true),
 ];
+/// Every toolpath form's fields, for the dialog hook (a patch may only name declared fields).
+pub const PROPS: &[(&str, &[&str])] = &[
+    ("v-carve", &["units", "name", "tool", "sketch", "bit_angle_deg", "max_depth", "flat_tool_diameter", "stepover", "stepdown", "floor_ridge", "ramp_angle_deg", "feed", "plunge_feed", "rpm", "preview"]),
+    ("profile", &["units", "name", "tool", "sketch", "tool_diameter", "pass_depth", "depth", "side", "direction", "allowance", "ramp_angle_deg", "tabs", "tab_length", "tab_thickness", "feed", "plunge_feed", "rpm", "preview"]),
+    ("pocket", &["units", "name", "tool", "sketch", "tool_diameter", "pass_depth", "depth", "style", "raster_angle_deg", "stepover", "allowance", "ramp_angle_deg", "feed", "plunge_feed", "rpm", "preview"]),
+    ("drilling", &["units", "name", "tool", "sketch", "tool_diameter", "depth", "peck", "full_retract", "dwell_s", "min_diameter", "max_diameter", "feed", "plunge_feed", "rpm", "preview"]),
+    ("chamfer", &["units", "name", "tool", "sketch", "bit_angle_deg", "tip_diameter", "width", "side", "direction", "pass_depth", "feed", "plunge_feed", "rpm", "preview"]),
+    ("v-carve-inlay", &["units", "name", "tool", "sketch", "part", "bit_angle_deg", "pocket_depth", "start_depth", "male_depth", "margin", "flat_tool_diameter", "stepover", "stepdown", "floor_ridge", "ramp_angle_deg", "feed", "plunge_feed", "rpm", "preview"]),
+    ("quick-engrave", &["units", "name", "tool", "sketch", "tool_type", "bit_angle_deg", "tip_diameter", "tool_diameter", "depth", "fill", "fill_stepover", "raster_angle_deg", "feed", "plunge_feed", "rpm", "preview"]),
+    ("fluting", &["units", "name", "tool", "sketch", "tool_type", "tool_diameter", "bit_angle_deg", "depth", "pass_depth", "ramp", "ramp_length", "smooth", "feed", "plunge_feed", "rpm", "preview"]),
+    ("prism", &["units", "name", "tool", "sketch", "bit_angle_deg", "tip_diameter", "height", "pass_depth", "direction", "feed", "plunge_feed", "rpm", "preview"]),
+    ("thread-milling", &["units", "name", "tool", "sketch", "kind", "hand", "tool_diameter", "pitch", "length", "major_diameter", "thread_depth", "radial_passes", "min_diameter", "max_diameter", "feed", "plunge_feed", "rpm", "preview"]),
+    ("3d-roughing", &["units", "name", "tool", "body", "image", "image_width", "image_depth", "image_x", "image_y", "image_invert", "tool_type", "tool_diameter", "pass_depth", "stepover", "allowance", "ramp_angle_deg", "scale", "z_scale", "top_offset", "resolution", "feed", "plunge_feed", "rpm", "preview"]),
+    ("3d-finishing", &["units", "name", "tool", "body", "image", "image_width", "image_depth", "image_x", "image_y", "image_invert", "tool_type", "tool_diameter", "stepover", "direction", "allowance", "tolerance", "scale", "z_scale", "top_offset", "resolution", "feed", "plunge_feed", "rpm", "preview"]),
+    ("photo-v-carve", &["units", "name", "tool", "image", "width", "image_x", "image_y", "image_invert", "bit_angle_deg", "line_spacing", "max_depth", "min_depth", "direction", "lift_length", "feed", "plunge_feed", "rpm", "preview"]),
+    ("tool-database", &["units"]),
+];
+/// The tool types each form's tool_type offers.
+pub const TOOL_TYPES: &[(&str, &[&str])] = &[
+    ("quick-engrave", &["v_bit", "end_mill"]),
+    ("fluting", &["ball_nose", "v_bit", "end_mill"]),
+    ("3d-roughing", &["end_mill", "ball_nose", "bull_nose", "tapered_ball_nose"]),
+    ("3d-finishing", &["ball_nose", "end_mill", "bull_nose", "tapered_ball_nose"]),
+];

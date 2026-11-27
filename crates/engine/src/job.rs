@@ -45,6 +45,62 @@ pub enum Kind {
 }
 
 impl Kind {
+    /// The toolpath's main tool (V-carve and inlay: the V-bit).
+    pub fn tool_mut(&mut self) -> &mut Tool {
+        match self {
+            Kind::Vcarve { v_tool, .. } | Kind::Inlay { v_tool, .. } => v_tool,
+            Kind::Profile(p) => &mut p.tool,
+            Kind::Pocket(p) => &mut p.tool,
+            Kind::Drill(p) => &mut p.tool,
+            Kind::Chamfer(p) => &mut p.tool,
+            Kind::QuickEngrave(p) => &mut p.tool,
+            Kind::Fluting(p) => &mut p.tool,
+            Kind::Prism(p) => &mut p.tool,
+            Kind::ThreadMill(p) => &mut p.tool,
+            Kind::Roughing3d(p) => &mut p.tool,
+            Kind::Finishing3d(p) => &mut p.tool,
+            Kind::PhotoVcarve(p) => &mut p.tool,
+        }
+    }
+    /// The tool types this kind of toolpath can cut with.
+    pub fn accepts(&self) -> &'static [ToolKind] {
+        use ToolKind::*;
+        match self {
+            Kind::Vcarve { .. } | Kind::Inlay { .. } | Kind::Chamfer(_) | Kind::Prism(_) | Kind::PhotoVcarve(_) => &[VBit],
+            Kind::Profile(_) | Kind::Pocket(_) => &[EndMill, BullNose],
+            Kind::Drill(_) => &[Drill, EndMill],
+            Kind::QuickEngrave(_) => &[VBit, EndMill],
+            Kind::Fluting(_) => &[BallNose, VBit, EndMill],
+            Kind::ThreadMill(_) => &[ThreadMill],
+            Kind::Roughing3d(_) | Kind::Finishing3d(_) => &[EndMill, BallNose, BullNose, TaperedBallNose],
+        }
+    }
+    /// Use a library tool for this toolpath: its exact shape, flutes, cutting length, tool number
+    /// and name. Sizes, angles, speeds and feeds stay as the toolpath has them (the form starts
+    /// from the library's, and an edit there is this toolpath's own).
+    pub fn use_library_tool(&mut self, lib: &Tool) -> Result<(), Error> {
+        if !self.accepts().contains(&lib.kind) {
+            let names: Vec<String> = self.accepts().iter().map(|k| format!("{k:?}")).collect();
+            return err(format!("{} is a {:?}; {} needs {}", lib.name(), lib.kind, self.label(), names.join(" or ")));
+        }
+        let t = self.tool_mut();
+        if !matches!(t.kind, ToolKind::Drill | ToolKind::ThreadMill) || t.kind != lib.kind {
+            t.kind = lib.kind;
+        }
+        t.flutes = lib.flutes;
+        t.flute_length = lib.flute_length;
+        t.corner_radius = lib.corner_radius;
+        t.tip_radius = lib.tip_radius;
+        if lib.kind == ToolKind::TaperedBallNose {
+            t.angle_deg = lib.angle_deg;
+        }
+        t.number = lib.number;
+        t.library_name = lib.library_name.clone();
+        Ok(())
+    }
+}
+
+impl Kind {
     pub fn label(&self) -> &'static str {
         match self {
             Kind::Vcarve { .. } => "V-carve",
@@ -320,6 +376,19 @@ pub fn to_machine(ops: &mut [Operation], origin: [f64; 3], x_dir: [f64; 3], y_di
         }
     }
     Ok(())
+}
+
+/// A tool type as the forms spell it ("end_mill").
+pub fn kind_word(k: ToolKind) -> &'static str {
+    match k {
+        ToolKind::EndMill => "end_mill",
+        ToolKind::BallNose => "ball_nose",
+        ToolKind::BullNose => "bull_nose",
+        ToolKind::TaperedBallNose => "tapered_ball_nose",
+        ToolKind::VBit => "v_bit",
+        ToolKind::Drill => "drill",
+        ToolKind::ThreadMill => "thread_mill",
+    }
 }
 
 /// A V-bit tool from V-carve params (its angle).

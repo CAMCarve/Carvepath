@@ -80,6 +80,29 @@ setup never means redoing them.
 
 Every choice in both forms shows a small picture of each option.
 
+## Tool Database
+
+**Tool Database** (in the Setup family) opens a docked panel holding exact tool geometry and
+cutting data. It is stored as `carvepath-tools.json` in a folder you grant at install
+(`library`), so it can be backed up, shared and edited outside SolidCraft. A starter library is
+written the first time.
+
+- **Material and machine**: cutting data is kept per material (Softwood, Hardwood, MDF, Acrylic,
+  Aluminium to start) and per machine. Type a new name to add one.
+- **Tools tab**: the tools in groups (End Mills, Ball Nose, Tapered Ball Nose, V-Bits,
+  Engraving, Drills). The Action list adds a tool or group, copies or deletes the selected tool,
+  or makes it the tool for new toolpaths.
+- **Tool info**: name, notes, group, type and tool number on this machine.
+- **Geometry**: diameter, angle, tip diameter, tip radius, corner radius, flutes and flute length.
+  End mill, ball nose, bull nose, tapered ball nose, V-bit, drill and thread mill shapes are
+  modelled exactly, so 3D finishing and V-carving use the real cutter profile.
+- **Cutting**: pass depth, stepover, spindle rpm, feed and plunge for the current material and
+  machine, with the chip load worked out (feed / (rpm × flutes)).
+
+New toolpaths start from the selected tool, in the form's units. G-code then uses the library's
+tool number in `T.. M6` changes and names the tool in its comments. A Vectric `.vtdb` importer is
+planned.
+
 ## Build
 
 ```
