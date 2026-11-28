@@ -1449,3 +1449,43 @@ pub fn thread_mill(circles: &[(P2, f64)], p: &ThreadParams) -> Result<Operation,
     tool.kind = ToolKind::ThreadMill;
     Ok(Operation { name: "Thread Milling".into(), tool, passes, dwell_s: 0.0 })
 }
+
+// ------------------------------------------------------- direction ticks ----
+
+/// A pass's points for a preview, with a small arrowhead ("tick") drawn into the line every
+/// `spacing` mm of feed travel, pointing the way the tool moves. Each tick is a detour from the
+/// path: tip, one wing, back to the tip, the other wing, back to the tip, so the pass still draws
+/// as one line. Wings lie in the cut plane (XY), `size` mm long, at the tip's depth. Rapids and
+/// plunges get none. At most `budget` ticks are added; it is lowered by the number used.
+pub fn with_direction_ticks(pass: &Pass, spacing: f64, size: f64, budget: &mut usize) -> Vec<[f64; 3]> {
+    let mut out: Vec<[f64; 3]> = Vec::with_capacity(pass.moves.len());
+    let Some(first) = pass.moves.first() else { return out };
+    out.push(first.to);
+    // The first tick sits half a spacing in, so short closed loops still get one.
+    let mut next = spacing / 2.0;
+    let mut travelled = 0.0;
+    for w in pass.moves.windows(2) {
+        let (a, b) = (w[0].to, w[1].to);
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let len = (dx * dx + dy * dy).sqrt();
+        if !w[1].rapid && len > 1e-6 {
+            let (ux, uy) = (dx / len, dy / len);
+            while *budget > 0 && travelled + len >= next {
+                let t = (next - travelled) / len;
+                let tip = [a[0] + dx * t, a[1] + dy * t, a[2] + (b[2] - a[2]) * t];
+                let back = [tip[0] - ux * size, tip[1] - uy * size];
+                let side = [-uy * size * 0.5, ux * size * 0.5];
+                out.push(tip);
+                out.push([back[0] + side[0], back[1] + side[1], tip[2]]);
+                out.push(tip);
+                out.push([back[0] - side[0], back[1] - side[1], tip[2]]);
+                out.push(tip);
+                *budget -= 1;
+                next += spacing;
+            }
+            travelled += len;
+        }
+        out.push(b);
+    }
+    out
+}

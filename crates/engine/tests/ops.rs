@@ -340,3 +340,37 @@ fn job_groups_tools_and_starts_the_spindle() {
         }
     }
 }
+
+#[test]
+fn ticks_point_the_way_the_tool_moves() {
+    use carvepath_engine::ops::{with_direction_ticks, Move, Pass};
+    // Along +X, 100 mm at Z -1: ticks every 20 mm, wings behind the tip.
+    let pass = Pass { moves: vec![
+        Move { to: [0.0, 0.0, -1.0], rapid: false },
+        Move { to: [100.0, 0.0, -1.0], rapid: false },
+    ] };
+    let mut budget = 100;
+    let pts = with_direction_ticks(&pass, 20.0, 2.0, &mut budget);
+    assert_eq!(budget, 95, "ticks at 10, 30, 50, 70, 90");
+    assert_eq!(pts.first(), Some(&[0.0, 0.0, -1.0]));
+    assert_eq!(pts.last(), Some(&[100.0, 0.0, -1.0]));
+    // First tick: tip at x 10, wings at x 8, either side of the line.
+    assert_eq!(pts[1], [10.0, 0.0, -1.0]);
+    assert_eq!(pts[2], [8.0, 1.0, -1.0]);
+    assert_eq!(pts[4], [8.0, -1.0, -1.0]);
+    // Reversed travel puts the wings on the other side of the tip.
+    let back = Pass { moves: pass.moves.iter().rev().cloned().collect() };
+    let mut budget = 1;
+    let pts = with_direction_ticks(&back, 20.0, 2.0, &mut budget);
+    assert_eq!(pts[1], [90.0, 0.0, -1.0]);
+    assert!(pts[2][0] > 90.0);
+    assert_eq!(budget, 0, "the budget caps the ticks");
+    // Rapids and plunges get none.
+    let plunge = Pass { moves: vec![
+        Move { to: [0.0, 0.0, 5.0], rapid: true },
+        Move { to: [0.0, 0.0, -1.0], rapid: false },
+        Move { to: [50.0, 0.0, 5.0], rapid: true },
+    ] };
+    let mut budget = 100;
+    assert_eq!(with_direction_ticks(&plunge, 20.0, 2.0, &mut budget).len(), 3);
+}

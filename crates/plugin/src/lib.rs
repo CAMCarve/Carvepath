@@ -165,12 +165,18 @@ fn draw_preview(name: &str, ops: &[Operation], inspected: &Value) -> Result<Valu
     run("sketch.create", json!({ "plane": "XY", "name": sketch_name }))?;
     run("sketch.options", json!({ "sketch_3d": true }))?;
     let mut lines = 0usize;
+    // Direction ticks: one every 20 mm of cut, fewer on long jobs (at most 600 in all), sized to
+    // the tool so they read at the scale of the cut.
+    let total: f64 = ops.iter().map(|o| o.cut_length()).sum();
+    let spacing = (total / 600.0).max(20.0);
+    let mut budget = 600usize;
     for op in ops {
+        let size = (op.tool.diameter * 0.5).clamp(1.5, 5.0);
         for pass in &op.passes {
             // Distinct consecutive points only (a 3D line needs length).
             let mut pts: Vec<[f64; 3]> = Vec::new();
-            for m in &pass.moves {
-                let w = world(m.to);
+            for q in carvepath_engine::ops::with_direction_ticks(pass, spacing, size, &mut budget) {
+                let w = world(q);
                 if pts.last().map_or(true, |l: &[f64; 3]| (0..3).any(|i| (l[i] - w[i]).abs() > 1e-6)) {
                     pts.push(w);
                 }
