@@ -126,6 +126,17 @@ fn find_remembered<'a>(tools: &'a [(String, String, Tool)], key: &str) -> Option
     })
 }
 
+/// Tool dropdowns offer T1 to this.
+const TOOL_CHOICES: u32 = 40;
+
+/// The tool types a form's Tool dropdown offers (forms whose Tool is a dropdown of numbers).
+fn choice_kinds(entry: &str) -> Option<&'static [ToolKind]> {
+    match entry {
+        "pocket" => Some(&[ToolKind::EndMill, ToolKind::BullNose]),
+        _ => None,
+    }
+}
+
 /// Dialog defaults for a toolpath form: the named library tool's sizes, speeds and feeds in the
 /// form's units (only fields the form has), and a hint saying which tool matched.
 pub fn form_defaults(entry: &str, values: &Value, units: setup::JobUnits, out: &mut Value) {
@@ -153,13 +164,26 @@ pub fn form_defaults(entry: &str, values: &Value, units: setup::JobUnits, out: &
         }
         listing.push_str(&item);
     }
+    // A Tool dropdown of tool numbers: only the numbered tools this toolpath can use.
+    if let Some(kinds) = choice_kinds(entry) {
+        let mut numbers: Vec<u32> = tools.iter().filter(|(_, _, t)| kinds.contains(&t.kind)).filter_map(|(_, _, t)| t.number).filter(|n| (1..=TOOL_CHOICES).contains(n)).collect();
+        numbers.sort_unstable();
+        numbers.dedup();
+        let choices: Vec<String> = numbers.iter().map(|n| format!("T{n}")).collect();
+        if choices.is_empty() {
+            out["tool"]["hint"] = json!(format!("No tool on {machine} in the Tool Database can cut this: add one there and give it a tool number"));
+            return;
+        }
+        out["tool"]["default"] = json!(choices[0]);
+        out["tool"]["choices"] = json!(choices);
+    }
     let named = values.get("tool").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(String::from);
     let Some(named) = named else {
-        out["tool"] = json!({ "hint": format!("Type a tool number or name. On {machine}: {listing}") });
+        out["tool"]["hint"] = json!(format!("Type a tool number or name. On {machine}: {listing}"));
         return;
     };
     let Some((_, tname, tool)) = find(&named).cloned() else {
-        out["tool"] = json!({ "hint": format!("No tool '{named}' in the Tool Database. On {machine}: {listing}") });
+        out["tool"]["hint"] = json!(format!("No tool '{named}' in the Tool Database. On {machine}: {listing}"));
         return;
     };
     let k = units.mm();
@@ -186,7 +210,7 @@ pub fn form_defaults(entry: &str, values: &Value, units: setup::JobUnits, out: &
     }
     let number = tool.number.map(|n| format!("T{n} ")).unwrap_or_default();
     let chip = tool.chip_load().map(|c| format!(", chip load {c:.3} mm per tooth")).unwrap_or_default();
-    out["tool"] = json!({ "hint": format!("{number}{tname}: {material} on {machine}{chip}") });
+    out["tool"]["hint"] = json!(format!("{number}{tname}: {material} on {machine}{chip}"));
 }
 
 // ------------------------------------------------------------------ panel ----

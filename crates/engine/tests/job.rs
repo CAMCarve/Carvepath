@@ -13,11 +13,12 @@ fn job_round_trips_through_json_and_computes() {
     job.upsert(ToolpathDef {
         name: "Letters".into(),
         sketch: "Lettering".into(),
+        profiles: Vec::new(),
         kind: Kind::Vcarve { params: p, v_tool: v_tool_for(&p, 1000.0, 300.0, 18000.0), clear_tool: clear_tool_for(&p, 800.0, 200.0, 18000.0) },
     });
     let em = Tool { diameter: 3.0, pass_depth: 2.0, ..Tool::default() };
-    job.upsert(ToolpathDef { name: job.fresh_name("Profile"), sketch: "Lettering".into(), kind: Kind::Profile(ProfileParams { tool: em, depth: 4.0, ..ProfileParams::default() }) });
-    job.upsert(ToolpathDef { name: "Inlay".into(), sketch: "Lettering".into(), kind: Kind::Inlay { inlay: InlayParams { pocket_depth: 3.0, start_depth: 1.5, male_depth: 3.0, margin: 3.0 }, params: p, v_tool: v_tool_for(&p, 1000.0, 300.0, 18000.0), clear_tool: None, part: InlayPart::Female } });
+    job.upsert(ToolpathDef { name: job.fresh_name("Profile"), sketch: "Lettering".into(), profiles: Vec::new(), kind: Kind::Profile(ProfileParams { tool: em, depth: 4.0, ..ProfileParams::default() }) });
+    job.upsert(ToolpathDef { name: "Inlay".into(), sketch: "Lettering".into(), profiles: Vec::new(), kind: Kind::Inlay { inlay: InlayParams { pocket_depth: 3.0, start_depth: 1.5, male_depth: 3.0, margin: 3.0 }, params: p, v_tool: v_tool_for(&p, 1000.0, 300.0, 18000.0), clear_tool: None, part: InlayPart::Female } });
     let json = serde_json::to_string(&job).unwrap();
     assert!(json.contains(r#""type":"profile""#) && json.contains(r#""type":"vcarve""#));
     let back: Job = serde_json::from_str(&json).unwrap();
@@ -52,7 +53,7 @@ fn partial_settings_fill_from_defaults() {
 fn list_editing() {
     let mut job = Job::default();
     for n in ["A", "B", "C"] {
-        job.upsert(ToolpathDef { name: n.into(), sketch: "S".into(), kind: Kind::Drill(DrillParams::default()) });
+        job.upsert(ToolpathDef { name: n.into(), sketch: "S".into(), profiles: Vec::new(), kind: Kind::Drill(DrillParams::default()) });
     }
     assert!(job.move_to("C", 0));
     assert!(job.remove("B"));
@@ -64,7 +65,7 @@ fn list_editing() {
 #[test]
 fn to_machine_needs_an_xy_plane() {
     let sketch = ob();
-    let def = ToolpathDef { name: "P".into(), sketch: "Lettering".into(), kind: Kind::Chamfer(ChamferParams::default()) };
+    let def = ToolpathDef { name: "P".into(), sketch: "Lettering".into(), profiles: Vec::new(), kind: Kind::Chamfer(ChamferParams::default()) };
     let mut ops = compute(&def, &sketch).unwrap();
     let before = ops[0].passes[0].moves[0].to;
     to_machine(&mut ops, [100.0, 50.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]).unwrap();
@@ -81,6 +82,7 @@ fn inlay_plug_needs_a_clearing_tool_and_then_clears_its_background() {
     let def = |params: Params, clear: Option<Tool>| ToolpathDef {
         name: "Plug".into(),
         sketch: "Lettering".into(),
+        profiles: Vec::new(),
         kind: Kind::Inlay { inlay: inlay.clone(), params, v_tool: v_tool_for(&params, 1000.0, 300.0, 18000.0), clear_tool: clear, part: InlayPart::Male },
     };
     let e = compute(&def(p, None), &sketch).unwrap_err();
@@ -119,4 +121,22 @@ fn inlay_plug_needs_a_clearing_tool_and_then_clears_its_background() {
         }
     }
     assert!(clearing.deepest() > 4.49, "background cleared to start + male depth");
+}
+
+#[test]
+fn picked_profiles_pocket_only_those() {
+    let sketch = ob();
+    let em = Tool { diameter: 1.0, pass_depth: 1.0, ..Tool::default() };
+    let def = |profiles: Vec<usize>| ToolpathDef {
+        name: "Pocket".into(),
+        sketch: "Lettering".into(),
+        profiles,
+        kind: Kind::Pocket(PocketParams { tool: em.clone(), depth: 1.0, ..PocketParams::default() }),
+    };
+    let all: usize = compute(&def(Vec::new()), &sketch).unwrap().iter().map(|o| o.passes.len()).sum();
+    let first = sketch.profiles[0].index;
+    let one: usize = compute(&def(vec![first]), &sketch).unwrap().iter().map(|o| o.passes.len()).sum();
+    assert!(one > 0 && one < all, "one {one} all {all}");
+    let e = compute(&def(vec![999]), &sketch).unwrap_err();
+    assert!(e.0.contains("no longer in sketch"), "{}", e.0);
 }

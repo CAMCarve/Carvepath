@@ -640,6 +640,23 @@ pub fn sketch_regions(sketch: &Sketch, step: f64) -> Result<(Vec<Region>, usize)
     Ok((regions, skipped))
 }
 
+/// The regions of the picked profiles: each profile's outer loop with its own holes, as the app
+/// highlights it when picked.
+pub fn picked_regions(sketch: &Sketch, picked: &[usize], step: f64) -> Result<Vec<Region>, Error> {
+    let curves: HashMap<&str, &Curve> = sketch.curves.iter().filter(|c| !c.construction).map(|c| (c.id.as_str(), c)).collect();
+    picked
+        .iter()
+        .map(|i| {
+            let p = sketch.profiles.iter().find(|p| p.index == *i).ok_or_else(|| {
+                Error(format!("a picked profile is no longer in sketch '{}' (it was edited): edit the toolpath and pick its profiles again", sketch.name))
+            })?;
+            let outer = build_loop(&p.curves, &curves, step)?;
+            let holes = p.holes.iter().map(|h| build_loop(h, &curves, step)).collect::<Result<Vec<_>, _>>()?;
+            Ok(Region { outer, holes })
+        })
+        .collect()
+}
+
 /// Circles of a sketch (not construction): centre and radius, for drilling.
 pub fn sketch_circles(sketch: &Sketch) -> Vec<(P2, f64)> {
     sketch

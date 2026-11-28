@@ -1,7 +1,7 @@
 {
   "id": "carvepath",
   "name": "Carvepath",
-  "version": "0.14.8",
+  "version": "0.15.1",
   "description": "Cut your SolidCraft designs on a CNC router: set up the job and tools, add toolpaths, and export G-code.",
   "capabilities": [
     "commands@0.2",
@@ -934,23 +934,149 @@
               ],
               "description": "Units for this form's lengths and feeds (the Job Setup's, unless changed here)"
             },
-            "name": {
-              "type": "string",
-              "default": "",
-              "description": "Toolpath name (empty: a new one, e.g. 'Profile 2'; an existing name replaces that toolpath)",
-              "title": "Name"
+            "profiles": {
+              "type": "array",
+              "title": "Closed profiles",
+              "description": "The closed areas of a sketch to pocket: pick them in the view (a profile's holes are left standing)",
+              "minItems": 1,
+              "items": {
+                "type": "object"
+              },
+              "x-solidcraft-selection": {
+                "version": 1,
+                "accept": [
+                  "profile"
+                ]
+              }
             },
             "tool": {
               "type": "string",
-              "title": "Library tool",
-              "default": "",
-              "description": "A tool from the Tool Database, by number (T7) or name: its sizes, speeds and feeds fill the fields below. Empty: use the fields as they are"
-            },
-            "sketch": {
-              "type": "string",
-              "default": "",
-              "description": "Sketch to cut (empty: the one being edited, or the only suitable sketch)",
-              "title": "Sketch"
+              "title": "Tool",
+              "default": "T1",
+              "description": "A tool from the Tool Database, by its number on this machine; its sizes, speeds and feeds fill the settings below",
+              "x-solidcraft-section": "Tool",
+              "oneOf": [
+                {
+                  "const": "T1"
+                },
+                {
+                  "const": "T2"
+                },
+                {
+                  "const": "T3"
+                },
+                {
+                  "const": "T4"
+                },
+                {
+                  "const": "T5"
+                },
+                {
+                  "const": "T6"
+                },
+                {
+                  "const": "T7"
+                },
+                {
+                  "const": "T8"
+                },
+                {
+                  "const": "T9"
+                },
+                {
+                  "const": "T10"
+                },
+                {
+                  "const": "T11"
+                },
+                {
+                  "const": "T12"
+                },
+                {
+                  "const": "T13"
+                },
+                {
+                  "const": "T14"
+                },
+                {
+                  "const": "T15"
+                },
+                {
+                  "const": "T16"
+                },
+                {
+                  "const": "T17"
+                },
+                {
+                  "const": "T18"
+                },
+                {
+                  "const": "T19"
+                },
+                {
+                  "const": "T20"
+                },
+                {
+                  "const": "T21"
+                },
+                {
+                  "const": "T22"
+                },
+                {
+                  "const": "T23"
+                },
+                {
+                  "const": "T24"
+                },
+                {
+                  "const": "T25"
+                },
+                {
+                  "const": "T26"
+                },
+                {
+                  "const": "T27"
+                },
+                {
+                  "const": "T28"
+                },
+                {
+                  "const": "T29"
+                },
+                {
+                  "const": "T30"
+                },
+                {
+                  "const": "T31"
+                },
+                {
+                  "const": "T32"
+                },
+                {
+                  "const": "T33"
+                },
+                {
+                  "const": "T34"
+                },
+                {
+                  "const": "T35"
+                },
+                {
+                  "const": "T36"
+                },
+                {
+                  "const": "T37"
+                },
+                {
+                  "const": "T38"
+                },
+                {
+                  "const": "T39"
+                },
+                {
+                  "const": "T40"
+                }
+              ]
             },
             "tool_diameter": {
               "type": "number",
@@ -966,7 +1092,8 @@
                   "value": 0.125
                 }
               ],
-              "title": "Tool diameter"
+              "title": "Tool diameter",
+              "x-solidcraft-section": "Tool settings: the tool's own, change only to override"
             },
             "pass_depth": {
               "type": "number",
@@ -984,56 +1111,11 @@
               ],
               "title": "Pass depth"
             },
-            "depth": {
-              "type": "number",
-              "default": 3,
-              "description": "Pocket depth",
-              "x-solidcraft-unit-from": "units",
-              "x-solidcraft-defaults": [
-                {
-                  "when": {
-                    "field": "units",
-                    "eq": "in"
-                  },
-                  "value": 0.1181
-                }
-              ],
-              "title": "Depth"
-            },
-            "style": {
-              "type": "string",
-              "enum": [
-                "offset",
-                "raster"
-              ],
-              "default": "offset",
-              "description": "Offset: loops following the outline. Raster: back-and-forth lines, then a pass around the edge",
-              "title": "Style"
-            },
-            "raster_angle_deg": {
-              "type": "number",
-              "default": 0,
-              "description": "Raster line angle, degrees",
-              "title": "Raster angle (°)"
-            },
             "stepover": {
               "type": "number",
               "default": 0.4,
               "description": "Step-over, fraction of the tool diameter",
               "title": "Stepover"
-            },
-            "allowance": {
-              "type": "number",
-              "default": 0,
-              "description": "Material left on the walls",
-              "x-solidcraft-unit-from": "units",
-              "title": "Allowance"
-            },
-            "ramp_angle_deg": {
-              "type": "number",
-              "default": 3,
-              "description": "Ramp-in angle, degrees (0: plunge)",
-              "title": "Ramp angle (°)"
             },
             "feed": {
               "type": "number",
@@ -1071,6 +1153,59 @@
               "description": "Spindle speed, rpm",
               "title": "Spindle rpm"
             },
+            "depth": {
+              "type": "number",
+              "default": 3,
+              "description": "Pocket depth",
+              "x-solidcraft-unit-from": "units",
+              "x-solidcraft-defaults": [
+                {
+                  "when": {
+                    "field": "units",
+                    "eq": "in"
+                  },
+                  "value": 0.1181
+                }
+              ],
+              "title": "Depth",
+              "x-solidcraft-section": "Pocket"
+            },
+            "style": {
+              "type": "string",
+              "enum": [
+                "offset",
+                "raster"
+              ],
+              "default": "offset",
+              "description": "Offset: loops following the outline. Raster: back-and-forth lines, then a pass around the edge",
+              "title": "Style"
+            },
+            "raster_angle_deg": {
+              "type": "number",
+              "default": 0,
+              "description": "Raster line angle, degrees",
+              "title": "Raster angle (°)"
+            },
+            "allowance": {
+              "type": "number",
+              "default": 0,
+              "description": "Material left on the walls",
+              "x-solidcraft-unit-from": "units",
+              "title": "Allowance"
+            },
+            "ramp_angle_deg": {
+              "type": "number",
+              "default": 3,
+              "description": "Ramp-in angle, degrees (0: plunge)",
+              "title": "Ramp angle (°)"
+            },
+            "name": {
+              "type": "string",
+              "default": "",
+              "description": "Toolpath name (empty: a new one, e.g. 'Profile 2'; an existing name replaces that toolpath)",
+              "title": "Name",
+              "x-solidcraft-section": ""
+            },
             "preview": {
               "type": "boolean",
               "default": true,
@@ -1079,7 +1214,11 @@
             }
           },
           "x-solidcraft-icon": "icons/pocket.svg",
-          "x-solidcraft-field-order": "declared"
+          "x-solidcraft-field-order": "declared",
+          "required": [
+            "profiles"
+          ],
+          "x-solidcraft-sections": "collapsible"
         },
         "slots": [
           {

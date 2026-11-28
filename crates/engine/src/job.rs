@@ -146,6 +146,10 @@ pub struct ToolpathDef {
     pub name: String,
     /// The sketch whose geometry it cuts (for 3D toolpaths: the body).
     pub sketch: String,
+    /// The sketch's profiles picked to cut (`sketch.inspect` profile indices). Empty: every
+    /// closed profile of the sketch, counters of letters left out.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub profiles: Vec<usize>,
     #[serde(flatten)]
     pub kind: Kind,
 }
@@ -210,7 +214,7 @@ pub fn compute(def: &ToolpathDef, sketch: &Sketch) -> Result<Vec<Operation>, Err
         ops
     };
     let regions = || -> Result<Vec<crate::Region>, Error> {
-        let (r, _) = crate::sketch_regions(sketch, step)?;
+        let r = if def.profiles.is_empty() { crate::sketch_regions(sketch, step)?.0 } else { crate::picked_regions(sketch, &def.profiles, step)? };
         if r.is_empty() {
             return err(format!("{}: sketch '{}' has no closed profiles", def.name, sketch.name));
         }

@@ -17,10 +17,10 @@ pub const FIELDS: &[(&str, &str, f64, bool)] = &[
     ("profile", "plunge_feed", 300.0, true),
     ("pocket", "tool_diameter", 3.175, false),
     ("pocket", "pass_depth", 1.5, false),
-    ("pocket", "depth", 3.0, false),
-    ("pocket", "allowance", 0.0, false),
     ("pocket", "feed", 1000.0, true),
     ("pocket", "plunge_feed", 300.0, true),
+    ("pocket", "depth", 3.0, false),
+    ("pocket", "allowance", 0.0, false),
     ("drilling", "tool_diameter", 3.0, false),
     ("drilling", "depth", 6.0, false),
     ("drilling", "peck", 2.0, false),
@@ -103,7 +103,7 @@ pub const FIELDS: &[(&str, &str, f64, bool)] = &[
 pub const PROPS: &[(&str, &[&str])] = &[
     ("v-carve", &["units", "name", "tool", "sketch", "bit_angle_deg", "max_depth", "flat_tool_diameter", "stepover", "stepdown", "floor_ridge", "ramp_angle_deg", "feed", "plunge_feed", "rpm", "preview"]),
     ("profile", &["units", "name", "tool", "sketch", "tool_diameter", "pass_depth", "depth", "side", "direction", "allowance", "ramp_angle_deg", "tabs", "tab_length", "tab_thickness", "feed", "plunge_feed", "rpm", "preview"]),
-    ("pocket", &["units", "name", "tool", "sketch", "tool_diameter", "pass_depth", "depth", "style", "raster_angle_deg", "stepover", "allowance", "ramp_angle_deg", "feed", "plunge_feed", "rpm", "preview"]),
+    ("pocket", &["units", "profiles", "tool", "tool_diameter", "pass_depth", "stepover", "feed", "plunge_feed", "rpm", "depth", "style", "raster_angle_deg", "allowance", "ramp_angle_deg", "name", "preview"]),
     ("drilling", &["units", "name", "tool", "sketch", "tool_diameter", "depth", "peck", "full_retract", "dwell_s", "min_diameter", "max_diameter", "feed", "plunge_feed", "rpm", "preview"]),
     ("chamfer", &["units", "name", "tool", "sketch", "bit_angle_deg", "tip_diameter", "width", "side", "direction", "pass_depth", "feed", "plunge_feed", "rpm", "preview"]),
     ("v-carve-inlay", &["units", "name", "tool", "sketch", "part", "bit_angle_deg", "pocket_depth", "start_depth", "male_depth", "margin", "flat_tool_diameter", "stepover", "stepdown", "floor_ridge", "ramp_angle_deg", "feed", "plunge_feed", "rpm", "preview"]),
@@ -114,7 +114,6 @@ pub const PROPS: &[(&str, &[&str])] = &[
     ("3d-roughing", &["units", "name", "tool", "body", "image", "image_width", "image_depth", "image_x", "image_y", "image_invert", "tool_type", "tool_diameter", "pass_depth", "stepover", "allowance", "ramp_angle_deg", "scale", "z_scale", "top_offset", "resolution", "feed", "plunge_feed", "rpm", "preview"]),
     ("3d-finishing", &["units", "name", "tool", "body", "image", "image_width", "image_depth", "image_x", "image_y", "image_invert", "tool_type", "tool_diameter", "stepover", "direction", "allowance", "tolerance", "scale", "z_scale", "top_offset", "resolution", "feed", "plunge_feed", "rpm", "preview"]),
     ("photo-v-carve", &["units", "name", "tool", "image", "width", "image_x", "image_y", "image_invert", "bit_angle_deg", "line_spacing", "max_depth", "min_depth", "direction", "lift_length", "feed", "plunge_feed", "rpm", "preview"]),
-    ("tool-database", &["units"]),
 ];
 /// The tool types each form's tool_type offers.
 pub const TOOL_TYPES: &[(&str, &[&str])] = &[
