@@ -448,7 +448,7 @@ fn refresh(lib: &Library, st: &setup::Setup, sel: Option<&str>) -> Result<(), Pl
             data.push(d(row(i, "id"), UiValue::Text(format!("{}#{rev}", t.id))));
             data.push(d(row(i, "name"), UiValue::Text(format!("{mark}{}", t.name))));
             data.push(d(row(i, "indent"), UiValue::Integer(1)));
-            data.push(d(row(i, "diameter"), UiValue::Number(geo_round(t.geometry.diameter))));
+            data.push(d(row(i, "diameter"), UiValue::Text(size_text(t.geometry.diameter, t.units()))));
             if let Some(n) = t.number_on(&machine) {
                 data.push(d(row(i, "number"), UiValue::Text(format!("T{n}"))));
             }
@@ -467,33 +467,104 @@ fn refresh(lib: &Library, st: &setup::Setup, sel: Option<&str>) -> Result<(), Pl
         let c = t.cutting_for(&material, &machine);
         let geo = &t.geometry;
         let f = |k: &str| format!("/tool/{k}");
+        // Sizes and feeds in the tool's own units (the library keeps mm).
+        let u = t.units();
+        let len = |v: f64| UiValue::Text(num_text(shown(v, u, false)));
+        let feed = |v: f64| UiValue::Text(num_text(shown(v, u, true)));
+        let plain = |v: f64| UiValue::Text(num_text(v));
         data.extend([
             d(f("name"), UiValue::Text(t.name.clone())),
             d(f("notes"), UiValue::Text(t.notes.clone())),
             d(f("group"), UiValue::Text(g.name.clone())),
             d(f("type"), UiValue::Text(kind_label(geo.kind).into())),
-            d(f("diameter"), UiValue::Number(geo.diameter)),
-            d(f("angle"), UiValue::Number(geo.angle_deg)),
-            d(f("tip_diameter"), UiValue::Number(geo.tip_diameter)),
-            d(f("tip_radius"), UiValue::Number(geo.tip_radius)),
-            d(f("corner_radius"), UiValue::Number(geo.corner_radius)),
-            d(f("flutes"), UiValue::Number(geo.flutes as f64)),
-            d(f("flute_length"), UiValue::Number(geo.flute_length)),
-            d(f("pass_depth"), UiValue::Number(c.pass_depth)),
-            d(f("stepover"), UiValue::Number(c.stepover)),
-            d(f("rpm"), UiValue::Number(c.rpm)),
-            d(f("feed"), UiValue::Number(c.feed)),
-            d(f("plunge_feed"), UiValue::Number(c.plunge_feed)),
-            d(f("chip_load"), UiValue::Number((t.tool_for(&material, &machine).chip_load().unwrap_or(0.0) * 10000.0).round() / 10000.0)),
-            d(f("number"), UiValue::Number(t.number_on(&machine).unwrap_or(0) as f64)),
+            d(f("units"), UiValue::Text(units_label(u).into())),
+            d(f("diameter"), len(geo.diameter)),
+            d(f("angle"), plain(geo.angle_deg)),
+            d(f("tip_diameter"), len(geo.tip_diameter)),
+            d(f("tip_radius"), len(geo.tip_radius)),
+            d(f("corner_radius"), len(geo.corner_radius)),
+            d(f("flutes"), plain(geo.flutes as f64)),
+            d(f("flute_length"), len(geo.flute_length)),
+            d(f("pass_depth"), len(c.pass_depth)),
+            d(f("stepover"), plain(c.stepover)),
+            d(f("rpm"), plain(c.rpm)),
+            d(f("feed"), feed(c.feed)),
+            d(f("plunge_feed"), feed(c.plunge_feed)),
+            d(f("chip_load"), UiValue::Number(shown_chip(t.tool_for(&material, &machine).chip_load().unwrap_or(0.0), u))),
+            d(f("number"), UiValue::Text(t.number_on(&machine).map(|n| n.to_string()).unwrap_or_default())),
         ]);
     }
     ui::set_data(PANEL, &data)?;
     Ok(())
 }
 
-fn geo_round(v: f64) -> f64 {
-    (v * 1000.0).round() / 1000.0
+/// A length (or a feed, per minute) in mm as shown in `u`: inches to 4 places (feeds to 1), mm to 3
+/// (feeds to whole mm).
+fn shown(mm: f64, u: setup::JobUnits, feed: bool) -> f64 {
+    let v = mm / u.mm();
+    let k = match (u, feed) {
+        (setup::JobUnits::In, false) => 10_000.0,
+        (setup::JobUnits::In, true) => 10.0,
+        (setup::JobUnits::Mm, false) => 1000.0,
+        (setup::JobUnits::Mm, true) => 1.0,
+    };
+    (v * k).round() / k
+}
+
+/// A number as the panel shows it: no trailing zeros (6.35, 0.25, 18000).
+fn num_text(v: f64) -> String {
+    format!("{v}")
+}
+
+/// A typed amount: a decimal (0.25, 0,25) or a fraction (1/4, 1 1/4), optionally followed by a
+/// unit (mm, in, inch, "). Returns the number and the unit it was given in, if any.
+pub fn parse_amount(text: &str) -> Option<(f64, Option<setup::JobUnits>)> {
+    let t = text.trim().to_lowercase().replace(',', ".");
+    let (num, unit) = if let Some(n) = t.strip_suffix("mm") {
+        (n, Some(setup::JobUnits::Mm))
+    } else if let Some(n) = t.strip_suffix("inches").or_else(|| t.strip_suffix("inch")).or_else(|| t.strip_suffix("in")).or_else(|| t.strip_suffix('"')) {
+        (n, Some(setup::JobUnits::In))
+    } else {
+        (t.as_str(), None)
+    };
+    let mut total = 0.0;
+    let mut any = false;
+    for part in num.split_whitespace() {
+        let v = match part.split_once('/') {
+            Some((a, b)) => {
+                let (a, b) = (a.parse::<f64>().ok()?, b.parse::<f64>().ok()?);
+                if b == 0.0 {
+                    return None;
+                }
+                a / b
+            }
+            None => part.parse::<f64>().ok()?,
+        };
+        total += v;
+        any = true;
+    }
+    (any && total.is_finite()).then_some((total, unit))
+}
+
+/// Chip load per tooth in `u`: 4 places in inches, 3 in mm.
+fn shown_chip(mm: f64, u: setup::JobUnits) -> f64 {
+    let k = if u == setup::JobUnits::In { 10_000.0 } else { 1000.0 };
+    (mm / u.mm() * k).round() / k
+}
+
+/// A diameter for the tool list: "0.250 in" or "6.000 mm".
+fn size_text(mm: f64, u: setup::JobUnits) -> String {
+    match u {
+        setup::JobUnits::In => format!("{:.3} in", mm / 25.4),
+        setup::JobUnits::Mm => format!("{mm:.3} mm"),
+    }
+}
+
+fn units_label(u: setup::JobUnits) -> &'static str {
+    match u {
+        setup::JobUnits::In => "Inches",
+        setup::JobUnits::Mm => "Millimetres",
+    }
 }
 
 /// Open the Tool Database panel. The library file is written the first time, from the starter set.
@@ -577,8 +648,15 @@ pub fn on_change(p: &Value) -> Result<Value, PluginError> {
         }
         (_, field) if field.starts_with("/tool/") => {
             let id = sel.clone().ok_or_else(|| bad("tool", "the library has no tools yet: use New tool"))?;
-            edit_field(&mut lib, &st, &id, &field["/tool/".len()..], value.unwrap_or(Value::Null))?;
-            prune(&mut lib);
+            // The panel sends every keystroke. A value not valid yet (0 on the way to 0.25) is not
+            // saved, and the field keeps what is being typed; leaving the field shows the saved value.
+            let ok = edit_field(&mut lib, &st, &id, &field["/tool/".len()..], value.unwrap_or(Value::Null)).is_ok() && {
+                prune(&mut lib);
+                lib.check().is_ok()
+            };
+            if !ok {
+                return Ok(json!({ "editing": sel, "kept": "not saved until it is a valid value" }));
+            }
             write(&lib)?;
         }
         _ => {}
@@ -589,7 +667,9 @@ pub fn on_change(p: &Value) -> Result<Value, PluginError> {
 
 fn edit_field(lib: &mut Library, st: &setup::Setup, id: &str, field: &str, v: Value) -> Result<(), PluginError> {
     let (material, machine) = context(lib, st);
-    let num = || v.as_f64().ok_or_else(|| bad(field, "must be a number"));
+    // Numbers arrive as text from the panel (so typing is never interrupted), or as numbers.
+    let amount = || v.as_f64().map(|n| (n, None)).or_else(|| v.as_str().and_then(parse_amount)).ok_or_else(|| bad(field, "must be a number"));
+    let num = || amount().map(|(n, _)| n);
     let text = || v.as_str().map(|s| s.trim().to_string()).unwrap_or_default();
     if field == "group" {
         let name = text();
@@ -604,6 +684,10 @@ fn edit_field(lib: &mut Library, st: &setup::Setup, id: &str, field: &str, v: Va
         return Ok(());
     }
     let t = lib.find_mut(id).ok_or_else(|| bad("tool", "that tool is no longer in the library"))?;
+    // Sizes and feeds are typed in the tool's own units; the library keeps mm.
+    let k = t.units().mm();
+    // A length in the tool's units, or in the unit typed after it (6mm, 1/4").
+    let len = || amount().map(|(v, u)| v * u.map_or(k, |u| u.mm()));
     // Cutting data for this material and machine: edited in place, or added for them.
     let cut = |t: &mut LibTool| -> usize {
         let eq = |a: &str, b: &str| a.eq_ignore_ascii_case(b);
@@ -617,22 +701,23 @@ fn edit_field(lib: &mut Library, st: &setup::Setup, id: &str, field: &str, v: Va
         }
     };
     match field {
+        "units" => t.units = Some(if text().eq_ignore_ascii_case("inches") { setup::JobUnits::In } else { setup::JobUnits::Mm }),
         "name" => t.name = text(),
         "notes" => t.notes = text(),
         "type" => {
             let l = text();
             t.geometry.kind = KINDS.iter().find(|(_, x)| x.eq_ignore_ascii_case(&l)).map(|(k, _)| *k).ok_or_else(|| bad("type", "unknown tool type"))?;
         }
-        "diameter" => t.geometry.diameter = num()?,
+        "diameter" => t.geometry.diameter = len()?,
         "angle" => t.geometry.angle_deg = num()?,
-        "tip_diameter" => t.geometry.tip_diameter = num()?,
-        "tip_radius" => t.geometry.tip_radius = num()?,
-        "corner_radius" => t.geometry.corner_radius = num()?,
+        "tip_diameter" => t.geometry.tip_diameter = len()?,
+        "tip_radius" => t.geometry.tip_radius = len()?,
+        "corner_radius" => t.geometry.corner_radius = len()?,
         "flutes" => t.geometry.flutes = num()?.round().max(1.0) as u32,
-        "flute_length" => t.geometry.flute_length = num()?,
+        "flute_length" => t.geometry.flute_length = len()?,
         "pass_depth" => {
             let i = cut(t);
-            t.cutting[i].pass_depth = num()?;
+            t.cutting[i].pass_depth = len()?;
         }
         "stepover" => {
             let i = cut(t);
@@ -644,11 +729,11 @@ fn edit_field(lib: &mut Library, st: &setup::Setup, id: &str, field: &str, v: Va
         }
         "feed" => {
             let i = cut(t);
-            t.cutting[i].feed = num()?;
+            t.cutting[i].feed = len()?;
         }
         "plunge_feed" => {
             let i = cut(t);
-            t.cutting[i].plunge_feed = num()?;
+            t.cutting[i].plunge_feed = len()?;
         }
         "number" => {
             let n = num()?.round();

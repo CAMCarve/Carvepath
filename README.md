@@ -95,7 +95,10 @@ The panel docks along the bottom, in four columns side by side:
   a tool's name, notes, group, type or number (`1/4" compression`, `T5`). **New tool**, **Copy** and **Delete** work on the tool being
   edited. New tools and copies take the next free
   tool number. Delete moves a tool to *Deleted tools*; deleting it from there removes it for good.
-- **Tool**: name, type, group (type a new group name to start a group) and tool number.
+- **Tool**: name, type, units, group (type a new group name to start a group) and tool number.
+  Each tool's sizes and feeds are shown and typed in its own units: millimetres or inches (a
+  tool named "1/4 in ..." starts in inches). Type decimals or fractions, with a unit to override
+  the tool's: `0.25`, `1/4`, `1 1/4`, `1/4"`, `6mm`.
 - **Geometry**: diameter, angle, tip diameter, tip radius, corner radius, flutes and flute length.
   End mill, ball nose, bull nose, tapered ball nose, V-bit, drill and thread mill shapes are
   modelled exactly, so 3D finishing and V-carving use the real cutter profile.

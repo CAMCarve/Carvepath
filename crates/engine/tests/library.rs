@@ -80,3 +80,15 @@ fn cuts_deeper_than_the_tool_reaches_are_flagged() {
     assert_eq!(notes.len(), 1, "{notes:?}");
     assert!(notes[0].contains("cuts 12.00 mm deep"), "{notes:?}");
 }
+
+#[test]
+fn a_tool_shows_its_own_units() {
+    use carvepath_engine::setup::JobUnits;
+    let lib = carvepath_engine::library::starter();
+    let quarter = lib.tools().find(|(_, t)| t.name == "1/4 in end mill").map(|(_, t)| t.clone()).unwrap();
+    assert_eq!(quarter.units(), JobUnits::In);
+    let six = lib.tools().find(|(_, t)| t.name == "6 mm end mill").map(|(_, t)| t.clone()).unwrap();
+    assert_eq!(six.units(), JobUnits::Mm);
+    let set = carvepath_engine::library::LibTool { units: Some(JobUnits::Mm), ..quarter };
+    assert_eq!(set.units(), JobUnits::Mm);
+}

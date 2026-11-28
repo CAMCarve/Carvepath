@@ -77,15 +77,31 @@ pub struct LibTool {
     pub geometry: Geometry,
     pub cutting: Vec<Cutting>,
     pub numbers: Vec<Number>,
+    /// The units its sizes and feeds are shown and typed in (the library keeps mm). Absent: worked
+    /// out from its name, so a "1/4 in" tool is in inches.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub units: Option<crate::setup::JobUnits>,
 }
 
 impl Default for LibTool {
     fn default() -> Self {
-        LibTool { id: String::new(), name: String::new(), notes: String::new(), geometry: Geometry::default(), cutting: Vec::new(), numbers: Vec::new() }
+        LibTool { id: String::new(), name: String::new(), notes: String::new(), geometry: Geometry::default(), cutting: Vec::new(), numbers: Vec::new(), units: None }
     }
 }
 
 impl LibTool {
+    /// The units its sizes and feeds are shown in: its own, else inches when its name says so.
+    pub fn units(&self) -> crate::setup::JobUnits {
+        self.units.unwrap_or_else(|| {
+            let n = format!(" {} ", self.name.to_lowercase());
+            if n.contains(" in ") || n.contains('"') || n.contains("inch") {
+                crate::setup::JobUnits::In
+            } else {
+                crate::setup::JobUnits::Mm
+            }
+        })
+    }
+
     /// The cutting data for a material on a machine: that pair, else that material on any machine,
     /// else the first entry, else defaults.
     pub fn cutting_for(&self, material: &str, machine: &str) -> Cutting {
@@ -266,6 +282,7 @@ pub fn starter() -> Library {
             cutting: cutting(&g, stepover),
             geometry: g,
             numbers: vec![Number { machine: MACHINE.to_string(), number }],
+            units: None,
         }
     };
     let em = |d: f64, fl: f64| Geometry { kind: ToolKind::EndMill, diameter: d, flutes: 2, flute_length: fl, ..Geometry::default() };
