@@ -40,6 +40,49 @@ fn num(p: &Value, key: &str, default: f64) -> Result<f64, PluginError> {
     }
 }
 
+/// A length field in mm: a number in the form's units (`k` mm each), or text the person typed:
+/// a decimal, a fraction or mixed number ("3/4", "1 1/2"), optionally with its unit ("19 mm",
+/// "3/4 in", `3/4"`), which then wins over the form's units.
+fn length_mm(p: &Value, key: &str, default_mm: f64, k: f64) -> Result<f64, PluginError> {
+    match p.get(key) {
+        None | Some(Value::Null) => Ok(default_mm),
+        Some(Value::String(t)) if t.trim().is_empty() => Ok(default_mm),
+        Some(Value::String(t)) => match tooldb::parse_amount(t) {
+            Some((v, Some(u))) => Ok(v * u.mm()),
+            Some((v, None)) => Ok(v * k),
+            None => Err(bad(key, format!("can't read \"{}\": type a number, a fraction such as 3/4, or add a unit (19 mm, 3/4 in)", t.trim()))),
+        },
+        Some(v) => v.as_f64().filter(|x| x.is_finite()).map(|x| x * k).ok_or_else(|| bad(key, "must be a number")),
+    }
+}
+
+/// A length for a text field, in `units`, with the unit written: "18 mm", "3/4 in", "1 1/2 in"
+/// (inches as a fraction when the value is a whole number of 64ths), else up to 4 decimals.
+fn length_text(mm: f64, units: setup::JobUnits) -> String {
+    let v = mm / units.mm();
+    let dec = |v: f64| {
+        let s = format!("{:.4}", (v * 10000.0).round() / 10000.0);
+        s.trim_end_matches('0').trim_end_matches('.').to_string()
+    };
+    match units {
+        setup::JobUnits::Mm => format!("{} mm", dec(v)),
+        setup::JobUnits::In => {
+            let n64 = (v * 64.0).round();
+            if (v * 64.0 - n64).abs() > 1e-6 || n64 == 0.0 || n64 % 64.0 == 0.0 {
+                return format!("{} in", dec(v));
+            }
+            let sign = if n64 < 0.0 { "-" } else { "" };
+            let n = n64.abs() as i64;
+            let (whole, mut num, mut den) = (n / 64, n % 64, 64);
+            while num % 2 == 0 {
+                num /= 2;
+                den /= 2;
+            }
+            if whole > 0 { format!("{sign}{whole} {num}/{den} in") } else { format!("{sign}{num}/{den} in") }
+        }
+    }
+}
+
 fn text<'a>(p: &'a Value, key: &str) -> Option<&'a str> {
     p.get(key).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty())
 }
@@ -761,7 +804,7 @@ fn job_setup_from(p: &Value, base: &setup::JobSetup) -> Result<setup::JobSetup, 
     let units: setup::JobUnits = choice(p, "units", &word(base.units), "mm, in")?;
     // Lengths come in the form's units and are kept in mm.
     let k = units.mm();
-    let len = |key: &str, mm: f64| -> Result<f64, PluginError> { Ok(num(p, key, mm / k)? * k) };
+    let len = |key: &str, mm: f64| length_mm(p, key, mm, k);
     let j = setup::JobSetup {
         job_type: choice(p, "job_type", &word(base.job_type), "single_sided, double_sided")?,
         units,
@@ -788,7 +831,7 @@ fn job_setup_from(p: &Value, base: &setup::JobSetup) -> Result<setup::JobSetup, 
 fn material_setup_from(p: &Value, job: &setup::JobSetup, base: &setup::MachineSetup) -> Result<(setup::JobSetup, setup::MachineSetup), PluginError> {
     let units: setup::JobUnits = choice(p, "units", &word(job.units), "mm, in")?;
     let k = units.mm();
-    let len = |key: &str, mm: f64| -> Result<f64, PluginError> { Ok(num(p, key, mm / k)? * k) };
+    let len = |key: &str, mm: f64| length_mm(p, key, mm, k);
     let j = setup::JobSetup {
         thickness: len("thickness", job.thickness)?,
         datum: choice(p, "xy_datum", &word(job.datum), "lower_left, lower_right, upper_left, upper_right, center")?,
@@ -941,8 +984,7 @@ impl exports::craft::plugin::dialog_provider::Guest for Plugin {
         let out = match entry.as_str() {
             "job-setup" => {
                 let j = s.job.unwrap_or_default();
-                let k = j.units.mm();
-                let l = |v: f64| d(json!((v / k * 10000.0).round() / 10000.0));
+                let l = |v: f64| d(json!(length_text(v, j.units)));
                 let mut o = json!({
                     "job_type": d(json!(word(j.job_type))), "units": d(json!(word(j.units))),
                     "width": l(j.width), "height": l(j.height), "thickness": l(j.thickness),
@@ -963,10 +1005,11 @@ impl exports::craft::plugin::dialog_provider::Guest for Plugin {
                 let k = j.units.mm();
                 let r = |v: f64| (v / k * 10000.0).round() / 10000.0;
                 let l = |v: f64| d(json!(r(v)));
+                let t = |v: f64| d(json!(length_text(v, j.units)));
                 let mut o = json!({
-                    "units": d(json!(word(j.units))), "thickness": l(j.thickness),
+                    "units": d(json!(word(j.units))), "thickness": t(j.thickness),
                     "xy_datum": d(json!(word(j.datum))), "use_offset": d(json!(j.use_offset)),
-                    "datum_offset_x": l(j.offset_x), "datum_offset_y": l(j.offset_y), "summary": d(json!(m.summary)),
+                    "datum_offset_x": t(j.offset_x), "datum_offset_y": t(j.offset_y), "summary": d(json!(m.summary)),
                     "z_zero": d(json!(word(j.z_zero))),
                     "model_position": d(json!(word(m.model_position))), "model_gap": l(m.model_gap),
                     "safe_z": l(m.safe_z), "plunge_gap": l(m.plunge_gap.unwrap_or(m.safe_z.min(2.0))),
@@ -1060,3 +1103,33 @@ impl exports::craft::plugin::entry::Guest for Plugin {
     }
 }
 export!(Plugin);
+
+#[cfg(test)]
+mod length_tests {
+    use super::*;
+    use setup::JobUnits::{In, Mm};
+
+    #[test]
+    fn setup_lengths_take_fractions_and_units() {
+        let p = json!({"a": "3/4", "b": "1 1/2", "c": "19 mm", "d": "3/4 in", "e": 0.75, "f": "", "g": "3/4x"});
+        let mm = |key: &str| length_mm(&p, key, 5.0, 25.4).unwrap();
+        assert!((mm("a") - 19.05).abs() < 1e-9);
+        assert!((mm("b") - 38.1).abs() < 1e-9);
+        assert!((mm("c") - 19.0).abs() < 1e-9, "a written unit wins over the job's");
+        assert!((mm("d") - 19.05).abs() < 1e-9);
+        assert!((mm("e") - 19.05).abs() < 1e-9);
+        assert_eq!(mm("f"), 5.0, "empty keeps the default");
+        assert!(length_mm(&p, "g", 5.0, 25.4).is_err());
+    }
+
+    #[test]
+    fn setup_lengths_show_with_their_unit() {
+        assert_eq!(length_text(19.05, In), "3/4 in");
+        assert_eq!(length_text(38.1, In), "1 1/2 in");
+        assert_eq!(length_text(25.4 * 24.0, In), "24 in");
+        assert_eq!(length_text(20.0, In), "0.7874 in");
+        assert_eq!(length_text(0.0, In), "0 in");
+        assert_eq!(length_text(18.0, Mm), "18 mm");
+        assert_eq!(length_text(12.7, Mm), "12.7 mm");
+    }
+}

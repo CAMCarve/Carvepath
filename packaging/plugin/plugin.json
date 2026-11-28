@@ -1,7 +1,7 @@
 {
   "id": "carvepath",
   "name": "Carvepath",
-  "version": "0.16.1",
+  "version": "0.16.2",
   "description": "Cut your SolidCraft designs on a CNC router: set up the job and tools, add toolpaths, and export G-code.",
   "capabilities": [
     "commands@0.2",
@@ -96,24 +96,21 @@
               "title": "Units"
             },
             "width": {
-              "type": "number",
-              "default": 300,
-              "description": "Width (X)",
-              "x-solidcraft-unit-from": "units",
+              "type": "string",
+              "default": "300",
+              "description": "Width (X): a number in the job's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
               "title": "Width (X)"
             },
             "height": {
-              "type": "number",
-              "default": 200,
-              "description": "Height (Y)",
-              "x-solidcraft-unit-from": "units",
+              "type": "string",
+              "default": "200",
+              "description": "Height (Y): a number in the job's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
               "title": "Height (Y)"
             },
             "thickness": {
-              "type": "number",
-              "default": 18,
-              "description": "Thickness (Z)",
-              "x-solidcraft-unit-from": "units",
+              "type": "string",
+              "default": "18",
+              "description": "Thickness (Z): a number in the job's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
               "title": "Thickness (Z)"
             },
             "z_zero": {
@@ -186,10 +183,9 @@
               "title": "Use offset"
             },
             "datum_offset_x": {
-              "type": "number",
-              "default": 0,
-              "description": "Offset X",
-              "x-solidcraft-unit-from": "units",
+              "type": "string",
+              "default": "0",
+              "description": "Offset X: a number in the job's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
               "x-solidcraft-visible-when": {
                 "field": "use_offset",
                 "eq": true
@@ -197,10 +193,9 @@
               "title": "Offset X"
             },
             "datum_offset_y": {
-              "type": "number",
-              "default": 0,
-              "description": "Offset Y",
-              "x-solidcraft-unit-from": "units",
+              "type": "string",
+              "default": "0",
+              "description": "Offset Y: a number in the job's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
               "x-solidcraft-visible-when": {
                 "field": "use_offset",
                 "eq": true
@@ -231,18 +226,16 @@
               "title": "Flip direction"
             },
             "material_x": {
-              "type": "number",
-              "default": 0,
-              "description": "Where the material's lower-left corner is in the design, X",
-              "x-solidcraft-unit-from": "units",
+              "type": "string",
+              "default": "0",
+              "description": "Where the material's lower-left corner is in the design, X: a number in the job's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
               "x-solidcraft-section": "Material Position in the Design",
               "title": "Corner X"
             },
             "material_y": {
-              "type": "number",
-              "default": 0,
-              "description": "Where the material's lower-left corner is in the design, Y",
-              "x-solidcraft-unit-from": "units",
+              "type": "string",
+              "default": "0",
+              "description": "Where the material's lower-left corner is in the design, Y: a number in the job's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
               "title": "Corner Y"
             },
             "resolution": {
@@ -318,11 +311,10 @@
               "x-solidcraft-section": "Material"
             },
             "thickness": {
-              "type": "number",
+              "type": "string",
               "title": "Thickness",
-              "default": 18,
-              "description": "Material thickness (shared with the Job Setup)",
-              "x-solidcraft-unit-from": "units"
+              "default": "18",
+              "description": "Material thickness (shared with the Job Setup): a number in the job's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)"
             },
             "xy_datum": {
               "type": "string",
@@ -365,22 +357,20 @@
               "description": "Move X0 Y0 from that point"
             },
             "datum_offset_x": {
-              "type": "number",
+              "type": "string",
               "title": "Offset X",
-              "default": 0,
-              "description": "X0 this far from the datum point",
-              "x-solidcraft-unit-from": "units",
+              "default": "0",
+              "description": "X0 this far from the datum point: a number in the job's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
               "x-solidcraft-visible-when": {
                 "field": "use_offset",
                 "eq": true
               }
             },
             "datum_offset_y": {
-              "type": "number",
+              "type": "string",
               "title": "Offset Y",
-              "default": 0,
-              "description": "Y0 this far from the datum point",
-              "x-solidcraft-unit-from": "units",
+              "default": "0",
+              "description": "Y0 this far from the datum point: a number in the job's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
               "x-solidcraft-visible-when": {
                 "field": "use_offset",
                 "eq": true
