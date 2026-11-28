@@ -1,7 +1,7 @@
 {
   "id": "carvepath",
   "name": "Carvepath",
-  "version": "0.14.7",
+  "version": "0.14.8",
   "description": "Cut your SolidCraft designs on a CNC router: set up the job and tools, add toolpaths, and export G-code.",
   "capabilities": [
     "commands@0.2",
@@ -251,17 +251,17 @@
               "oneOf": [
                 {
                   "const": "standard",
-                  "title": "Standard (fastest)",
+                  "title": "Standard (600pts - fastest)",
                   "x-solidcraft-icon": "icons/options/res-standard.svg"
                 },
                 {
                   "const": "high",
-                  "title": "High (slower)",
+                  "title": "High (960pts - slower)",
                   "x-solidcraft-icon": "icons/options/res-high.svg"
                 },
                 {
                   "const": "very_high",
-                  "title": "Very high (slowest)",
+                  "title": "Very high (1500pts - slowest)",
                   "x-solidcraft-icon": "icons/options/res-very-high.svg"
                 }
               ],
