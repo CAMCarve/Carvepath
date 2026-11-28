@@ -43,6 +43,7 @@
       "widget": {
        "group": [
         7,
+        16,
         8
        ]
       }
@@ -315,6 +316,22 @@
           "kind": "number",
           "choices": [],
           "on_change": null
+         }
+        ]
+       }
+      }
+     },
+     {
+      "widget": {
+       "form": {
+        "bind": "/find",
+        "fields": [
+         {
+          "key": "text",
+          "label": "Find",
+          "kind": "text",
+          "choices": [],
+          "on_change": "tool-database"
          }
         ]
        }

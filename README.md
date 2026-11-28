@@ -91,7 +91,8 @@ The panel docks along the bottom, in four columns side by side:
 
 - **The tool list**, in groups (End Mills, Ball Nose, Tapered Ball Nose, V-Bits, Engraving,
   Drills), with each tool's number and diameter. Click a tool to edit it: it is marked » in the
-  list. Click a group to fold it. **New tool**, **Copy** and **Delete** work on the tool being
+  list. Click a group to fold it. **Find** narrows the list as you type: every word must appear in
+  a tool's name, notes, group, type or number (`1/4" compression`, `T5`). **New tool**, **Copy** and **Delete** work on the tool being
   edited. New tools and copies take the next free
   tool number. Delete moves a tool to *Deleted tools*; deleting it from there removes it for good.
 - **Tool**: name, type, group (type a new group name to start a group) and tool number.
@@ -102,7 +103,9 @@ The panel docks along the bottom, in four columns side by side:
   with the chip load worked out (feed / (rpm × flutes)). Type a new material or machine name to
   add one; the choice is kept in the design.
 
-Each toolpath form has a **Library tool** field: type a tool number (`T7`) or name, and the tool's
+**Pocket** picks its tool from a dropdown of tool numbers (only the tools it can use), starting
+with the tool picked in the Tool Database panel: find and click a tool there, then open Pocket.
+The other toolpath forms have a **Library tool** field: type a tool number (`T7`) or name, and the tool's
 sizes, speeds and feeds fill the form, in the form's units. The field's hint lists the library's
 tools and says which one matched. G-code uses the library's tool number in `T.. M6` changes and
 names the tool in its comments. A Vectric `.vtdb` importer is planned.

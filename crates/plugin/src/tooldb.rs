@@ -165,6 +165,7 @@ pub fn form_defaults(entry: &str, values: &Value, units: setup::JobUnits, out: &
         listing.push_str(&item);
     }
     // A Tool dropdown of tool numbers: only the numbered tools this toolpath can use.
+    let mut chosen: Option<String> = None;
     if let Some(kinds) = choice_kinds(entry) {
         let mut numbers: Vec<u32> = tools.iter().filter(|(_, _, t)| kinds.contains(&t.kind)).filter_map(|(_, _, t)| t.number).filter(|n| (1..=TOOL_CHOICES).contains(n)).collect();
         numbers.sort_unstable();
@@ -174,10 +175,15 @@ pub fn form_defaults(entry: &str, values: &Value, units: setup::JobUnits, out: &
             out["tool"]["hint"] = json!(format!("No tool on {machine} in the Tool Database can cut this: add one there and give it a tool number"));
             return;
         }
-        out["tool"]["default"] = json!(choices[0]);
+        // The tool picked in the Tool Database panel, when this toolpath can use it.
+        let picked = selected().and_then(|id| tools.iter().find(|(tid, _, _)| *tid == id)).and_then(|(_, _, t)| t.number).map(|n| format!("T{n}"));
+        let default = picked.filter(|t| choices.contains(t)).unwrap_or_else(|| choices[0].clone());
+        out["tool"]["default"] = json!(default);
         out["tool"]["choices"] = json!(choices);
+        chosen = Some(default);
     }
-    let named = values.get("tool").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(String::from);
+    // The form's tool: as set, else the default just chosen.
+    let named = values.get("tool").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(String::from).or(chosen);
     let Some(named) = named else {
         out["tool"]["hint"] = json!(format!("Type a tool number or name. On {machine}: {listing}"));
         return;
@@ -370,6 +376,25 @@ fn next_rev() -> u64 {
     r
 }
 
+/// Per-user: the text in the panel's Find box.
+const FIND_KEY: &str = "panel-find";
+
+fn find_text() -> String {
+    user_storage::get(FIND_KEY).ok().flatten().and_then(|v| serde_json::from_str::<String>(&v).ok()).unwrap_or_default()
+}
+
+/// Words to look for: lower case, with 1/4" read as 1/4 in.
+fn find_words(text: &str) -> Vec<String> {
+    text.to_lowercase().replace('"', " in ").replace('\u{201d}', " in ").split_whitespace().map(String::from).collect()
+}
+
+/// Whether a tool matches every word: in its name, notes, group, type or number (T5).
+fn tool_matches(words: &[String], group: &str, t: &LibTool, machine: &str) -> bool {
+    let number = t.number_on(machine).map(|n| format!("t{n}")).unwrap_or_default();
+    let hay = format!("{} {} {} {} {}", t.name, t.notes, group, kind_label(t.geometry.kind), number).to_lowercase().replace('"', " in ");
+    words.iter().all(|w| hay.contains(w.as_str()))
+}
+
 /// A row id without its redraw counter.
 fn row_key(row: &str) -> &str {
     row.rsplit_once('#').map_or(row, |(k, _)| k)
@@ -394,11 +419,22 @@ fn refresh(lib: &Library, st: &setup::Setup, sel: Option<&str>) -> Result<(), Pl
     let (material, machine) = context(lib, st);
     let rev = next_rev();
     let folded = folded();
-    let mut data = vec![d("/context/material".into(), UiValue::Text(material.clone())), d("/context/machine".into(), UiValue::Text(machine.clone()))];
+    let find = find_text();
+    let words = find_words(&find);
+    let mut data = vec![
+        d("/context/material".into(), UiValue::Text(material.clone())),
+        d("/context/machine".into(), UiValue::Text(machine.clone())),
+        d("/find/text".into(), UiValue::Text(find.clone())),
+    ];
     let mut i = 0;
     for g in &lib.groups {
         let row = |i: usize, k: &str| format!("/tools/{i}/{k}");
-        let shut = folded.iter().any(|f| f == &g.name);
+        // While finding: only the matching tools, in every group, unfolded.
+        let tools: Vec<&LibTool> = g.tools.iter().filter(|t| words.is_empty() || tool_matches(&words, &g.name, t, &machine)).collect();
+        if tools.is_empty() && !words.is_empty() {
+            continue;
+        }
+        let shut = words.is_empty() && folded.iter().any(|f| f == &g.name);
         let label = if shut { format!("+ {} ({})", g.name, g.tools.len()) } else { format!("− {}", g.name) };
         data.push(d(row(i, "id"), UiValue::Text(format!("group:{}#{rev}", g.name))));
         data.push(d(row(i, "name"), UiValue::Text(label)));
@@ -407,7 +443,7 @@ fn refresh(lib: &Library, st: &setup::Setup, sel: Option<&str>) -> Result<(), Pl
         if shut {
             continue;
         }
-        for t in &g.tools {
+        for t in tools {
             let mark = if Some(t.id.as_str()) == sel { "» " } else { "" };
             data.push(d(row(i, "id"), UiValue::Text(format!("{}#{rev}", t.id))));
             data.push(d(row(i, "name"), UiValue::Text(format!("{mark}{}", t.name))));
@@ -516,6 +552,10 @@ pub fn on_change(p: &Value) -> Result<Value, PluginError> {
                     sel = Some(key.to_string());
                 }
             }
+        }
+        (_, "/find/text") => {
+            let v = value.as_ref().and_then(Value::as_str).unwrap_or_default().to_string();
+            user_storage::set(FIND_KEY, &json!(v).to_string())?;
         }
         (_, "/context/material") | (_, "/context/machine") => {
             let v = value.as_ref().and_then(Value::as_str).map(str::trim).unwrap_or_default().to_string();

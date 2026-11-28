@@ -1,7 +1,7 @@
 {
   "id": "carvepath",
   "name": "Carvepath",
-  "version": "0.15.1",
+  "version": "0.15.2",
   "description": "Cut your SolidCraft designs on a CNC router: set up the job and tools, add toolpaths, and export G-code.",
   "capabilities": [
     "commands@0.2",
@@ -952,7 +952,6 @@
             "tool": {
               "type": "string",
               "title": "Tool",
-              "default": "T1",
               "description": "A tool from the Tool Database, by its number on this machine; its sizes, speeds and feeds fill the settings below",
               "x-solidcraft-section": "Tool",
               "oneOf": [
@@ -3419,6 +3418,7 @@
                 "widget": {
                   "group": [
                     7,
+                    16,
                     8
                   ]
                 }
@@ -3691,6 +3691,22 @@
                         "kind": "number",
                         "choices": [],
                         "on_change": null
+                      }
+                    ]
+                  }
+                }
+              },
+              {
+                "widget": {
+                  "form": {
+                    "bind": "/find",
+                    "fields": [
+                      {
+                        "key": "text",
+                        "label": "Find",
+                        "kind": "text",
+                        "choices": [],
+                        "on_change": "tool-database"
                       }
                     ]
                   }
