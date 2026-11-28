@@ -1,7 +1,8 @@
 # Carvepath
 
-CNC router toolpaths for [SolidCraft](https://github.com/tangency-labs/solidcraft), as a plugin.
-Carvepath keeps a list of toolpaths in the design and writes them out as one G-code program.
+Cut your [SolidCraft](https://github.com/tangency-labs/solidcraft) designs on a CNC router: set up
+the job and tools, add toolpaths, and export G-code. Carvepath is a SolidCraft plugin; the toolpaths
+are kept in the design and written out as one G-code program.
 
 Carvepath is an independent project. It is not part of SolidCraft and is not endorsed by
 Tangency Labs or by any CAM vendor.

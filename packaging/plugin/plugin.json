@@ -1,8 +1,8 @@
 {
   "id": "carvepath",
   "name": "Carvepath",
-  "version": "0.14.6",
-  "description": "CNC router toolpaths kept in the design, with its job and material setup: V-carve, inlay, profile, pocket, drilling, chamfer, engraving, fluting, prism, thread milling, 3D roughing and finishing, photo V-carving.",
+  "version": "0.14.7",
+  "description": "Cut your SolidCraft designs on a CNC router: set up the job and tools, add toolpaths, and export G-code.",
   "capabilities": [
     "commands@0.2",
     "dialog@0.1",

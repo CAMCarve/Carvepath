@@ -1,8 +1,8 @@
 {
   "id": "carvepath-gcode",
   "name": "Carvepath G-code",
-  "version": "0.13.0",
-  "description": "Export G-code for the design's Carvepath toolpath list, 3D toolpaths included (or V-carve its sketches).",
+  "version": "0.13.1",
+  "description": "Write this design's Carvepath toolpaths as G-code for your CNC router.",
   "capabilities": [
     "formats@0.2",
     "commands@0.2"
