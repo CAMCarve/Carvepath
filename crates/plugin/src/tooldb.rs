@@ -131,8 +131,16 @@ const TOOL_CHOICES: u32 = 40;
 
 /// The tool types a form's Tool dropdown offers (forms whose Tool is a dropdown of numbers).
 fn choice_kinds(entry: &str) -> Option<&'static [ToolKind]> {
+    use ToolKind::*;
+    // As the engine's Kind::accepts.
     match entry {
-        "pocket" => Some(&[ToolKind::EndMill, ToolKind::BullNose]),
+        "v-carve" | "v-carve-inlay" | "chamfer" | "prism" | "photo-v-carve" => Some(&[VBit]),
+        "profile" | "pocket" => Some(&[EndMill, BullNose]),
+        "drilling" => Some(&[Drill, EndMill]),
+        "quick-engrave" => Some(&[VBit, EndMill]),
+        "fluting" => Some(&[BallNose, VBit, EndMill]),
+        "thread-milling" => Some(&[ThreadMill]),
+        "3d-roughing" | "3d-finishing" => Some(&[EndMill, BallNose, BullNose, TaperedBallNose]),
         _ => None,
     }
 }
@@ -172,7 +180,8 @@ pub fn form_defaults(entry: &str, values: &Value, units: setup::JobUnits, out: &
         numbers.dedup();
         let choices: Vec<String> = numbers.iter().map(|n| format!("T{n}")).collect();
         if choices.is_empty() {
-            out["tool"]["hint"] = json!(format!("No tool on {machine} in the Tool Database can cut this: add one there and give it a tool number"));
+            out["tool"]["choices"] = json!([]);
+            out["tool"]["hint"] = json!(format!("No tool on {machine} in the Tool Database can cut this: add one there and give it a tool number, or set the tool below"));
             return;
         }
         // The tool picked in the Tool Database panel, when this toolpath can use it.

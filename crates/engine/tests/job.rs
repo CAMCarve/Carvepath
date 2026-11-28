@@ -14,11 +14,12 @@ fn job_round_trips_through_json_and_computes() {
         name: "Letters".into(),
         sketch: "Lettering".into(),
         profiles: Vec::new(),
+        curves: Vec::new(),
         kind: Kind::Vcarve { params: p, v_tool: v_tool_for(&p, 1000.0, 300.0, 18000.0), clear_tool: clear_tool_for(&p, 800.0, 200.0, 18000.0) },
     });
     let em = Tool { diameter: 3.0, pass_depth: 2.0, ..Tool::default() };
-    job.upsert(ToolpathDef { name: job.fresh_name("Profile"), sketch: "Lettering".into(), profiles: Vec::new(), kind: Kind::Profile(ProfileParams { tool: em, depth: 4.0, ..ProfileParams::default() }) });
-    job.upsert(ToolpathDef { name: "Inlay".into(), sketch: "Lettering".into(), profiles: Vec::new(), kind: Kind::Inlay { inlay: InlayParams { pocket_depth: 3.0, start_depth: 1.5, male_depth: 3.0, margin: 3.0 }, params: p, v_tool: v_tool_for(&p, 1000.0, 300.0, 18000.0), clear_tool: None, part: InlayPart::Female } });
+    job.upsert(ToolpathDef { name: job.fresh_name("Profile"), sketch: "Lettering".into(), profiles: Vec::new(), curves: Vec::new(), kind: Kind::Profile(ProfileParams { tool: em, depth: 4.0, ..ProfileParams::default() }) });
+    job.upsert(ToolpathDef { name: "Inlay".into(), sketch: "Lettering".into(), profiles: Vec::new(), curves: Vec::new(), kind: Kind::Inlay { inlay: InlayParams { pocket_depth: 3.0, start_depth: 1.5, male_depth: 3.0, margin: 3.0 }, params: p, v_tool: v_tool_for(&p, 1000.0, 300.0, 18000.0), clear_tool: None, part: InlayPart::Female } });
     let json = serde_json::to_string(&job).unwrap();
     assert!(json.contains(r#""type":"profile""#) && json.contains(r#""type":"vcarve""#));
     let back: Job = serde_json::from_str(&json).unwrap();
@@ -53,7 +54,7 @@ fn partial_settings_fill_from_defaults() {
 fn list_editing() {
     let mut job = Job::default();
     for n in ["A", "B", "C"] {
-        job.upsert(ToolpathDef { name: n.into(), sketch: "S".into(), profiles: Vec::new(), kind: Kind::Drill(DrillParams::default()) });
+        job.upsert(ToolpathDef { name: n.into(), sketch: "S".into(), profiles: Vec::new(), curves: Vec::new(), kind: Kind::Drill(DrillParams::default()) });
     }
     assert!(job.move_to("C", 0));
     assert!(job.remove("B"));
@@ -65,7 +66,7 @@ fn list_editing() {
 #[test]
 fn to_machine_needs_an_xy_plane() {
     let sketch = ob();
-    let def = ToolpathDef { name: "P".into(), sketch: "Lettering".into(), profiles: Vec::new(), kind: Kind::Chamfer(ChamferParams::default()) };
+    let def = ToolpathDef { name: "P".into(), sketch: "Lettering".into(), profiles: Vec::new(), curves: Vec::new(), kind: Kind::Chamfer(ChamferParams::default()) };
     let mut ops = compute(&def, &sketch).unwrap();
     let before = ops[0].passes[0].moves[0].to;
     to_machine(&mut ops, [100.0, 50.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]).unwrap();
@@ -83,6 +84,7 @@ fn inlay_plug_needs_a_clearing_tool_and_then_clears_its_background() {
         name: "Plug".into(),
         sketch: "Lettering".into(),
         profiles: Vec::new(),
+        curves: Vec::new(),
         kind: Kind::Inlay { inlay: inlay.clone(), params, v_tool: v_tool_for(&params, 1000.0, 300.0, 18000.0), clear_tool: clear, part: InlayPart::Male },
     };
     let e = compute(&def(p, None), &sketch).unwrap_err();
@@ -131,6 +133,7 @@ fn picked_profiles_pocket_only_those() {
         name: "Pocket".into(),
         sketch: "Lettering".into(),
         profiles,
+        curves: Vec::new(),
         kind: Kind::Pocket(PocketParams { tool: em.clone(), depth: 1.0, ..PocketParams::default() }),
     };
     let all: usize = compute(&def(Vec::new()), &sketch).unwrap().iter().map(|o| o.passes.len()).sum();
@@ -139,4 +142,52 @@ fn picked_profiles_pocket_only_those() {
     assert!(one > 0 && one < all, "one {one} all {all}");
     let e = compute(&def(vec![999]), &sketch).unwrap_err();
     assert!(e.0.contains("no longer in sketch"), "{}", e.0);
+}
+
+/// A board outline drawn around two 25 mm squares, in one sketch.
+fn squares_in_a_board() -> carvepath_engine::Sketch {
+    let line = |id: &str, a: [f64; 2], b: [f64; 2]| format!(r#"{{"id":"{id}","type":"line","start_at":[{},{}],"end_at":[{},{}]}}"#, a[0], a[1], b[0], b[1]);
+    let rect = |p: &str, x0: f64, y0: f64, x1: f64, y1: f64| {
+        vec![
+            line(&format!("{p}1"), [x0, y0], [x1, y0]),
+            line(&format!("{p}2"), [x1, y0], [x1, y1]),
+            line(&format!("{p}3"), [x1, y1], [x0, y1]),
+            line(&format!("{p}4"), [x0, y1], [x0, y0]),
+        ]
+    };
+    let mut curves = rect("b", 0.0, 0.0, 300.0, 250.0);
+    curves.extend(rect("s", 25.0, 25.0, 50.0, 50.0));
+    curves.extend(rect("t", 75.0, 25.0, 100.0, 50.0));
+    let json = format!(
+        r#"{{"name":"Sketch1","curves":[{}],"profiles":[
+            {{"index":0,"curves":["b1","b2","b3","b4"],"holes":[["s1","s2","s3","s4"],["t1","t2","t3","t4"]]}},
+            {{"index":1,"curves":["s1","s2","s3","s4"],"holes":[]}},
+            {{"index":2,"curves":["t1","t2","t3","t4"],"holes":[]}}]}}"#,
+        curves.join(",")
+    );
+    parse_sketch(&json).unwrap()
+}
+
+#[test]
+fn an_outside_profile_of_a_picked_square_runs_outside_it() {
+    let sketch = squares_in_a_board();
+    let em = Tool { diameter: 6.35, pass_depth: 6.0, ..Tool::default() };
+    let def = ToolpathDef {
+        name: "Square".into(),
+        sketch: "Sketch1".into(),
+        profiles: vec![1],
+        curves: Vec::new(),
+        kind: Kind::Profile(ProfileParams { tool: em, depth: 6.0, side: Side::Outside, ..ProfileParams::default() }),
+    };
+    let ops = compute(&def, &sketch).unwrap();
+    let cuts: Vec<[f64; 3]> = ops.iter().flat_map(|o| o.passes.iter()).flat_map(|p| p.moves.iter()).filter(|m| !m.rapid && m.to[2] < -0.01).map(|m| m.to).collect();
+    assert!(!cuts.is_empty());
+    for p in &cuts {
+        // The cutter's centre is a radius outside the square, and nowhere near the board's edge
+        // or the other square.
+        let dx = (25.0 - p[0]).max(p[0] - 50.0).max(0.0);
+        let dy = (25.0 - p[1]).max(p[1] - 50.0).max(0.0);
+        assert!(dx.hypot(dy) > 3.1, "cut closer than the cutter's radius to the square at {p:?}");
+        assert!(p[0] > 15.0 && p[0] < 60.0 && p[1] > 15.0 && p[1] < 60.0, "cut away from the picked square at {p:?}");
+    }
 }

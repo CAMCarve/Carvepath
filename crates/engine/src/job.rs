@@ -150,8 +150,35 @@ pub struct ToolpathDef {
     /// closed profile of the sketch, counters of letters left out.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub profiles: Vec<usize>,
+    /// Sketch curves picked to cut, by id (open lines for Fluting and Quick Engrave).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub curves: Vec<String>,
     #[serde(flatten)]
     pub kind: Kind,
+}
+
+impl ToolpathDef {
+    /// The sketch as this toolpath sees it: only the picked profiles and curves (with each
+    /// profile's holes), or the whole sketch when nothing was picked.
+    pub fn picked(&self, sketch: &Sketch) -> Result<Sketch, Error> {
+        if self.profiles.is_empty() && self.curves.is_empty() {
+            return Ok(sketch.clone());
+        }
+        let gone = || Error(format!("{}: a picked shape is no longer in sketch '{}' (it was edited): edit the toolpath and pick again", self.name, sketch.name));
+        let mut keep: std::collections::BTreeSet<String> = self.curves.iter().cloned().collect();
+        let mut profiles = Vec::new();
+        for i in &self.profiles {
+            let p = sketch.profiles.iter().find(|p| p.index == *i).ok_or_else(gone)?;
+            keep.extend(p.curves.iter().cloned());
+            keep.extend(p.holes.iter().flatten().cloned());
+            profiles.push(p.clone());
+        }
+        if self.curves.iter().any(|c| !sketch.curves.iter().any(|x| &x.id == c)) {
+            return Err(gone());
+        }
+        let curves = sketch.curves.iter().filter(|c| keep.contains(&c.id)).cloned().collect();
+        Ok(Sketch { name: sketch.name.clone(), curves, profiles })
+    }
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
@@ -202,6 +229,9 @@ impl Job {
 
 /// Compute one toolpath's operations from its sketch (sketch-plane mm).
 pub fn compute(def: &ToolpathDef, sketch: &Sketch) -> Result<Vec<Operation>, Error> {
+    // Only what was picked, for every kind of toolpath.
+    let picked = def.picked(sketch)?;
+    let sketch = &picked;
     let step = 0.15;
     let named = |mut ops: Vec<Operation>| {
         for o in &mut ops {

@@ -106,11 +106,19 @@ The panel docks along the bottom, in four columns side by side:
   with the chip load worked out (feed / (rpm × flutes)). Type a new material or machine name to
   add one; the choice is kept in the design.
 
-**Pocket** picks its tool from a dropdown of tool numbers (only the tools it can use), starting
-with the tool picked in the Tool Database panel: find and click a tool there, then open Pocket.
-The other toolpath forms have a **Library tool** field: type a tool number (`T7`) or name, and the tool's
-sizes, speeds and feeds fill the form, in the form's units. The field's hint lists the library's
-tools and says which one matched. G-code uses the library's tool number in `T.. M6` changes and
+Every toolpath form is laid out the same way:
+
+1. **What to cut**, picked in the view: closed profiles (Profile, Pocket, V-carve, Inlay, Chamfer,
+   Prism), circles (Drilling, Thread Milling), lines (Fluting), or both (Quick Engrave); a body for
+   3D toolpaths. Only what is picked is cut, each shape with its own holes, whatever else is in the
+   sketch.
+2. **Tool**: a dropdown of tool numbers, only the Tool Database's tools this toolpath can use,
+   starting with the tool picked in the Tool Database panel. Its hint names the tool.
+3. **Tool settings**: the tool's sizes, speeds and feeds, filled from the library; change one to
+   override it for this toolpath. The heading folds away.
+4. The toolpath's own settings, then its name.
+
+Lengths and feeds are in the Job Setup's units. G-code uses the library's tool number in `T.. M6` changes and
 names the tool in its comments. A Vectric `.vtdb` importer is planned.
 
 ## Build

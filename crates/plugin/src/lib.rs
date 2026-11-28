@@ -480,7 +480,7 @@ fn save_image_toolpath(entry: &str, p: &Value) -> Result<Value, PluginError> {
     let mut job = read_job()?;
     let name = text(p, "name").map(String::from).unwrap_or_else(|| job.fresh_name(kind.label()));
     let g = read_image(&place, &job, &name)?;
-    let def = ToolpathDef { name: name.clone(), sketch: place.image.clone(), profiles: Vec::new(), kind };
+    let def = ToolpathDef { name: name.clone(), sketch: place.image.clone(), profiles: Vec::new(), curves: Vec::new(), kind };
     let mut st = read_setup()?;
     if let Some(img) = match &def.kind { Kind::Roughing3d(r) => r.image.as_ref(), Kind::Finishing3d(f) => f.image.as_ref(), _ => None } {
         record_model_thickness(&mut st, img.depth)?;
@@ -539,6 +539,10 @@ fn relief_source(p: &Value) -> Result<ReliefSource, PluginError> {
 
 /// The body to machine: the one named, else the only visible body.
 fn pick_body(p: &Value) -> Result<String, PluginError> {
+    // A body picked in the view: [{type: body, name}].
+    if let Some(n) = p.get("body").and_then(Value::as_array).and_then(|a| a.first()).and_then(|b| b["name"].as_str()).filter(|n| !n.is_empty()) {
+        return Ok(n.to_string());
+    }
     if let Some(n) = text(p, "body") {
         return Ok(n.to_string());
     }
@@ -583,7 +587,7 @@ fn save_relief(entry: &str, p: &Value) -> Result<Value, PluginError> {
     setup::lower_model(&mut hm, gap);
     let mut job = read_job()?;
     let name = text(p, "name").map(String::from).unwrap_or_else(|| job.fresh_name(kind.label()));
-    let def = ToolpathDef { name: name.clone(), sketch: body.clone(), profiles: Vec::new(), kind };
+    let def = ToolpathDef { name: name.clone(), sketch: body.clone(), profiles: Vec::new(), curves: Vec::new(), kind };
     let ops = compute_relief(&def, &hm).map_err(|e| bad("settings", e.to_string()))?;
     job.upsert(def.clone());
     write_job(&job)?;
@@ -616,29 +620,39 @@ fn save_relief(entry: &str, p: &Value) -> Result<Value, PluginError> {
 
 /// The profiles picked in the view (`profiles`, from a selection field): their sketch and their
 /// indices in it. All must be in one sketch.
-fn picked_profiles(p: &Value) -> Result<(Option<Value>, Vec<usize>), PluginError> {
-    let Some(picks) = p.get("profiles").and_then(Value::as_array).filter(|a| !a.is_empty()) else { return Ok((None, Vec::new())) };
+fn picked_profiles(p: &Value) -> Result<(Option<Value>, Vec<usize>, Vec<String>), PluginError> {
+    let Some(picks) = p.get("profiles").and_then(Value::as_array).filter(|a| !a.is_empty()) else { return Ok((None, Vec::new(), Vec::new())) };
     let mut sketch: Option<Value> = None;
     let mut indices = Vec::new();
+    let mut curves = Vec::new();
     for pick in picks {
-        let (Some(sk), Some(i)) = (pick.get("sketch").filter(|v| !v.is_null()), pick.get("index").and_then(Value::as_u64)) else {
-            return Err(bad("profiles", "pick closed profiles of a sketch"));
+        let Some(sk) = pick.get("sketch").filter(|v| !v.is_null()) else {
+            return Err(bad("profiles", "pick shapes in a sketch"));
         };
         match &sketch {
-            Some(s) if s != sk => return Err(bad("profiles", "the picked profiles are in different sketches: pick them in one sketch")),
+            Some(s) if s != sk => return Err(bad("profiles", "the picks are in different sketches: pick them in one sketch")),
             _ => sketch = Some(sk.clone()),
         }
-        if !indices.contains(&(i as usize)) {
-            indices.push(i as usize);
+        // A closed profile ({type: profile, index}) or a sketch curve ({type: external_sketch_curve, id}).
+        if let Some(i) = pick.get("index").and_then(Value::as_u64) {
+            if !indices.contains(&(i as usize)) {
+                indices.push(i as usize);
+            }
+        } else if let Some(id) = pick.get("id").and_then(Value::as_str) {
+            if !curves.iter().any(|c| c == id) {
+                curves.push(id.to_string());
+            }
+        } else {
+            return Err(bad("profiles", "pick closed profiles or lines of a sketch"));
         }
     }
-    Ok((sketch, indices))
+    Ok((sketch, indices, curves))
 }
 
 /// Create or replace one toolpath in the design's list.
 fn save_toolpath(entry: &str, p: &Value) -> Result<Value, PluginError> {
     let kind = kind_for(entry, p)?;
-    let (picked_sketch, profiles) = picked_profiles(p)?;
+    let (picked_sketch, profiles, curves) = picked_profiles(p)?;
     let sketch_ref = match picked_sketch {
         Some(s) => s,
         None => pick_sketch(p, matches!(entry, "drill" | "quick-engrave" | "fluting" | "thread-milling"))?,
@@ -647,7 +661,7 @@ fn save_toolpath(entry: &str, p: &Value) -> Result<Value, PluginError> {
     let sketch = parse_sketch(&inspected.to_string()).map_err(|e| bad("sketch", e.to_string()))?;
     let mut job = read_job()?;
     let name = text(p, "name").map(String::from).unwrap_or_else(|| job.fresh_name(kind.label()));
-    let def = ToolpathDef { name: name.clone(), sketch: sketch.name.clone(), profiles, kind };
+    let def = ToolpathDef { name: name.clone(), sketch: sketch.name.clone(), profiles, curves, kind };
     // Compute now: it checks the settings against the geometry before saving.
     let ops = compute(&def, &sketch).map_err(|e| bad("settings", e.to_string()))?;
     job.upsert(def);
@@ -728,7 +742,10 @@ fn write_setup(s: &setup::Setup) -> Result<(), PluginError> {
 /// An enum's name as the forms spell it.
 /// Toolpath forms that pick their profiles in the view, choose a library tool by number and work
 /// in the Job Setup's units (no Units choice of their own).
-const JOB_UNITS_FORMS: &[&str] = &["pocket"];
+const JOB_UNITS_FORMS: &[&str] = &[
+    "v-carve", "v-carve-inlay", "profile", "pocket", "drilling", "chamfer", "quick-engrave", "fluting", "prism", "thread-milling",
+    "3d-roughing", "3d-finishing", "photo-v-carve",
+];
 
 fn word<T: serde::Serialize>(v: T) -> String {
     serde_json::to_value(v).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default()
@@ -965,9 +982,18 @@ impl exports::craft::plugin::dialog_provider::Guest for Plugin {
             _ if units_table::FIELDS.iter().any(|f| f.0 == entry) => {
                 let u = s.job.map_or(setup::JobUnits::Mm, |j| j.units);
                 let mut o = json!({ "units": d(json!(word(u))) });
-                // Forms laid out as Pocket is: the job's units, not a choice of their own.
+                // Forms laid out as Pocket is: the job's units, not a choice of their own, with
+                // their lengths' and feeds' defaults in those units.
                 if JOB_UNITS_FORMS.contains(&entry.as_str()) {
                     o["units"] = json!({ "default": word(u), "value": word(u), "visible": false });
+                    if u == setup::JobUnits::In {
+                        for (e, field, mm, feed) in units_table::FIELDS {
+                            if *e == entry && *mm != 0.0 {
+                                let k = if *feed { 10.0 } else { 10_000.0 };
+                                o[*field] = json!({ "default": (mm / 25.4 * k).round() / k });
+                            }
+                        }
+                    }
                 }
                 // The named library tool's sizes, speeds and feeds.
                 tooldb::form_defaults(&entry, &values, u, &mut o);

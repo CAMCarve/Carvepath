@@ -58,8 +58,9 @@ def main():
                     v["x-solidcraft-unit-from"] = "units"
                 v["description"] = d
                 mm = v.get("default", 0)
-                if mm:
-                    v["x-solidcraft-defaults"] = [{"when": {"field": "units", "eq": "in"}, "value": inches(mm, u == "feed")}]
+                # Inch defaults come from the dialog hook (the form takes the Job Setup's units),
+                # which keeps the manifest under SolidCraft's 64 KiB.
+                v.pop("x-solidcraft-defaults", None)
                 rows.append((e["name"], k, float(mm), u == "feed"))
             out[k] = v
         sch["properties"] = out
