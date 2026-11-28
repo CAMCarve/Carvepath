@@ -106,11 +106,6 @@
           "unit": null
          },
          {
-          "key": "number",
-          "label": "No.",
-          "unit": null
-         },
-         {
           "key": "diameter",
           "label": "Diameter",
           "unit": null

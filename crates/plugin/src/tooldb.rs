@@ -439,19 +439,20 @@ fn refresh(lib: &Library, st: &setup::Setup, sel: Option<&str>) -> Result<(), Pl
         data.push(d(row(i, "id"), UiValue::Text(format!("group:{}#{rev}", g.name))));
         data.push(d(row(i, "name"), UiValue::Text(label)));
         data.push(d(row(i, "indent"), UiValue::Integer(0)));
+        // Rows are reused from one redraw to the next: a group row clears what a tool row left.
+        data.push(d(row(i, "diameter"), UiValue::Text(String::new())));
         i += 1;
         if shut {
             continue;
         }
         for t in tools {
             let mark = if Some(t.id.as_str()) == sel { "» " } else { "" };
+            // The tool number leads the name: the table's columns share its width equally.
+            let number = t.number_on(&machine).map(|n| format!("T{n}  ")).unwrap_or_default();
             data.push(d(row(i, "id"), UiValue::Text(format!("{}#{rev}", t.id))));
-            data.push(d(row(i, "name"), UiValue::Text(format!("{mark}{}", t.name))));
+            data.push(d(row(i, "name"), UiValue::Text(format!("{mark}{number}{}", t.name))));
             data.push(d(row(i, "indent"), UiValue::Integer(1)));
             data.push(d(row(i, "diameter"), UiValue::Text(size_text(t.geometry.diameter, t.units()))));
-            if let Some(n) = t.number_on(&machine) {
-                data.push(d(row(i, "number"), UiValue::Text(format!("T{n}"))));
-            }
             i += 1;
         }
     }
