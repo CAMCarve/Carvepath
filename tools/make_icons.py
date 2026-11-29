@@ -497,7 +497,7 @@ def job_setup():
 
 def machine_setup():
     """A gantry router over the material: the machine and its moves."""
-    ic, g = Icon("Material Setup"), Iso(cx=32, cy=24, s=26, t=6)
+    ic, g = Icon("Machine Setup"), Iso(cx=32, cy=24, s=26, t=6)
     slab(ic, g)
     slab_lines(ic, g)
     # Uprights at either end, a beam across, and the spindle hanging from it.

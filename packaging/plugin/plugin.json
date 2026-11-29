@@ -1,7 +1,7 @@
 {
   "id": "carvepath",
   "name": "Carvepath",
-  "version": "0.16.6",
+  "version": "0.17.0",
   "description": "Cut your SolidCraft designs on a CNC router: set up the job and tools, add toolpaths, and export G-code.",
   "capabilities": [
     "commands@0.2",
@@ -238,6 +238,31 @@
               "description": "Where the material's lower-left corner is in the design, Y: a number in the job's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
               "title": "Corner Y"
             },
+            "model_position": {
+              "type": "string",
+              "title": "Position",
+              "default": "gap_above",
+              "oneOf": [
+                {
+                  "const": "gap_above",
+                  "title": "Gap above model",
+                  "x-solidcraft-icon": "icons/options/gap-above.svg"
+                },
+                {
+                  "const": "gap_below",
+                  "title": "Gap below model",
+                  "x-solidcraft-icon": "icons/options/gap-below.svg"
+                }
+              ],
+              "description": "Place 3D models by the gap above them or below them",
+              "x-solidcraft-section": "Model Position in Material"
+            },
+            "model_gap": {
+              "type": "string",
+              "title": "Gap",
+              "default": "0",
+              "description": "The gap above or below the model: a number in the job's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)"
+            },
             "resolution": {
               "type": "string",
               "default": "standard",
@@ -307,125 +332,7 @@
                   "title": "in"
                 }
               ],
-              "description": "Units for this form (the Job Setup's, unless changed here)",
-              "x-solidcraft-section": "Material"
-            },
-            "thickness": {
-              "type": "string",
-              "title": "Thickness",
-              "default": "18",
-              "description": "Material thickness (shared with the Job Setup): a number in the job's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)"
-            },
-            "xy_datum": {
-              "type": "string",
-              "title": "XY datum",
-              "default": "lower_left",
-              "oneOf": [
-                {
-                  "const": "lower_left",
-                  "title": "Lower left corner",
-                  "x-solidcraft-icon": "icons/options/datum-lower-left.svg"
-                },
-                {
-                  "const": "lower_right",
-                  "title": "Lower right corner",
-                  "x-solidcraft-icon": "icons/options/datum-lower-right.svg"
-                },
-                {
-                  "const": "upper_left",
-                  "title": "Upper left corner",
-                  "x-solidcraft-icon": "icons/options/datum-upper-left.svg"
-                },
-                {
-                  "const": "upper_right",
-                  "title": "Upper right corner",
-                  "x-solidcraft-icon": "icons/options/datum-upper-right.svg"
-                },
-                {
-                  "const": "center",
-                  "title": "Center",
-                  "x-solidcraft-icon": "icons/options/datum-center.svg"
-                }
-              ],
-              "description": "Where X0 Y0 is on the material (shared with the Job Setup)",
-              "x-solidcraft-section": "XY Datum"
-            },
-            "use_offset": {
-              "type": "boolean",
-              "title": "Use offset",
-              "default": false,
-              "description": "Move X0 Y0 from that point"
-            },
-            "datum_offset_x": {
-              "type": "string",
-              "title": "Offset X",
-              "default": "0",
-              "description": "X0 this far from the datum point: a number in the job's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
-              "x-solidcraft-visible-when": {
-                "field": "use_offset",
-                "eq": true
-              }
-            },
-            "datum_offset_y": {
-              "type": "string",
-              "title": "Offset Y",
-              "default": "0",
-              "description": "Y0 this far from the datum point: a number in the job's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
-              "x-solidcraft-visible-when": {
-                "field": "use_offset",
-                "eq": true
-              }
-            },
-            "summary": {
-              "type": "boolean",
-              "title": "Show detailed summary in the Toolpaths list",
-              "default": false,
-              "description": "The Toolpaths list starts with the material and setup"
-            },
-            "z_zero": {
-              "type": "string",
-              "title": "Z zero",
-              "default": "surface",
-              "oneOf": [
-                {
-                  "const": "surface",
-                  "title": "Material surface",
-                  "x-solidcraft-icon": "icons/options/z-surface.svg"
-                },
-                {
-                  "const": "bed",
-                  "title": "Machine bed",
-                  "x-solidcraft-icon": "icons/options/z-bed.svg"
-                }
-              ],
-              "description": "Where Z0 is for the side being cut (shared with the Job Setup)",
-              "x-solidcraft-section": "Side Z-Zero (Top)"
-            },
-            "model_position": {
-              "type": "string",
-              "title": "Position",
-              "default": "gap_above",
-              "oneOf": [
-                {
-                  "const": "gap_above",
-                  "title": "Gap above model",
-                  "x-solidcraft-icon": "icons/options/gap-above.svg"
-                },
-                {
-                  "const": "gap_below",
-                  "title": "Gap below model",
-                  "x-solidcraft-icon": "icons/options/gap-below.svg"
-                }
-              ],
-              "description": "Place 3D models by the gap above them or below them",
-              "x-solidcraft-section": "Model Position in Material"
-            },
-            "model_gap": {
-              "type": "number",
-              "title": "Gap",
-              "default": 0,
-              "description": "The gap above or below the model",
-              "x-solidcraft-unit-from": "units"
+              "description": "The job's units (from the Job Setup)"
             },
             "safe_z": {
               "type": "number",
@@ -472,7 +379,7 @@
             },
             "output_units": {
               "type": "string",
-              "title": "Output units",
+              "title": "G-code units",
               "default": "mm",
               "oneOf": [
                 {
@@ -484,7 +391,7 @@
                   "title": "Inches (G20)"
                 }
               ],
-              "description": "Units the G-code is written in",
+              "description": "Units the G-code is written in; the Job Setup's units are what you type sizes in",
               "x-solidcraft-section": "Post Processor"
             },
             "tool_change": {
@@ -538,11 +445,11 @@
         "slots": [
           {
             "kind": "ribbon",
-            "name": "Material Setup"
+            "name": "Machine Setup"
           },
           {
             "kind": "menu",
-            "name": "Material Setup"
+            "name": "Machine Setup"
           }
         ]
       },
@@ -3888,6 +3795,12 @@
               "default": 1,
               "description": "New position in the list (move)",
               "title": "Position"
+            },
+            "summary": {
+              "type": "boolean",
+              "title": "Show the material and setup above the list",
+              "default": false,
+              "description": "Start the list with the Job Setup's material and the Machine Setup's heights and home"
             }
           },
           "x-solidcraft-icon": "icons/toolpaths.svg"

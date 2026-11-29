@@ -629,7 +629,7 @@ fn save_relief(entry: &str, p: &Value) -> Result<Value, PluginError> {
     let (src, tool_d) = kind.relief().map(|(s, d)| (s.clone(), d)).ok_or_else(|| bad("body", "this toolpath is not made from a body"))?;
     let rm = read_model(&body, &src, tool_d)?;
     let (mut hm, top) = (rm.map, rm.top);
-    // The Material Setup's model position lowers the model in the material.
+    // The Job Setup's model position lowers the model in the material.
     let mut st = read_setup()?;
     record_model_thickness(&mut st, setup::model_depth(&hm) - src.top_offset)?;
     let gap = setup::gap_for_map(&hm, src.top_offset, &st);
@@ -763,9 +763,9 @@ fn manage(p: &Value) -> Result<Value, PluginError> {
         }
         _ => return Err(bad("action", "must be list, remove, move or clear")),
     }
-    // The Material Setup's "show detailed summary": the setup above the list.
+    // "Show the material and setup above the list".
     let st = read_setup()?;
-    let summary = if st.machine.is_some_and(|m| m.summary) { setup_summary(&st) } else { Value::Null };
+    let summary = if flag(p, "summary", false) { setup_summary(&st) } else { Value::Null };
     Ok(json!({
         "setup": summary,
         "note": note,
@@ -821,31 +821,20 @@ fn job_setup_from(p: &Value, base: &setup::JobSetup) -> Result<setup::JobSetup, 
         zero_same_side: flag(p, "zero_same_side", base.zero_same_side),
         flip: choice(p, "flip", &word(base.flip), "end_over_end, side_over_side")?,
         resolution: choice(p, "resolution", &word(base.resolution), "standard, high, very_high")?,
+        model_position: Some(choice(p, "model_position", &word(base.model_position.unwrap_or_default()), "gap_above, gap_below")?),
+        model_gap: Some(len("model_gap", base.model_gap.unwrap_or(0.0))?),
     };
     j.check().map_err(|e| bad("material", e))?;
     Ok(j)
 }
 
-/// The Material Setup form: its own settings, plus the thickness, XY datum and Z zero it shares
-/// with the Job Setup. Lengths come in the form's units.
-fn material_setup_from(p: &Value, job: &setup::JobSetup, base: &setup::MachineSetup) -> Result<(setup::JobSetup, setup::MachineSetup), PluginError> {
+/// The Machine Setup form: heights, home and how the G-code is written. Lengths come in the
+/// job's units (the form's hidden `units`).
+fn machine_setup_from(p: &Value, job: &setup::JobSetup, base: &setup::MachineSetup) -> Result<setup::MachineSetup, PluginError> {
     let units: setup::JobUnits = choice(p, "units", &word(job.units), "mm, in")?;
     let k = units.mm();
     let len = |key: &str, mm: f64| length_mm(p, key, mm, k);
-    let j = setup::JobSetup {
-        thickness: len("thickness", job.thickness)?,
-        datum: choice(p, "xy_datum", &word(job.datum), "lower_left, lower_right, upper_left, upper_right, center")?,
-        use_offset: flag(p, "use_offset", job.use_offset),
-        offset_x: len("datum_offset_x", job.offset_x)?,
-        offset_y: len("datum_offset_y", job.offset_y)?,
-        z_zero: choice(p, "z_zero", &word(job.z_zero), "surface, bed")?,
-        ..*job
-    };
-    j.check().map_err(|e| bad("thickness", e))?;
     let m = setup::MachineSetup {
-        summary: flag(p, "summary", base.summary),
-        model_position: choice(p, "model_position", &word(base.model_position), "gap_above, gap_below")?,
-        model_gap: len("model_gap", base.model_gap)?,
         safe_z: len("safe_z", base.safe_z)?,
         plunge_gap: Some(len("plunge_gap", base.plunge_gap.unwrap_or(base.safe_z.min(2.0)))?),
         home_x: len("home_x", base.home_x)?,
@@ -856,9 +845,10 @@ fn material_setup_from(p: &Value, job: &setup::JobSetup, base: &setup::MachineSe
         tool_change: choice(p, "tool_change", &word(base.tool_change), "pause, m6")?,
         spindle_delay_s: num(p, "spindle_delay_s", base.spindle_delay_s)?,
         spindle_start: Some(choice(p, "spindle_start", &word(base.spindle_start()), "pause, wait, none")?),
+        ..*base
     };
-    m.check().map_err(|e| bad("material", e))?;
-    Ok((j, m))
+    m.check().map_err(|e| bad("machine", e))?;
+    Ok(m)
 }
 
 /// Draw the material as a box in a 3D sketch "Job material" (its top on the design's XY plane),
@@ -895,7 +885,9 @@ fn draw_material(j: &setup::JobSetup) -> Result<Value, PluginError> {
 
 fn job_setup(p: &Value) -> Result<Value, PluginError> {
     let mut s = read_setup()?;
-    let j = job_setup_from(p, &s.job.unwrap_or_default())?;
+    let (position, gap) = s.model_placement();
+    let base = setup::JobSetup { model_position: Some(position), model_gap: Some(gap), ..s.job.unwrap_or_default() };
+    let j = job_setup_from(p, &base)?;
     s.job = Some(j);
     write_setup(&s)?;
     let preview = if flag(p, "preview", true) { draw_material(&j)? } else { Value::Null };
@@ -917,7 +909,7 @@ fn job_setup(p: &Value) -> Result<Value, PluginError> {
     }))
 }
 
-/// Keep the 3D model's thickness for the Material Setup to show (only when it changed).
+/// Keep the 3D model's thickness for the Job Setup to show (only when it changed).
 fn record_model_thickness(s: &mut setup::Setup, mm: f64) -> Result<(), PluginError> {
     let mm = (mm * 1000.0).round() / 1000.0;
     if mm > 0.0 && s.model_thickness != Some(mm) {
@@ -929,14 +921,13 @@ fn record_model_thickness(s: &mut setup::Setup, mm: f64) -> Result<(), PluginErr
 
 fn material_setup(p: &Value) -> Result<Value, PluginError> {
     let mut s = read_setup()?;
-    let (j, m) = material_setup_from(p, &s.job.unwrap_or_default(), &s.machine.unwrap_or_default())?;
-    s.job = Some(j);
+    let m = machine_setup_from(p, &s.job.unwrap_or_default(), &s.machine.unwrap_or_default())?;
     s.machine = Some(m);
     write_setup(&s)?;
     Ok(json!({ "summary": setup_summary(&s) }))
 }
 
-/// The setup in words, in the job's units: for the Material Setup's reply and the Toolpaths list.
+/// The setup in words, in the job's units: for the Machine Setup's reply and the Toolpaths list.
 fn setup_summary(s: &setup::Setup) -> Value {
     let j = s.job.unwrap_or_default();
     let m = s.machine.unwrap_or_default();
@@ -954,7 +945,7 @@ fn setup_summary(s: &setup::Setup) -> Value {
         "home": format!("X {} Y {}, Z {} above the material{}", f(m.home_x), f(m.home_y), f(m.home_z), if m.return_home { ", returns there" } else { "" }),
     });
     if let Some(mt) = s.model_thickness {
-        let above = m.model_gap_above(j.thickness, mt);
+        let above = s.model_gap_above(mt).unwrap_or(0.0);
         out["model"] = json!(format!("{} thick, {} below the top (modeling plane Z {})", f(mt), f(above), f(-(above + mt))));
     }
     out
@@ -998,6 +989,19 @@ impl exports::craft::plugin::dialog_provider::Guest for Plugin {
                 if s.job.is_none() {
                     o["width"]["hint"] = json!("No setup yet: enter your material's size");
                 }
+                let (position, gap) = s.model_placement();
+                o["model_position"] = d(json!(word(position)));
+                o["model_gap"] = d(json!(length_text(gap, j.units)));
+                // As Vectric shows them: the model's thickness and its modeling plane.
+                let r = |v: f64| (v / j.units.mm() * 10000.0).round() / 10000.0;
+                let u = word(j.units);
+                o["model_gap"]["hint"] = json!(match s.model_thickness {
+                    Some(mt) => {
+                        let above = s.model_gap_above(mt).unwrap_or(0.0);
+                        format!("Model thickness {} {u} · modeling plane Z {} {u}", r(mt), r(-(above + mt)))
+                    }
+                    None => "No 3D model yet: a 3D toolpath records its model's thickness".to_string(),
+                });
                 o
             }
             "material-setup" => {
@@ -1006,27 +1010,13 @@ impl exports::craft::plugin::dialog_provider::Guest for Plugin {
                 let k = j.units.mm();
                 let r = |v: f64| (v / k * 10000.0).round() / 10000.0;
                 let l = |v: f64| d(json!(r(v)));
-                let t = |v: f64| d(json!(length_text(v, j.units)));
-                let mut o = json!({
-                    "units": d(json!(word(j.units))), "thickness": t(j.thickness),
-                    "xy_datum": d(json!(word(j.datum))), "use_offset": d(json!(j.use_offset)),
-                    "datum_offset_x": t(j.offset_x), "datum_offset_y": t(j.offset_y), "summary": d(json!(m.summary)),
-                    "z_zero": d(json!(word(j.z_zero))),
-                    "model_position": d(json!(word(m.model_position))), "model_gap": l(m.model_gap),
+                // The job's units, for the lengths; set in the Job Setup, so not shown here.
+                json!({
+                    "units": { "default": word(j.units), "value": word(j.units), "visible": false },
                     "safe_z": l(m.safe_z), "plunge_gap": l(m.plunge_gap.unwrap_or(m.safe_z.min(2.0))),
                     "home_x": l(m.home_x), "home_y": l(m.home_y), "home_z": l(m.home_z), "return_home": d(json!(m.return_home)),
                     "output_units": d(json!(word(m.units))), "tool_change": d(json!(word(m.tool_change))), "spindle_delay_s": d(json!(m.spindle_delay_s)), "spindle_start": d(json!(word(m.spindle_start()))),
-                });
-                // As Vectric shows them: the model's thickness and its modeling plane.
-                let u = word(j.units);
-                o["model_gap"]["hint"] = json!(match s.model_thickness {
-                    Some(mt) => {
-                        let above = m.model_gap_above(j.thickness, mt);
-                        format!("Model thickness {} {u} · modeling plane Z {} {u}", r(mt), r(-(above + mt)))
-                    }
-                    None => "No 3D model yet: a 3D toolpath records its model's thickness".to_string(),
-                });
-                o
+                })
             }
             // Every toolpath form takes the job's units.
             _ if units_table::FIELDS.iter().any(|f| f.0 == entry) => {

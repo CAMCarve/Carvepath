@@ -125,6 +125,12 @@ pub struct JobSetup {
     /// Double-sided: how the material is turned over.
     pub flip: Flip,
     pub resolution: Resolution,
+    /// Where a 3D model sits in the material's thickness, and its gap, mm. `None` (designs from
+    /// before Job Setup held them): the Machine Setup's, else the gap above, 0.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model_position: Option<ModelPosition>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model_gap: Option<f64>,
 }
 
 impl Default for JobSetup {
@@ -145,6 +151,8 @@ impl Default for JobSetup {
             zero_same_side: false,
             flip: Flip::EndOverEnd,
             resolution: Resolution::Standard,
+            model_position: None,
+            model_gap: None,
         }
     }
 }
@@ -191,6 +199,9 @@ impl JobSetup {
         }
     }
     pub fn check(&self) -> Result<(), String> {
+        if self.model_gap.is_some_and(|g| !(g.is_finite() && g >= 0.0)) {
+            return Err("the model's gap must be 0 or more".into());
+        }
         for (v, what) in [(self.width, "width"), (self.height, "height"), (self.thickness, "thickness")] {
             if !(v.is_finite() && v > 0.0) {
                 return Err(format!("the material {what} must be more than 0"));
@@ -247,7 +258,8 @@ pub enum ModelPosition {
     GapBelow,
 }
 
-/// The Material Setup: how the program moves over the material, and where 3D models sit in it.
+/// The Machine Setup: how the program moves over the material and how it is written. (Its model
+/// position and gap are read only for designs from before the Job Setup held them.)
 /// (Its thickness, XY datum and Z zero are the Job Setup's, shared with it.)
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize, Serialize)]
 #[serde(default)]
@@ -356,9 +368,31 @@ pub struct Setup {
     pub material_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub machine_name: Option<String>,
-    /// The 3D model's thickness as last read by a 3D toolpath, mm: shown in the Material Setup.
+    /// The 3D model's thickness as last read by a 3D toolpath, mm: shown in the Job Setup.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_thickness: Option<f64>,
+}
+
+impl Setup {
+    /// Where a 3D model sits: the Job Setup's position and gap, else (designs from before) the
+    /// Machine Setup's, else the gap above, 0.
+    pub fn model_placement(&self) -> (ModelPosition, f64) {
+        let m = self.machine;
+        let j = self.job;
+        let position = j.and_then(|j| j.model_position).or(m.map(|m| m.model_position)).unwrap_or_default();
+        let gap = j.and_then(|j| j.model_gap).or(m.map(|m| m.model_gap)).unwrap_or(0.0);
+        (position, gap)
+    }
+    /// How far below the material top a model `model_thickness` thick sits, mm; `None` without
+    /// a Job Setup (no material to place it in).
+    pub fn model_gap_above(&self, model_thickness: f64) -> Option<f64> {
+        let j = self.job?;
+        let (position, gap) = self.model_placement();
+        Some(match position {
+            ModelPosition::GapAbove => gap,
+            ModelPosition::GapBelow => (j.thickness - gap - model_thickness).max(0.0),
+        })
+    }
 }
 
 /// The setup from the design's metadata object.
@@ -510,13 +544,10 @@ pub fn lower_model(hm: &mut crate::relief::Heightmap, dz: f64) {
     hm.floor -= dz;
 }
 
-/// How far to lower a body's height map for the Material Setup's model position: the map was
+/// How far to lower a body's height map for the Job Setup's model position: the map was
 /// read with the toolpath's own `top_offset`, which stays on top of the gap.
 pub fn gap_for_map(hm: &crate::relief::Heightmap, top_offset: f64, setup: &Setup) -> f64 {
-    match (setup.job, setup.machine) {
-        (Some(j), Some(m)) => m.model_gap_above(j.thickness, model_depth(hm) - top_offset),
-        _ => 0.0,
-    }
+    setup.model_gap_above(model_depth(hm) - top_offset).unwrap_or(0.0)
 }
 
 /// Warnings about the tools themselves: a cut deeper than the tool can reach (its flute length,

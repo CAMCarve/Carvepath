@@ -30,7 +30,7 @@ The G-code is for GRBL and LinuxCNC style controllers: millimetres, Z0 at the to
 such as rounded profile corners are written as arcs (G2/G3, helical when the tool ramps down), not
 as many short lines.
 After each spindle start the program pauses (M0) with a message until you press Continue, since the
-controller can't tell when the spindle is up to speed; Material Setup › Spindle start can wait a set
+controller can't tell when the spindle is up to speed; Machine Setup › Spindle start can wait a set
 time (G4) instead, or go straight on.
 
 ## Install
@@ -48,20 +48,23 @@ The commands appear as buttons in the Model tab's Plugins group. Export the prog
 
 ## Job and machine setup
 
-The **Setup** family holds what every toolpath shares. Job Setup and Material Setup are separate
-forms, as in Vectric. Both are kept in the design and used by File › Export, and reopening either
-shows the design's current values.
+The **Setup** family holds what every toolpath shares, in two forms with no setting in both:
+**Job Setup** is the material and where it is; **Machine Setup** is the machine and the G-code.
+Both are kept in the design and used by File › Export, and reopening either shows the design's
+current values.
 
 **Job Setup**, in the same sections as Vectric's:
 
 - **Job type**: single or double sided (rotary is planned).
-- **Job size**: width, height and thickness, in mm or inches. Every Carvepath form then takes the
-  job's units (each form also has its own Units choice).
+- **Job size**: width, height and thickness, in mm or inches; sizes take fractions (3/4, 1 1/2)
+  and a unit of their own (19 mm). Every Carvepath form then takes the job's units.
 - **Z zero**: the material surface or the machine bed; for double-sided jobs, whether to zero off
   the same side for both.
 - **XY datum**: any corner or the centre, with an optional offset.
 - **Flip direction** (double sided): end over end or side over side.
 - **Material position in the design**: where the material's corner sits in the design.
+- **Model position in material**: the gap above or below 3D models, which places every 3D
+  toolpath's model in the material.
 - **Modeling resolution**: how finely 3D toolpaths sample their model.
 
 Double-sided jobs need no side switching: a toolpath whose sketch faces up cuts side 1, and one
@@ -72,17 +75,15 @@ the material.
 Toolpaths are always defined in design coordinates with Z0 on the face they cut, so changing the
 setup never means redoing them.
 
-**Material Setup**, also in Vectric's sections:
+**Machine Setup** (lengths in the job's units):
 
-- **Material**: thickness (shared with the Job Setup).
-- **XY datum**: the datum point and offset (shared), and whether the Toolpaths list starts with a
-  detailed summary of the setup.
-- **Side Z-zero**: the material surface or the machine bed (shared).
-- **Model position in material**: the gap above or below 3D models, which places every 3D
-  toolpath's model in the material.
 - **Rapid Z gaps**: clearance (Z1) for rapid moves, and plunge (Z2): rapid down to Z2, then feed.
 - **Home / start position**: X, Y and the Z gap above the material, and whether to return there.
-- **Post processor**: mm or inch output, M0 or T.. M6 tool changes, and a spindle start wait.
+- **Post processor**: the G-code's units (mm or inch, whatever the job's units), M0 or T.. M6
+  tool changes, and the spindle start: pause for Continue, wait a set time, or go on.
+
+The **Toolpaths** list can start with the material and setup ("Show the material and setup above
+the list").
 
 Every choice in both forms shows a small picture of each option.
 

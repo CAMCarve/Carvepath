@@ -155,7 +155,7 @@ fn the_spindle_start_pauses_waits_or_goes_on() {
     for a in &after {
         assert!(a.starts_with("(MSG, Spindle starting at ") && a.ends_with("| M0"), "{a}");
     }
-    // A design with no Material Setup pauses too.
+    // A design with no Machine Setup pauses too.
     let bare = job_gcode_post(&two_tools, "t", &Post::from_setup(&Setup::default(), 5.0), None);
     assert_eq!(after_m3(&bare).iter().filter(|a| a.ends_with("| M0")).count(), 2, "{bare}");
     // A set wait.
@@ -177,4 +177,22 @@ fn a_setup_saved_before_the_spindle_start_choice_keeps_its_wait() {
     .unwrap();
     assert_eq!(old.spindle_start(), SpindleStart::Wait, "a wait was set: keep waiting");
     assert_eq!(MachineSetup { spindle_delay_s: 0.0, ..old }.spindle_start(), SpindleStart::Pause, "no wait was set: pause");
+}
+
+#[test]
+fn the_model_placement_is_the_job_setups_with_older_designs_read_from_the_machine_setup() {
+    use carvepath_engine::setup::ModelPosition;
+    let job = JobSetup { thickness: 20.0, ..JobSetup::default() };
+    // A design from before: the gap lived in the Machine Setup.
+    let older = Setup { job: Some(job), machine: Some(MachineSetup { model_position: ModelPosition::GapBelow, model_gap: 2.0, ..MachineSetup::default() }), ..Setup::default() };
+    assert_eq!(older.model_placement(), (ModelPosition::GapBelow, 2.0));
+    assert_eq!(older.model_gap_above(10.0), Some(8.0), "20 thick, 10 mm model, 2 mm below it");
+    // Saved from the Job Setup now: the job's own placement wins.
+    let newer = Setup { job: Some(JobSetup { model_position: Some(ModelPosition::GapAbove), model_gap: Some(1.5), ..job }), ..older.clone() };
+    assert_eq!(newer.model_gap_above(10.0), Some(1.5));
+    // And it applies with no Machine Setup at all.
+    let job_only = Setup { machine: None, ..newer.clone() };
+    assert_eq!(job_only.model_gap_above(10.0), Some(1.5));
+    // No Job Setup: no material to place a model in.
+    assert_eq!(Setup::default().model_gap_above(10.0), None);
 }

@@ -179,7 +179,7 @@ fn export_job(job: &carvepath_engine::job::Job, options: &Value, cached: &Value,
                 .map;
                 models.insert(key.clone(), hm);
             }
-            // The Material Setup's model position lowers the model in the material.
+            // The Job Setup's model position lowers the model in the material.
             let mut hm = models[&key].clone();
             let gap = carvepath_engine::setup::gap_for_map(&hm, src.top_offset, setup);
             carvepath_engine::setup::lower_model(&mut hm, gap);
