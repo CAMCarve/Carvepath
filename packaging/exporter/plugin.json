@@ -1,7 +1,7 @@
 {
   "id": "carvepath-gcode",
   "name": "Carvepath G-code",
-  "version": "0.13.12",
+  "version": "0.14.0",
   "description": "Write this design's Carvepath toolpaths as G-code for your CNC router.",
   "capabilities": [
     "formats@0.2",
@@ -43,13 +43,15 @@
           "properties": {
             "toolpaths": {
               "type": "string",
+              "title": "Toolpaths",
               "default": "",
-              "description": "With a toolpath list in the design: which toolpaths, comma-separated names (empty: all, in list order)"
+              "description": "Which toolpaths, by name, comma-separated; empty: all of them, in the Toolpaths list's order"
             },
             "tool": {
               "type": "string",
+              "title": "Tool",
               "default": "",
-              "description": "With a toolpath list: only this tool's toolpaths, by number in running order (1, 2, ...) or name (empty: all tools, pausing for each change)"
+              "description": "Only the toolpaths of one tool, by its number (2 or T2) or name, for a file per tool; empty: all, pausing for each tool change"
             },
             "side": {
               "type": "string",
@@ -64,75 +66,12 @@
                   "title": "Side 2 (turned over)"
                 }
               ],
-              "description": "Double-sided jobs: which side to write (one file per side)"
-            },
-            "sketch": {
-              "type": "string",
-              "description": "Without a toolpath list: sketch to V-carve (empty: every sketch with closed profiles)",
-              "default": ""
-            },
-            "bit_angle_deg": {
-              "type": "number",
-              "default": 60,
-              "description": "Included angle of the V-bit, degrees"
-            },
-            "max_depth": {
-              "type": "number",
-              "default": 3,
-              "description": "Deepest cut, mm"
-            },
-            "safe_z": {
-              "type": "number",
-              "default": 5,
-              "description": "Rapid height above the stock, mm (a Machine Setup in the design takes its place)"
-            },
-            "feed": {
-              "type": "number",
-              "default": 1000,
-              "description": "Cutting feed, mm/min"
-            },
-            "plunge_feed": {
-              "type": "number",
-              "default": 300,
-              "description": "Plunge feed, mm/min"
-            },
-            "flat_tool_diameter": {
-              "type": "number",
-              "default": 0,
-              "description": "Flat end mill diameter for clearing wide floors, mm (0: V-bit only)"
-            },
-            "stepover": {
-              "type": "number",
-              "default": 0.4,
-              "description": "Clearing step-over, fraction of the end mill's diameter"
-            },
-            "stepdown": {
-              "type": "number",
-              "default": 0,
-              "description": "Clearing depth per layer, mm (0: full depth at once)"
-            },
-            "floor_ridge": {
-              "type": "number",
-              "default": 0.1,
-              "description": "Highest ridge the V-bit may leave on floors too narrow for the end mill, mm"
-            },
-            "ramp_angle_deg": {
-              "type": "number",
-              "default": 3,
-              "description": "End mill ramp-in angle along its path, degrees (0: plunge straight down)"
-            },
-            "toolpath": {
-              "type": "string",
-              "enum": [
-                "both",
-                "vbit",
-                "clearing"
-              ],
-              "default": "both",
-              "description": "Without a toolpath list: which tool's passes (both: clearing, pause, then V-bit)"
+              "description": "Double-sided jobs only: which side to write (one file per side)",
+              "title": "Side"
             }
           },
-          "x-solidcraft-icon": "icons/gcode.svg"
+          "x-solidcraft-icon": "icons/gcode.svg",
+          "x-solidcraft-field-order": "declared"
         },
         "slots": [],
         "job": true

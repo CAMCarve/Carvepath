@@ -1,7 +1,7 @@
 {
   "id": "carvepath",
   "name": "Carvepath",
-  "version": "0.18.1",
+  "version": "0.18.2",
   "description": "Cut your SolidCraft designs on a CNC router: set up the job and tools, add toolpaths, and export G-code.",
   "capabilities": [
     "commands@0.2",
@@ -3773,7 +3773,7 @@
           "type": "object",
           "properties": {},
           "x-solidcraft-icon": "icons/toolpaths.svg",
-          "description": "Show the Toolpaths panel: the design's toolpaths in cutting order, with the setup above them",
+          "description": "Show the Toolpaths panel: the design's toolpaths in cutting order",
           "additionalProperties": true
         },
         "slots": [
@@ -4346,18 +4346,9 @@
             "nodes": [
               {
                 "widget": {
-                  "split": {
-                    "vertical": false,
-                    "first": 1,
-                    "second": 4
-                  }
-                }
-              },
-              {
-                "widget": {
                   "group": [
-                    2,
-                    3
+                    1,
+                    2
                   ]
                 }
               },
@@ -4411,29 +4402,6 @@
                     ],
                     "select": "single",
                     "on_select": "toolpaths",
-                    "on_edit": null
-                  }
-                }
-              },
-              {
-                "widget": {
-                  "table": {
-                    "bind": "/setup",
-                    "row_id": "id",
-                    "columns": [
-                      {
-                        "key": "setting",
-                        "label": "Setup",
-                        "unit": null
-                      },
-                      {
-                        "key": "value",
-                        "label": "Value",
-                        "unit": null
-                      }
-                    ],
-                    "select": "none",
-                    "on_select": null,
                     "on_edit": null
                   }
                 }

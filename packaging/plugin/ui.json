@@ -358,18 +358,9 @@
     "nodes": [
      {
       "widget": {
-       "split": {
-        "vertical": false,
-        "first": 1,
-        "second": 4
-       }
-      }
-     },
-     {
-      "widget": {
        "group": [
-        2,
-        3
+        1,
+        2
        ]
       }
      },
@@ -423,29 +414,6 @@
         ],
         "select": "single",
         "on_select": "toolpaths",
-        "on_edit": null
-       }
-      }
-     },
-     {
-      "widget": {
-       "table": {
-        "bind": "/setup",
-        "row_id": "id",
-        "columns": [
-         {
-          "key": "setting",
-          "label": "Setup",
-          "unit": null
-         },
-         {
-          "key": "value",
-          "label": "Value",
-          "unit": null
-         }
-        ],
-        "select": "none",
-        "on_select": null,
         "on_edit": null
        }
       }

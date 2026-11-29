@@ -1,7 +1,6 @@
 //! SolidCraft exporter: "Carvepath G-code" (.nc / .gcode).
-//! Carves the closed profiles of one named sketch, or of every sketch that has
-//! any, and writes GRBL-style G-code. Sketches must lie parallel to world XY;
-//! Z0 is each sketch's plane (the top of the stock).
+//! Writes the design's Carvepath toolpaths, recomputed from their sketches and models as they are
+//! now, as GRBL-style G-code in the machine's coordinates (from the Job and Machine Setup).
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo))]
 
 wit_bindgen::generate!({ world: "carvepath-gcode", path: "../../wit" });
@@ -9,7 +8,7 @@ wit_bindgen::generate!({ world: "carvepath-gcode", path: "../../wit" });
 use craft::plugin::commands;
 use craft::plugin::types::{CommandFailure, FieldFailure, PluginError};
 use serde_json::{json, Value};
-use carvepath_engine::{gcode_tools, parse_sketch, vcarve, Params, Stats, Toolpath, Tools};
+use carvepath_engine::parse_sketch;
 
 struct Exporter;
 
@@ -24,99 +23,9 @@ fn run(cmd: &str, params: Value) -> Result<Value, PluginError> {
     })
 }
 
-fn num(p: &Value, key: &str, default: f64) -> Result<f64, PluginError> {
-    match p.get(key) {
-        None | Some(Value::Null) => Ok(default),
-        Some(v) => v.as_f64().filter(|x| x.is_finite()).ok_or_else(|| bad(key, "must be a number")),
-    }
-}
-
 fn v3(v: &Value) -> Option<[f64; 3]> {
     let a = v.as_array()?;
     Some([a.first()?.as_f64()?, a.get(1)?.as_f64()?, a.get(2)?.as_f64()?])
-}
-
-fn export(options: &Value) -> Result<String, PluginError> {
-    let mut params = Params::default();
-    params.bit_angle_deg = num(options, "bit_angle_deg", params.bit_angle_deg)?;
-    params.max_depth = num(options, "max_depth", params.max_depth)?;
-    params.safe_z = num(options, "safe_z", params.safe_z)?;
-    params.feed = num(options, "feed", params.feed)?;
-    params.plunge_feed = num(options, "plunge_feed", params.plunge_feed)?;
-    params.flat_tool_diameter = num(options, "flat_tool_diameter", params.flat_tool_diameter)?;
-    params.stepover = num(options, "stepover", params.stepover)?;
-    params.stepdown = num(options, "stepdown", params.stepdown)?;
-    params.floor_ridge = num(options, "floor_ridge", params.floor_ridge)?;
-    params.ramp_angle_deg = num(options, "ramp_angle_deg", params.ramp_angle_deg)?;
-    let tools_opt = options.get("toolpath").and_then(Value::as_str).unwrap_or("both");
-    let tools = Tools::parse(tools_opt).ok_or_else(|| bad("toolpath", "must be both, vbit or clearing"))?;
-
-    // Which sketches: the named one, or every sketch with closed profiles.
-    let wanted = options.get("sketch").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
-    let names: Vec<String> = match wanted {
-        Some(n) => vec![n.to_string()],
-        None => {
-            let doc = run("document.inspect", json!({ "timeline": false, "bodies": false }))?;
-            doc["sketches"]
-                .as_array()
-                .map(|a| {
-                    a.iter()
-                        .filter(|s| s["profiles"].as_u64().unwrap_or(0) > 0)
-                        .filter_map(|s| s["name"].as_str().map(String::from))
-                        .collect()
-                })
-                .unwrap_or_default()
-        }
-    };
-    if names.is_empty() {
-        return Err(bad("sketch", "the design has no sketch with closed profiles to carve"));
-    }
-
-    let mut all = Toolpath { passes: Vec::new(), clearing: Vec::new(), loops: Vec::new(), stats: Stats::default() };
-    let mut notes = Vec::new();
-    for name in &names {
-        let inspected = run("sketch.inspect", json!({ "sketch": name }))?;
-        let plane = &inspected["world_plane"];
-        let (o, xd, yd) = match (v3(&plane["origin"]), v3(&plane["x_dir"]), v3(&plane["y_dir"])) {
-            (Some(o), Some(x), Some(y)) => (o, x, y),
-            _ => return Err(bad("sketch", format!("{name}: no world plane"))),
-        };
-        if xd[2].abs() > 1e-6 || yd[2].abs() > 1e-6 {
-            notes.push(format!("skipped {name}: not parallel to XY"));
-            continue;
-        }
-        let sketch = parse_sketch(&inspected.to_string()).map_err(|e| bad("sketch", format!("{name}: {e}")))?;
-        let tp = vcarve(&sketch, &params).map_err(|e| bad("sketch", format!("{name}: {e}")))?;
-        // Sketch plane -> machine XY. Z stays relative to the sketch plane.
-        let to_xy = |x: f64, y: f64| [o[0] + x * xd[0] + y * yd[0], o[1] + x * xd[1] + y * yd[1]];
-        for pass in tp.passes {
-            all.passes.push(pass.into_iter().map(|q| { let p = to_xy(q[0], q[1]); [p[0], p[1], q[2]] }).collect());
-        }
-        for pass in tp.clearing {
-            all.clearing.push(pass.into_iter().map(|q| { let p = to_xy(q[0], q[1]); [p[0], p[1], q[2]] }).collect());
-        }
-        let s = tp.stats;
-        all.stats.regions += s.regions;
-        all.stats.skipped_counters += s.skipped_counters;
-        all.stats.passes += s.passes;
-        all.stats.points += s.points;
-        all.stats.cut_length_mm += s.cut_length_mm;
-        all.stats.clamped_points += s.clamped_points;
-        all.stats.deepest_mm = all.stats.deepest_mm.max(s.deepest_mm);
-        all.stats.clearing_passes += s.clearing_passes;
-        all.stats.clearing_length_mm += s.clearing_length_mm;
-        notes.push(format!("{name}: {} regions, {} v-bit passes, {} clearing passes, deepest {:.3} mm", s.regions, s.passes, s.clearing_passes, s.deepest_mm));
-    }
-    if all.passes.is_empty() && all.clearing.is_empty() {
-        return Err(bad("sketch", format!("nothing to carve ({})", notes.join("; "))));
-    }
-    let title = names.join(", ");
-    let mut out = String::new();
-    for n in &notes {
-        out.push_str(&format!("( {} )\n", n.replace(['(', ')'], "")));
-    }
-    out.push_str(&gcode_tools(&all, &params, &title, tools));
-    Ok(out)
 }
 
 /// The design's toolpath list, if it has one with entries.
@@ -140,7 +49,8 @@ fn stored_job() -> Result<Option<(carvepath_engine::job::Job, Value, Value, carv
 /// Write the stored toolpath list, recomputed from the sketches as they are now.
 fn export_job(job: &carvepath_engine::job::Job, options: &Value, cached: &Value, images: &Value, setup: &carvepath_engine::setup::Setup) -> Result<String, PluginError> {
     use carvepath_engine::job::{compute, to_machine};
-    let safe_z = num(options, "safe_z", 5.0)?;
+    // Without a Machine Setup: 5 mm clearance, as a new Machine Setup starts with.
+    let safe_z = carvepath_engine::setup::MachineSetup::default().safe_z;
     let wanted: Vec<String> = options
         .get("toolpaths")
         .and_then(Value::as_str)
@@ -222,15 +132,16 @@ fn export_job(job: &carvepath_engine::job::Job, options: &Value, cached: &Value,
         warnings.extend(carvepath_engine::setup::check_against(&ops, j));
         carvepath_engine::setup::place_side(&mut ops, j, side);
     }
-    // Which tool: all, a number in running order (1, 2, ...), or a tool name.
+    // Which tool: all, or one by its library number (2 or T2, as the G-code numbers it) or name.
     let tools = carvepath_engine::ops::job_tools(&ops);
-    let only: Option<String> = match options.get("tool").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty() && *s != "all") {
+    let numbered = |k: u32| ops.iter().find(|o| o.tool.number == Some(k)).map(|o| o.tool.name());
+    let listing = || ops.iter().map(|o| match o.tool.number { Some(n) => format!("T{n} {}", o.tool.name()), None => o.tool.name() }).collect::<std::collections::BTreeSet<_>>().into_iter().collect::<Vec<_>>().join(", ");
+    let only: Option<String> = match options.get("tool").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("all")) {
         None => None,
-        Some(t) => match t.parse::<usize>() {
-            Ok(k) if k >= 1 && k <= tools.len() => Some(tools[k - 1].clone()),
-            Ok(_) => return Err(bad("tool", format!("tool numbers run 1 to {}: {}", tools.len(), tools.join(", ")))),
+        Some(t) => match t.trim_start_matches(['T', 't']).parse::<u32>() {
+            Ok(k) => Some(numbered(k).ok_or_else(|| bad("tool", format!("no T{k} in these toolpaths: {}", listing())))?),
             Err(_) if tools.iter().any(|x| x == t) => Some(t.to_string()),
-            Err(_) => return Err(bad("tool", format!("no tool '{t}' in this job: {}", tools.join(", ")))),
+            Err(_) => return Err(bad("tool", format!("no tool '{t}' in these toolpaths: {}", listing()))),
         },
     };
     let mut title = if wanted.is_empty() { "Carvepath job".to_string() } else { format!("Carvepath job: {}", wanted.join(", ")) };
@@ -253,11 +164,10 @@ impl exports::craft::plugin::formats_provider::Guest for Exporter {
         } else {
             serde_json::from_str(&options).map_err(|e| bad("options", format!("not JSON: {e}")))?
         };
-        // The design's toolpath list when it has one; otherwise V-carve with the options.
-        let text = match stored_job()? {
-            Some((job, cached, images, setup)) => export_job(&job, &o, &cached, &images, &setup)?,
-            None => export(&o)?,
+        let Some((job, cached, images, setup)) = stored_job()? else {
+            return Err(bad("toolpaths", "this design has no toolpaths yet: add one from Cut, Carve or Relief, then export"));
         };
+        let text = export_job(&job, &o, &cached, &images, &setup)?;
         Ok(text.into_bytes())
     }
 }

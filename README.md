@@ -10,9 +10,8 @@ Tangency Labs or by any CAM vendor.
 ## Toolpaths
 
 The **Toolpaths** button opens a panel: the design's toolpaths in cutting order (the order File ›
-Export writes them), each with its type, tool and depth, and the Job and Machine Setup beside
-them. Click a toolpath, then **Move up**, **Move down** or **Delete** (which also removes its
-drawing). The panel follows every change to the toolpaths and the setup. Scripts can still list,
+Export writes them), each with its type, tool and depth. Click a toolpath, then **Move up**, **Move down** or **Delete** (which also removes its
+drawing). The panel follows every change to the toolpaths. Scripts can still list,
 move, remove and clear toolpaths through the `toolpaths-manage` entry.
 
 | From | Toolpath | What it cuts |
@@ -50,7 +49,11 @@ that dry run returns. Image toolpaths read images from one folder you grant at i
 `images`.
 
 The commands appear as buttons in the Model tab's Plugins group. Export the program with
-**File › Export › Carvepath G-code**.
+**File › Export › Carvepath G-code**. Its dialog has three optional fields: **Toolpaths**
+(names, comma-separated; empty writes them all), **Tool** (one tool's toolpaths only, by number
+such as 2 or T2, for a file per tool) and **Side** (double-sided jobs). Clearances, feeds and the
+post come from the Job and Machine Setup and each toolpath; a design with no toolpaths can't
+be exported.
 
 ## Job and machine setup
 
@@ -75,7 +78,7 @@ current values.
 
 Double-sided jobs need no side switching: a toolpath whose sketch faces up cuts side 1, and one
 whose sketch is on the underside (facing down) cuts side 2. Export writes one side per file,
-with side 2 mirrored for the flip. Export also warns when a toolpath cuts into the bed or runs off
+with side 2 mirrored for the flip; pick the side in the export dialog. Export also warns when a toolpath cuts into the bed or runs off
 the material.
 
 Toolpaths are always defined in design coordinates with Z0 on the face they cut, so changing the

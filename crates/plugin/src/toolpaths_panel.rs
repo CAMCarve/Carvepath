@@ -1,4 +1,4 @@
-//! The Toolpaths panel: the design's toolpaths in cutting order, with the setup above them.
+//! The Toolpaths panel: the design's toolpaths in cutting order.
 //! Move up, Move down and Delete act on the toolpath picked in the list.
 
 use crate::craft::plugin::types::{Datum, PluginError, Value as UiValue};
@@ -37,43 +37,7 @@ fn row_key(row: &str) -> &str {
     row.rsplit_once('#').map_or(row, |(k, _)| k)
 }
 
-/// The setup, as a few lines above the list.
-fn setup_rows(s: &setup::Setup) -> Vec<(String, String)> {
-    let Some(j) = s.job else {
-        return vec![("Material".into(), "No Job Setup yet: open Setup › Job Setup".into())];
-    };
-    let u = j.units;
-    let l = |mm: f64| crate::length_text(mm, u);
-    let zero = match j.z_zero {
-        setup::ZZero::Surface => "top of the material",
-        setup::ZZero::Bed => "machine bed",
-    };
-    let datum = match j.datum {
-        setup::Datum::LowerLeft => "lower left",
-        setup::Datum::LowerRight => "lower right",
-        setup::Datum::UpperLeft => "upper left",
-        setup::Datum::UpperRight => "upper right",
-        setup::Datum::Center => "centre",
-    };
-    let mut rows = vec![
-        ("Material".into(), format!("{} × {} × {}", l(j.width), l(j.height), l(j.thickness))),
-        ("Zero".into(), format!("X0 Y0 {datum}, Z0 {zero}")),
-    ];
-    match s.machine {
-        Some(m) => {
-            let units = match m.units {
-                setup::Units::Inch => "inches",
-                setup::Units::Mm => "millimetres",
-            };
-            rows.push(("Clearance".into(), l(m.safe_z)));
-            rows.push(("G-code".into(), units.into()));
-        }
-        None => rows.push(("Machine".into(), "No Machine Setup: defaults are used".into())),
-    }
-    rows
-}
-
-/// Redraw the panel from the design's toolpaths and setup.
+/// Redraw the panel from the design's toolpaths (depths in the Job Setup's units).
 ///
 /// The app keeps the list's row highlight itself and a plugin can't move it, so after a move or
 /// a delete it would mark the wrong row. Row ids therefore carry a counter that changes on every
@@ -85,12 +49,6 @@ pub fn refresh() -> Result<(), PluginError> {
     let sel = selected().filter(|s| job.toolpaths.iter().any(|t| &t.name == s));
     let rev = next_rev();
     let mut data = Vec::new();
-    let setup = setup_rows(&st);
-    for (i, (k, v)) in setup.iter().enumerate() {
-        data.push(d(format!("/setup/{i}/id"), UiValue::Text(format!("{k}#{rev}"))));
-        data.push(d(format!("/setup/{i}/setting"), UiValue::Text(k.clone())));
-        data.push(d(format!("/setup/{i}/value"), UiValue::Text(v.clone())));
-    }
     for (i, t) in job.toolpaths.iter().enumerate() {
         let row = |k: &str| format!("/toolpaths/{i}/{k}");
         let mark = if sel.as_deref() == Some(t.name.as_str()) { "» " } else { "" };
@@ -113,8 +71,8 @@ pub fn refresh() -> Result<(), PluginError> {
             data.push(d(format!("/toolpaths/0/{k}"), UiValue::Text(String::new())));
         }
     }
-    // Clearing first blanks the panel for a moment, so only clear when a list got shorter.
-    let rows = setup.len() * 100 + job.toolpaths.len().max(1);
+    // Clearing first blanks the panel for a moment, so only clear when the list changed length.
+    let rows = job.toolpaths.len().max(1);
     let before = user_storage::get(ROWS_KEY).ok().flatten().and_then(|v| v.parse::<usize>().ok()).unwrap_or(usize::MAX);
     if rows != before {
         ui::clear_data(PANEL)?;
