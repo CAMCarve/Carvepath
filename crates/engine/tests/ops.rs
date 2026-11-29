@@ -470,31 +470,53 @@ fn two_squares() -> Vec<Region> {
     vec![Region { outer: rect(0.0, 0.0, 30.0, 30.0), holes: vec![] }, Region { outer: rect(70.0, 0.0, 100.0, 30.0), holes: vec![] }]
 }
 
-fn assert_level_by_level(op: &Operation, levels: &[f64]) {
+fn assert_shape_by_shape(op: &Operation, levels: &[f64]) {
     let seen = levels_and_shapes(op);
-    // The depths never go back up: all of one level is cut before the next begins…
-    assert!(seen.windows(2).all(|w| w[0].0 <= w[1].0), "{seen:?}");
-    // …and every level cuts both shapes.
-    for &level in levels {
-        let at: Vec<bool> = seen.iter().filter(|(d, _)| (*d - level).abs() < 1e-6).map(|(_, r)| *r).collect();
-        assert!(at.contains(&false) && at.contains(&true), "level {level}: {seen:?}");
+    // The left square is finished, every depth, before the right one starts…
+    let first_right = seen.iter().position(|(_, r)| *r).unwrap();
+    assert!(seen[first_right..].iter().all(|(_, r)| *r), "{seen:?}");
+    // …and each square goes down depth by depth.
+    for side in [false, true] {
+        let depths: Vec<f64> = seen.iter().filter(|(_, r)| *r == side).map(|(d, _)| *d).collect();
+        assert!(depths.windows(2).all(|w| w[0] <= w[1]), "{seen:?}");
+        for &level in levels {
+            assert!(depths.iter().any(|d| (d - level).abs() < 1e-6), "level {level}: {seen:?}");
+        }
     }
 }
 
 #[test]
-fn a_pocket_of_several_shapes_cuts_them_all_at_each_depth_in_turn() {
+fn a_pocket_of_several_shapes_finishes_each_before_the_next() {
     for style in [PocketStyle::Offset, PocketStyle::Raster] {
         let p = PocketParams { tool: end_mill(6.0), depth: 6.0, style, ramp_angle_deg: 0.0, ..PocketParams::default() };
-        assert_level_by_level(&pocket(&two_squares(), &p).unwrap(), &[2.0, 4.0, 6.0]);
+        assert_shape_by_shape(&pocket(&two_squares(), &p).unwrap(), &[2.0, 4.0, 6.0]);
     }
 }
 
 #[test]
-fn a_profile_of_several_shapes_cuts_them_all_at_each_depth_in_turn() {
+fn a_profile_of_several_shapes_finishes_each_before_the_next() {
     let p = ProfileParams { tool: end_mill(6.0), depth: 6.0, ramp_angle_deg: 0.0, ..ProfileParams::default() };
     let op = profile(&two_squares(), &p).unwrap();
     assert_eq!(op.passes.len(), 6, "two shapes, three depths");
-    assert_level_by_level(&op, &[2.0, 4.0, 6.0]);
+    assert_shape_by_shape(&op, &[2.0, 4.0, 6.0]);
+}
+
+/// Every pass stays at one depth once its ramp is done: the tool never lifts within a pass.
+fn stays_down(pass: &Pass) -> bool {
+    let z = pass.moves.iter().map(|m| m.to[2]).fold(f64::MAX, f64::min);
+    let down = pass.moves.iter().position(|m| (m.to[2] - z).abs() < 1e-9).unwrap();
+    pass.moves[down..].iter().all(|m| (m.to[2] - z).abs() < 1e-9)
+}
+
+#[test]
+fn a_raster_pocket_zigzags_and_laps_its_edge_without_lifting() {
+    let p = PocketParams { tool: end_mill(6.0), depth: 6.0, style: PocketStyle::Raster, ramp_angle_deg: 3.0, ..PocketParams::default() };
+    let op = pocket(&rect_region(), &p).unwrap();
+    assert_eq!(op.passes.len(), 3, "one pass a depth: the raster, then the edge lap, joined");
+    assert!(op.passes.iter().all(stays_down));
+    // The pass ends with the edge lap: back where the lap began, on the tool-radius inset (3 mm).
+    let last = op.passes[0].moves.last().unwrap().to;
+    assert!(last[0] < 3.0 + 1e-6 || last[0] > 37.0 - 1e-6 || last[1] < 3.0 + 1e-6 || last[1] > 17.0 - 1e-6, "{last:?}");
 }
 
 #[test]
@@ -516,9 +538,10 @@ fn an_offset_pocket_steps_out_loop_to_loop_at_depth_without_lifting() {
 }
 
 #[test]
-fn an_offset_pocket_never_links_across_an_island() {
+fn a_pocket_never_links_across_an_island() {
     let tool = end_mill(3.0);
-    let p = PocketParams { tool: tool.clone(), depth: 2.0, ramp_angle_deg: 0.0, ..PocketParams::default() };
+    for style in [PocketStyle::Offset, PocketStyle::Raster] {
+    let p = PocketParams { tool: tool.clone(), depth: 2.0, style, ramp_angle_deg: 0.0, ..PocketParams::default() };
     let op = pocket(&plate_with_hole(), &p).unwrap();
     // The tool centre keeps its radius clear of the hole (15..25 x 7..13) along every move, but
     // for the 0.01 mm that straight chords round a curve may cut in; a link across the island
@@ -534,8 +557,9 @@ fn an_offset_pocket_never_links_across_an_island() {
                 let near_corner = (x < 15.0 || x > 25.0) && (y < 7.0 || y > 13.0);
                 let dx = if x < 15.0 { 15.0 - x } else if x > 25.0 { x - 25.0 } else { 0.0 };
                 let dy = if y < 7.0 { 7.0 - y } else if y > 13.0 { y - 13.0 } else { 0.0 };
-                assert!(!inside_grown || (near_corner && dx.hypot(dy) >= r), "({x:.3}, {y:.3}) cuts into the island");
+                assert!(!inside_grown || (near_corner && dx.hypot(dy) >= r), "{style:?}: ({x:.3}, {y:.3}) cuts into the island");
             }
         }
+    }
     }
 }

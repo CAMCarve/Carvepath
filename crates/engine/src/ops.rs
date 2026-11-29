@@ -509,9 +509,8 @@ pub fn profile(regions: &[Region], p: &ProfileParams) -> Result<Operation, Error
     let d = if p.side == Side::On { 0.0 } else { r + p.allowance };
     let depths = pass_depths(p.depth, p.tool.pass_depth);
     let tab_top = -(p.depth - p.tab_thickness);
-    // Passes by depth: every shape at the first depth, then every shape at the next, so all
-    // the shapes go down together.
-    let mut levels: Vec<Vec<Pass>> = vec![Vec::new(); depths.len()];
+    // Each outline is cut to full depth before the next.
+    let mut passes = Vec::new();
     for region in regions {
         for (ring, material_inside) in side_loops(region, p.side, d, p.step) {
             let ring = orient(ring, material_inside, p.direction);
@@ -528,15 +527,14 @@ pub fn profile(regions: &[Region], p: &ProfileParams) -> Result<Operation, Error
                 Vec::new()
             };
             let mut prev = 0.0;
-            for (level, &depth) in depths.iter().enumerate() {
+            for &depth in &depths {
                 let pts = ramp_closed(&ring, -depth, -prev, p.ramp_angle_deg);
                 let pts = if !intervals.is_empty() && -depth < tab_top { apply_tabs(&pts, perimeter, &intervals, tab_top) } else { pts };
-                levels[level].push(Pass::cut(simplify(&pts, 0.002)));
+                passes.push(Pass::cut(simplify(&pts, 0.002)));
                 prev = depth;
             }
         }
     }
-    let passes = levels.into_iter().flatten().collect();
     Ok(Operation { name: "Profile".into(), tool: p.tool.clone(), passes, dwell_s: 0.0 })
 }
 
@@ -579,8 +577,10 @@ impl Default for PocketParams {
 }
 
 fn region_loops_contain(loops: &[Vec<P2>], q: P2) -> bool {
-    // Even-odd over all loops of an offset shape.
+    // Even-odd over all loops of an offset shape; a point on a loop (within 1 µm) counts as in,
+    // so a move along the edge of the area, as a raster's join between rows is, stays in.
     loops.iter().filter(|l| point_in_loop(q, l)).count() % 2 == 1
+        || loops.iter().any(|l| (0..l.len()).any(|i| seg_dist(q, l[i], l[(i + 1) % l.len()]) <= 1e-3))
 }
 
 /// Raster lines over the area inside `loops` (an offset shape's loops), at
@@ -670,62 +670,89 @@ pub fn pocket(regions: &[Region], p: &PocketParams) -> Result<Operation, Error> 
     let r = p.tool.radius();
     let spacing = p.tool.stepover * p.tool.diameter;
     let depths = pass_depths(p.depth, p.tool.pass_depth);
-    // Passes by depth: every shape at the first depth, then every shape at the next.
-    let mut levels: Vec<Vec<Pass>> = vec![Vec::new(); depths.len()];
+    // Each pocket is cleared to full depth before the next; within one, depth by depth.
+    let mut passes: Vec<Pass> = Vec::new();
     for region in regions {
         let edge = inset(&region.outer, &region.holes, r + p.allowance, p.step);
         if edge.is_empty() {
             continue; // the tool does not fit
         }
-        let mut prev = 0.0;
-        for (level, &depth) in depths.iter().enumerate() {
-            let passes = &mut levels[level];
-            match p.style {
-                PocketStyle::Offset => {
-                    // Innermost loops first, out to the edge (climb: material on the right). The
-                    // first loop ramps in; each next loop is joined at depth by a short feed move
-                    // when that move stays in the pocket, so the tool steps out without lifting.
-                    let mut current: Vec<[f64; 3]> = Vec::new();
-                    for ring in concentric_loops(&region.outer, &region.holes, p.allowance, r, spacing, p.step) {
-                        let island = signed_area(&ring) < 0.0;
-                        let ring = orient(ring, island, Direction::Climb);
-                        if let Some(&end) = current.last() {
-                            let from = [end[0], end[1]];
-                            let ring = start_nearest(&ring, from);
-                            if len2(from, ring[0]) <= 1.5 * spacing && link_stays_in(&edge, from, ring[0]) {
-                                current.extend(ramp_closed(&ring, -depth, -depth, 0.0));
-                                continue;
-                            }
-                            passes.push(Pass::cut(simplify(&current, 0.002)));
-                        }
-                        current = ramp_closed(&ring, -depth, -prev, p.ramp_angle_deg);
-                    }
-                    if !current.is_empty() {
-                        passes.push(Pass::cut(simplify(&current, 0.002)));
-                    }
-                }
-                PocketStyle::Raster => {
-                    for path in raster_paths(&edge, p.raster_angle_deg, spacing) {
-                        let pts = ramp_open(&path, -depth, -prev, p.ramp_angle_deg);
-                        passes.push(Pass::cut(pts));
-                    }
-                    // Clean the edge left scalloped by the raster.
-                    for ring in &edge {
-                        let island = signed_area(ring) < 0.0;
-                        let ring = orient(ring.clone(), island, Direction::Climb);
-                        let pts = ramp_closed(&ring, -depth, -prev, p.ramp_angle_deg);
-                        passes.push(Pass::cut(simplify(&pts, 0.002)));
-                    }
-                }
+        // What one depth cuts, in order: loops (innermost first, out to the edge) or raster runs
+        // then a lap of the edge to clean the scallops off. Climb: material on the right.
+        let mut pieces: Vec<Piece> = Vec::new();
+        let lap = |ring: Vec<P2>| {
+            let island = signed_area(&ring) < 0.0;
+            Piece::Closed(orient(ring, island, Direction::Climb))
+        };
+        match p.style {
+            PocketStyle::Offset => {
+                pieces.extend(concentric_loops(&region.outer, &region.holes, p.allowance, r, spacing, p.step).into_iter().map(lap));
             }
+            PocketStyle::Raster => {
+                pieces.extend(raster_paths(&edge, p.raster_angle_deg, spacing).into_iter().map(Piece::Open));
+                pieces.extend(edge.iter().cloned().map(lap));
+            }
+        }
+        let mut prev = 0.0;
+        for &depth in &depths {
+            passes.extend(stay_down(&pieces, -depth, -prev, p.ramp_angle_deg, &edge, 1.5 * spacing));
             prev = depth;
         }
     }
-    let passes: Vec<Pass> = levels.into_iter().flatten().collect();
     if passes.is_empty() {
         return err("pocket: the tool is too large for every selected area");
     }
     Ok(Operation { name: "Pocket".into(), tool: p.tool.clone(), passes, dwell_s: 0.0 })
+}
+
+/// One piece of a pocket's cut at one depth: an open run or a closed loop.
+#[derive(Debug, Clone)]
+enum Piece {
+    Open(Vec<P2>),
+    Closed(Vec<P2>),
+}
+
+/// One depth of a pocket: the first piece ramps in from `start_z`; each next piece is joined at
+/// depth by a straight feed move when that move is at most `max_link` long and keeps the tool
+/// centre in `area`, so the tool stays down. Otherwise the pass ends (the tool lifts) and the
+/// piece starts a new pass with its own ramp. A loop is entered at its point nearest the tool; a
+/// run from its nearer end.
+fn stay_down(pieces: &[Piece], z: f64, start_z: f64, ramp_deg: f64, area: &[Vec<P2>], max_link: f64) -> Vec<Pass> {
+    let mut passes = Vec::new();
+    let mut current: Vec<[f64; 3]> = Vec::new();
+    for piece in pieces {
+        if let Some(&end) = current.last() {
+            let from = [end[0], end[1]];
+            let (pts, start) = match piece {
+                Piece::Closed(ring) => {
+                    let ring = start_nearest(ring, from);
+                    let start = ring[0];
+                    (ramp_closed(&ring, z, z, 0.0), start)
+                }
+                Piece::Open(run) => {
+                    let run: Vec<P2> = match (run.first(), run.last()) {
+                        (Some(&a), Some(&b)) if len2(b, from) < len2(a, from) => run.iter().rev().copied().collect(),
+                        _ => run.clone(),
+                    };
+                    let start = run.first().copied().unwrap_or(from);
+                    (ramp_open(&run, z, z, 0.0), start)
+                }
+            };
+            if len2(from, start) <= max_link && link_stays_in(area, from, start) {
+                current.extend(pts);
+                continue;
+            }
+            passes.push(Pass::cut(simplify(&current, 0.002)));
+        }
+        current = match piece {
+            Piece::Closed(ring) => ramp_closed(ring, z, start_z, ramp_deg),
+            Piece::Open(run) => ramp_open(run, z, start_z, ramp_deg),
+        };
+    }
+    if !current.is_empty() {
+        passes.push(Pass::cut(simplify(&current, 0.002)));
+    }
+    passes
 }
 
 /// `ring` turned to start at its point nearest `p`: anywhere along it, a new corner if need be.
@@ -765,7 +792,7 @@ fn link_stays_in(area: &[Vec<P2>], a: P2, b: P2) -> bool {
     (1..steps).all(|i| {
         let t = i as f64 / steps as f64;
         let q = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-        area.iter().filter(|l| point_in_loop(q, l)).count() % 2 == 1
+        region_loops_contain(area, q)
     })
 }
 
