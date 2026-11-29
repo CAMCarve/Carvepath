@@ -15,11 +15,11 @@ fn job_round_trips_through_json_and_computes() {
         sketch: "Lettering".into(),
         profiles: Vec::new(),
         curves: Vec::new(),
-        drawn: None, kind: Kind::Vcarve { params: p, v_tool: v_tool_for(&p, 1000.0, 300.0, 18000.0), clear_tool: clear_tool_for(&p, 800.0, 200.0, 18000.0) },
+        drawn: None, form: None, kind: Kind::Vcarve { params: p, v_tool: v_tool_for(&p, 1000.0, 300.0, 18000.0), clear_tool: clear_tool_for(&p, 800.0, 200.0, 18000.0) },
     });
     let em = Tool { diameter: 3.0, pass_depth: 2.0, ..Tool::default() };
-    job.upsert(ToolpathDef { name: job.fresh_name("Profile"), sketch: "Lettering".into(), profiles: Vec::new(), curves: Vec::new(), drawn: None, kind: Kind::Profile(ProfileParams { tool: em, depth: 4.0, ..ProfileParams::default() }) });
-    job.upsert(ToolpathDef { name: "Inlay".into(), sketch: "Lettering".into(), profiles: Vec::new(), curves: Vec::new(), drawn: None, kind: Kind::Inlay { inlay: InlayParams { pocket_depth: 3.0, start_depth: 1.5, male_depth: 3.0, margin: 3.0 }, params: p, v_tool: v_tool_for(&p, 1000.0, 300.0, 18000.0), clear_tool: None, part: InlayPart::Female } });
+    job.upsert(ToolpathDef { name: job.fresh_name("Profile"), sketch: "Lettering".into(), profiles: Vec::new(), curves: Vec::new(), drawn: None, form: None, kind: Kind::Profile(ProfileParams { tool: em, depth: 4.0, ..ProfileParams::default() }) });
+    job.upsert(ToolpathDef { name: "Inlay".into(), sketch: "Lettering".into(), profiles: Vec::new(), curves: Vec::new(), drawn: None, form: None, kind: Kind::Inlay { inlay: InlayParams { pocket_depth: 3.0, start_depth: 1.5, male_depth: 3.0, margin: 3.0 }, params: p, v_tool: v_tool_for(&p, 1000.0, 300.0, 18000.0), clear_tool: None, part: InlayPart::Female } });
     let json = serde_json::to_string(&job).unwrap();
     assert!(json.contains(r#""type":"profile""#) && json.contains(r#""type":"vcarve""#));
     let back: Job = serde_json::from_str(&json).unwrap();
@@ -54,7 +54,7 @@ fn partial_settings_fill_from_defaults() {
 fn list_editing() {
     let mut job = Job::default();
     for n in ["A", "B", "C"] {
-        job.upsert(ToolpathDef { name: n.into(), sketch: "S".into(), profiles: Vec::new(), curves: Vec::new(), drawn: None, kind: Kind::Drill(DrillParams::default()) });
+        job.upsert(ToolpathDef { name: n.into(), sketch: "S".into(), profiles: Vec::new(), curves: Vec::new(), drawn: None, form: None, kind: Kind::Drill(DrillParams::default()) });
     }
     assert!(job.move_to("C", 0));
     assert!(job.remove("B"));
@@ -68,7 +68,7 @@ fn deleting_a_drawing_deletes_its_toolpath() {
     let mut job = Job::default();
     // Drawn, drawn in an older design (no flag), and saved with Draw the toolpath off.
     for (n, drawn) in [("Drawn", Some(true)), ("Old", None), ("Undrawn", Some(false)), ("Kept", Some(true))] {
-        job.upsert(ToolpathDef { name: n.into(), sketch: "S".into(), profiles: Vec::new(), curves: Vec::new(), drawn, kind: Kind::Drill(DrillParams::default()) });
+        job.upsert(ToolpathDef { name: n.into(), sketch: "S".into(), profiles: Vec::new(), curves: Vec::new(), drawn, form: None, kind: Kind::Drill(DrillParams::default()) });
     }
     let sketches = vec!["S".to_string(), "Kept toolpath".to_string()];
     assert_eq!(job.drop_undrawn(&sketches), vec!["Drawn", "Old"]);
@@ -81,7 +81,7 @@ fn deleting_a_drawing_deletes_its_toolpath() {
 #[test]
 fn to_machine_needs_an_xy_plane() {
     let sketch = ob();
-    let def = ToolpathDef { name: "P".into(), sketch: "Lettering".into(), profiles: Vec::new(), curves: Vec::new(), drawn: None, kind: Kind::Chamfer(ChamferParams::default()) };
+    let def = ToolpathDef { name: "P".into(), sketch: "Lettering".into(), profiles: Vec::new(), curves: Vec::new(), drawn: None, form: None, kind: Kind::Chamfer(ChamferParams::default()) };
     let mut ops = compute(&def, &sketch).unwrap();
     let before = ops[0].passes[0].moves[0].to;
     to_machine(&mut ops, [100.0, 50.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]).unwrap();
@@ -100,7 +100,7 @@ fn inlay_plug_needs_a_clearing_tool_and_then_clears_its_background() {
         sketch: "Lettering".into(),
         profiles: Vec::new(),
         curves: Vec::new(),
-        drawn: None, kind: Kind::Inlay { inlay: inlay.clone(), params, v_tool: v_tool_for(&params, 1000.0, 300.0, 18000.0), clear_tool: clear, part: InlayPart::Male },
+        drawn: None, form: None, kind: Kind::Inlay { inlay: inlay.clone(), params, v_tool: v_tool_for(&params, 1000.0, 300.0, 18000.0), clear_tool: clear, part: InlayPart::Male },
     };
     let e = compute(&def(p, None), &sketch).unwrap_err();
     assert!(e.0.contains("needs a flat end mill"), "{}", e.0);
@@ -149,7 +149,7 @@ fn picked_profiles_pocket_only_those() {
         sketch: "Lettering".into(),
         profiles,
         curves: Vec::new(),
-        drawn: None, kind: Kind::Pocket(PocketParams { tool: em.clone(), depth: 1.0, ..PocketParams::default() }),
+        drawn: None, form: None, kind: Kind::Pocket(PocketParams { tool: em.clone(), depth: 1.0, ..PocketParams::default() }),
     };
     let all: usize = compute(&def(Vec::new()), &sketch).unwrap().iter().map(|o| o.passes.len()).sum();
     let first = sketch.profiles[0].index;
@@ -192,7 +192,7 @@ fn an_outside_profile_of_a_picked_square_runs_outside_it() {
         sketch: "Sketch1".into(),
         profiles: vec![1],
         curves: Vec::new(),
-        drawn: None, kind: Kind::Profile(ProfileParams { tool: em, depth: 6.0, side: Side::Outside, ..ProfileParams::default() }),
+        drawn: None, form: None, kind: Kind::Profile(ProfileParams { tool: em, depth: 6.0, side: Side::Outside, ..ProfileParams::default() }),
     };
     let ops = compute(&def, &sketch).unwrap();
     let cuts: Vec<[f64; 3]> = ops.iter().flat_map(|o| o.passes.iter()).flat_map(|p| p.moves.iter()).filter(|m| !m.rapid && m.to[2] < -0.01).map(|m| m.to).collect();

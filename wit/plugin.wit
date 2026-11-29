@@ -443,6 +443,7 @@ world importer-dialog-plugin {
 
 world carvepath {
     import commands;
+    import forms;
     import files;
     import user-storage;
     import ui;

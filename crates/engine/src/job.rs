@@ -193,6 +193,10 @@ pub struct ToolpathDef {
     /// off), or absent in designs saved before this was kept, which drew it by default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drawn: Option<bool>,
+    /// The form it was made with ({entry, params}), to reopen it filled in for editing.
+    /// Absent for toolpaths made before this was kept, and for ones made by scripts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub form: Option<serde_json::Value>,
     #[serde(flatten)]
     pub kind: Kind,
 }

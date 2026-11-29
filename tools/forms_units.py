@@ -10,7 +10,7 @@ import json, os, re, sys
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 MANIFEST = os.path.join(ROOT, "packaging", "plugin", "plugin.json")
 TABLE = os.path.join(ROOT, "crates", "plugin", "src", "units_table.rs")
-SKIP = {"job-setup", "material-setup", "toolpaths", "tool-database", "tool-new", "tool-copy", "tool-delete", "toolpath-up", "toolpath-down", "toolpath-delete", "toolpaths-manage"}
+SKIP = {"job-setup", "material-setup", "toolpaths", "tool-database", "tool-new", "tool-copy", "tool-delete", "toolpath-edit", "toolpath-up", "toolpath-down", "toolpath-delete", "toolpaths-manage"}
 UNITS = {"type": "string", "default": "mm", "oneOf": [{"const": "mm", "title": "Millimetres"}, {"const": "in", "title": "Inches"}],
          "description": "Units for this form's lengths and feeds (the Job Setup's, unless changed here)"}
 

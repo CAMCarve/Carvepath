@@ -10,7 +10,9 @@ Tangency Labs or by any CAM vendor.
 ## Toolpaths
 
 The **Toolpaths** button opens a panel: the design's toolpaths in cutting order (the order File ›
-Export writes them), each with its type, tool and depth. Click a toolpath, then **Move up**, **Move down** or **Delete** (which also removes its
+Export writes them), each with its type, tool and depth. Double-click a toolpath (or click it, then **Edit**) to reopen
+its form filled in as it was made; **Apply** replaces it, keeping its place in the list (a new name
+makes a copy instead). Click a toolpath, then **Move up**, **Move down** or **Delete** (which also removes its
 drawing). Deleting a toolpath's drawing ("<name> toolpath") from the browser deletes the
 toolpath too, and undoing that brings it back. The panel follows every change to the toolpaths. Scripts can still list,
 move, remove and clear toolpaths through the `toolpaths-manage` entry.

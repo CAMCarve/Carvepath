@@ -1,11 +1,12 @@
 {
   "id": "carvepath",
   "name": "Carvepath",
-  "version": "0.18.3",
+  "version": "0.19.0",
   "description": "Cut your SolidCraft designs on a CNC router: set up the job and tools, add toolpaths, and export G-code.",
   "capabilities": [
     "commands@0.2",
     "dialog@0.1",
+    "forms@0.1",
     "ui@0.1",
     "user-storage@0.1"
   ],
@@ -3789,6 +3790,20 @@
         "dialog_hook": false
       },
       {
+        "name": "toolpath-edit",
+        "kind": "command",
+        "effect": "edit",
+        "slots": [],
+        "dialog_hook": false,
+        "input_schema": {
+          "type": "object",
+          "properties": {},
+          "description": "Edit the toolpath picked (or double-clicked) in the Toolpaths list: reopen its form filled in",
+          "additionalProperties": true
+        },
+        "model_group": false
+      },
+      {
         "name": "toolpath-up",
         "kind": "command",
         "effect": "edit",
@@ -4356,6 +4371,11 @@
                 "widget": {
                   "toolbar": [
                     {
+                      "label": "Edit",
+                      "icon": null,
+                      "entry": "toolpath-edit"
+                    },
+                    {
                       "label": "Move up",
                       "icon": null,
                       "entry": "toolpath-up"
@@ -4402,7 +4422,7 @@
                     ],
                     "select": "single",
                     "on_select": "toolpaths",
-                    "on_edit": null
+                    "on_edit": "toolpath-edit"
                   }
                 }
               }

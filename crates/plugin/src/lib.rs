@@ -534,7 +534,7 @@ fn save_image_toolpath(entry: &str, p: &Value) -> Result<Value, PluginError> {
     let mut job = read_job()?;
     let name = text(p, "name").map(String::from).unwrap_or_else(|| job.fresh_name(kind.label()));
     let g = read_image(&place, &job, &name)?;
-    let def = ToolpathDef { name: name.clone(), sketch: place.image.clone(), profiles: Vec::new(), curves: Vec::new(), drawn: Some(flag(p, "preview", true)), kind };
+    let def = ToolpathDef { name: name.clone(), sketch: place.image.clone(), profiles: Vec::new(), curves: Vec::new(), drawn: Some(flag(p, "preview", true)), form: None, kind };
     let mut st = read_setup()?;
     if let Some(img) = match &def.kind { Kind::Roughing3d(r) => r.image.as_ref(), Kind::Finishing3d(f) => f.image.as_ref(), _ => None } {
         record_model_thickness(&mut st, img.depth)?;
@@ -642,7 +642,7 @@ fn save_relief(entry: &str, p: &Value) -> Result<Value, PluginError> {
     setup::lower_model(&mut hm, gap);
     let mut job = read_job()?;
     let name = text(p, "name").map(String::from).unwrap_or_else(|| job.fresh_name(kind.label()));
-    let def = ToolpathDef { name: name.clone(), sketch: body.clone(), profiles: Vec::new(), curves: Vec::new(), drawn: Some(flag(p, "preview", true)), kind };
+    let def = ToolpathDef { name: name.clone(), sketch: body.clone(), profiles: Vec::new(), curves: Vec::new(), drawn: Some(flag(p, "preview", true)), form: None, kind };
     let ops = compute_relief(&def, &hm).map_err(|e| bad("settings", e.to_string()))?;
     job.upsert(def.clone());
     write_job(&job)?;
@@ -717,7 +717,7 @@ fn save_toolpath(entry: &str, p: &Value) -> Result<Value, PluginError> {
     let sketch = parse_sketch(&inspected.to_string()).map_err(|e| bad("sketch", e.to_string()))?;
     let mut job = read_job()?;
     let name = text(p, "name").map(String::from).unwrap_or_else(|| job.fresh_name(kind.label()));
-    let def = ToolpathDef { name: name.clone(), sketch: sketch.name.clone(), profiles, curves, drawn: Some(flag(p, "preview", true)), kind };
+    let def = ToolpathDef { name: name.clone(), sketch: sketch.name.clone(), profiles, curves, drawn: Some(flag(p, "preview", true)), form: None, kind };
     // Compute now: it checks the settings against the geometry before saving.
     let ops = compute(&def, &sketch).map_err(|e| bad("settings", e.to_string()))?;
     job.upsert(def);
@@ -735,6 +735,22 @@ fn save_toolpath(entry: &str, p: &Value) -> Result<Value, PluginError> {
         "preview": preview,
         "toolpaths": job.toolpaths.iter().map(|t| json!({ "name": t.name, "type": t.kind.label(), "sketch": t.sketch })).collect::<Vec<_>>(),
     }))
+}
+
+/// The entries that make a toolpath.
+const TOOLPATH_ENTRIES: [&str; 13] = ["carve", "profile", "pocket", "drill", "chamfer", "inlay", "quick-engrave", "fluting", "prism", "thread-milling", "3d-roughing", "3d-finishing", "photo-v-carve"];
+
+/// Keep the form a toolpath was made with, named as saved so reopening it replaces the toolpath.
+fn keep_form(name: &str, entry: &str, mut params: Value) -> Result<(), PluginError> {
+    let mut job = read_job()?;
+    if let Some(t) = job.toolpaths.iter_mut().find(|t| t.name == name) {
+        if let Some(o) = params.as_object_mut() {
+            o.insert("name".into(), json!(name));
+        }
+        t.form = Some(json!({ "entry": entry, "params": params }));
+        write_job(&job)?;
+    }
+    Ok(())
 }
 
 /// Delete a toolpath's preview sketch ("<name> toolpath"), if there is one.
@@ -1070,6 +1086,8 @@ impl exports::craft::plugin::entry::Guest for Plugin {
         } else {
             serde_json::from_str(&params).map_err(|e| bad("params", format!("not JSON: {e}")))?
         };
+        // The form as filled in, kept with a new toolpath so it can be reopened for editing.
+        let as_filled = p.clone();
         // Lengths and feeds in inches become mm; the rest of the plugin works in mm.
         let mut p = p;
         // Forms laid out as Pocket is are always in the job's units.
@@ -1100,6 +1118,7 @@ impl exports::craft::plugin::entry::Guest for Plugin {
             "toolpaths" if p.get("panel").is_some() => toolpaths_panel::on_change(&p)?,
             "toolpaths" => toolpaths_panel::open()?,
             "toolpath-up" | "toolpath-down" | "toolpath-delete" => toolpaths_panel::action(kind)?,
+            "toolpath-edit" => toolpaths_panel::edit(&p)?,
             "job-setup" => job_setup(&p)?,
             // The ribbon button opens the panel; the panel's own events come back here too.
             "tool-database" if p.get("panel").is_some() => tooldb::on_change(&p)?,
@@ -1112,6 +1131,12 @@ impl exports::craft::plugin::entry::Guest for Plugin {
             "photo-v-carve" => save_image_toolpath(kind, &p)?,
             other => return Err(PluginError::Unsupported(format!("unknown entry {other}"))),
         };
+        // A toolpath made from its form keeps that form, for Edit in the Toolpaths panel.
+        if TOOLPATH_ENTRIES.contains(&kind) && !tooldb::in_preview() {
+            if let Some(name) = out["saved"].as_str() {
+                keep_form(name, &entry, as_filled)?;
+            }
+        }
         // Whatever changed the toolpaths or the setup shows in the Toolpaths panel.
         if matches!(
             kind,

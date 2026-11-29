@@ -1,8 +1,9 @@
 //! The Toolpaths panel: the design's toolpaths in cutting order.
-//! Move up, Move down and Delete act on the toolpath picked in the list.
+//! Edit, Move up, Move down and Delete act on the toolpath picked in the list; double-clicking a
+//! toolpath edits it.
 
 use crate::craft::plugin::types::{Datum, PluginError, Value as UiValue};
-use crate::craft::plugin::{ui, user_storage};
+use crate::craft::plugin::{forms, ui, user_storage};
 use carvepath_engine::setup;
 use serde_json::{json, Value};
 
@@ -151,4 +152,30 @@ pub fn action(entry: &str) -> Result<Value, PluginError> {
     refresh()?;
     ui::show_panel(PANEL, true)?;
     Ok(json!({ "note": note }))
+}
+
+/// Reopen a toolpath's form filled in as it was made; Apply replaces the toolpath. The toolpath is
+/// the double-clicked row, else the one picked in the list.
+pub fn edit(p: &Value) -> Result<Value, PluginError> {
+    if crate::tooldb::in_preview() {
+        return Ok(json!({ "note": "opens the picked toolpath's form" }));
+    }
+    let job = crate::read_job()?;
+    let clicked = p["row"].as_str().map(|r| row_key(r).to_string());
+    let Some(name) = clicked.or_else(selected).filter(|s| job.toolpaths.iter().any(|t| &t.name == s)) else {
+        return Err(crate::bad("toolpath", "pick a toolpath in the Toolpaths list first"));
+    };
+    set_selected(&name)?;
+    let Some(t) = job.toolpaths.iter().find(|t| t.name == name) else {
+        return Err(crate::bad("toolpath", format!("no toolpath called '{name}'")));
+    };
+    let (Some(entry), Some(params)) = (t.form.as_ref().and_then(|f| f["entry"].as_str()), t.form.as_ref().map(|f| &f["params"])) else {
+        return Err(crate::bad(
+            "toolpath",
+            format!("{name} was made before Carvepath kept toolpath settings, so it can't be edited: make it again with the same name to replace it"),
+        ));
+    };
+    forms::open(entry, &params.to_string())?;
+    refresh()?;
+    Ok(json!({ "editing": name, "entry": entry }))
 }
