@@ -39,8 +39,10 @@ fn stored_job() -> Result<Option<(carvepath_engine::job::Job, Value, Value, carv
     match carvepath_engine::job::stored(&doc["metadata"]) {
         None | Some(Value::Null) => Ok(None),
         Some(v) => {
-            let job: carvepath_engine::job::Job = serde_json::from_value(v.clone())
+            let mut job: carvepath_engine::job::Job = serde_json::from_value(v.clone())
                 .map_err(|e| bad("toolpaths", format!("the design's toolpath list can't be read: {e}")))?;
+            // A toolpath whose drawing was deleted is deleted.
+            job.drop_undrawn(&carvepath_engine::job::sketch_names(&doc));
             Ok((!job.toolpaths.is_empty()).then_some((job, cached, images, setup)))
         }
     }

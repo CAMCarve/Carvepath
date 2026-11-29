@@ -124,12 +124,16 @@ fn tool_from(p: &Value, kind: ToolKind, defaults: &Tool) -> Result<Tool, PluginE
 
 // ----------------------------------------------------------- design access ----
 
+/// The design's toolpaths, without those whose drawing was deleted (that deletes the toolpath;
+/// the next change to the list writes it without them, and undoing the delete brings them back).
 fn read_job() -> Result<Job, PluginError> {
-    let meta = run("document.metadata", json!({}))?;
-    match job::stored(&meta["metadata"]) {
-        None | Some(Value::Null) => Ok(Job::default()),
-        Some(v) => serde_json::from_value(v.clone()).map_err(|e| bad("toolpaths", format!("the design's toolpath list can't be read: {e}"))),
-    }
+    let doc = run("document.inspect", json!({ "timeline": false, "bodies": false }))?;
+    let mut job: Job = match job::stored(&doc["metadata"]) {
+        None | Some(Value::Null) => return Ok(Job::default()),
+        Some(v) => serde_json::from_value(v.clone()).map_err(|e| bad("toolpaths", format!("the design's toolpath list can't be read: {e}")))?,
+    };
+    job.drop_undrawn(&job::sketch_names(&doc));
+    Ok(job)
 }
 
 fn write_job(job: &Job) -> Result<(), PluginError> {
@@ -530,7 +534,7 @@ fn save_image_toolpath(entry: &str, p: &Value) -> Result<Value, PluginError> {
     let mut job = read_job()?;
     let name = text(p, "name").map(String::from).unwrap_or_else(|| job.fresh_name(kind.label()));
     let g = read_image(&place, &job, &name)?;
-    let def = ToolpathDef { name: name.clone(), sketch: place.image.clone(), profiles: Vec::new(), curves: Vec::new(), kind };
+    let def = ToolpathDef { name: name.clone(), sketch: place.image.clone(), profiles: Vec::new(), curves: Vec::new(), drawn: Some(flag(p, "preview", true)), kind };
     let mut st = read_setup()?;
     if let Some(img) = match &def.kind { Kind::Roughing3d(r) => r.image.as_ref(), Kind::Finishing3d(f) => f.image.as_ref(), _ => None } {
         record_model_thickness(&mut st, img.depth)?;
@@ -551,6 +555,7 @@ fn save_image_toolpath(entry: &str, p: &Value) -> Result<Value, PluginError> {
         let plane = json!({ "world_plane": { "origin": [0.0, 0.0, 0.0], "x_dir": [1.0, 0.0, 0.0], "y_dir": [0.0, 1.0, 0.0] } });
         draw_preview(&name, &shown, &plane)?
     } else {
+        delete_preview(&name)?;
         Value::Null
     };
     Ok(json!({
@@ -637,7 +642,7 @@ fn save_relief(entry: &str, p: &Value) -> Result<Value, PluginError> {
     setup::lower_model(&mut hm, gap);
     let mut job = read_job()?;
     let name = text(p, "name").map(String::from).unwrap_or_else(|| job.fresh_name(kind.label()));
-    let def = ToolpathDef { name: name.clone(), sketch: body.clone(), profiles: Vec::new(), curves: Vec::new(), kind };
+    let def = ToolpathDef { name: name.clone(), sketch: body.clone(), profiles: Vec::new(), curves: Vec::new(), drawn: Some(flag(p, "preview", true)), kind };
     let ops = compute_relief(&def, &hm).map_err(|e| bad("settings", e.to_string()))?;
     job.upsert(def.clone());
     write_job(&job)?;
@@ -655,6 +660,7 @@ fn save_relief(entry: &str, p: &Value) -> Result<Value, PluginError> {
         let plane = json!({ "world_plane": { "origin": [0.0, 0.0, top[2] + src.top_offset + gap], "x_dir": [1.0, 0.0, 0.0], "y_dir": [0.0, 1.0, 0.0] } });
         draw_preview(&name, &shown, &plane)?
     } else {
+        delete_preview(&name)?;
         Value::Null
     };
     Ok(json!({
@@ -711,12 +717,17 @@ fn save_toolpath(entry: &str, p: &Value) -> Result<Value, PluginError> {
     let sketch = parse_sketch(&inspected.to_string()).map_err(|e| bad("sketch", e.to_string()))?;
     let mut job = read_job()?;
     let name = text(p, "name").map(String::from).unwrap_or_else(|| job.fresh_name(kind.label()));
-    let def = ToolpathDef { name: name.clone(), sketch: sketch.name.clone(), profiles, curves, kind };
+    let def = ToolpathDef { name: name.clone(), sketch: sketch.name.clone(), profiles, curves, drawn: Some(flag(p, "preview", true)), kind };
     // Compute now: it checks the settings against the geometry before saving.
     let ops = compute(&def, &sketch).map_err(|e| bad("settings", e.to_string()))?;
     job.upsert(def);
     write_job(&job)?;
-    let preview = if flag(p, "preview", true) { draw_preview(&name, &ops, &inspected)? } else { Value::Null };
+    let preview = if flag(p, "preview", true) {
+        draw_preview(&name, &ops, &inspected)?
+    } else {
+        delete_preview(&name)?;
+        Value::Null
+    };
     Ok(json!({
         "saved": name,
         "sketch": sketch.name,

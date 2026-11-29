@@ -12,6 +12,11 @@ pub const METADATA_KEY: &str = "org.carvepath.job";
 /// Where the V-Carve plugin (before the Carvepath rename) kept the toolpath list.
 pub const LEGACY_METADATA_KEY: &str = "org.vcarve-plugin.job";
 
+/// The names of the design's sketches, from `document.inspect`.
+pub fn sketch_names(doc: &serde_json::Value) -> Vec<String> {
+    doc["sketches"].as_array().map(|a| a.iter().filter_map(|s| s["name"].as_str().map(String::from)).collect()).unwrap_or_default()
+}
+
 /// The design's toolpath list from its metadata object: the current key, else the legacy one.
 pub fn stored(metadata: &serde_json::Value) -> Option<&serde_json::Value> {
     metadata.get(METADATA_KEY).or_else(|| metadata.get(LEGACY_METADATA_KEY))
@@ -184,6 +189,10 @@ pub struct ToolpathDef {
     /// Sketch curves picked to cut, by id (open lines for Fluting and Quick Engrave).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub curves: Vec<String>,
+    /// Whether a drawing ("<name> toolpath") was made for it: true, false (Draw the toolpath was
+    /// off), or absent in designs saved before this was kept, which drew it by default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drawn: Option<bool>,
     #[serde(flatten)]
     pub kind: Kind,
 }
@@ -227,6 +236,19 @@ impl Job {
             Some(t) => *t = def,
             None => self.toolpaths.push(def),
         }
+    }
+    /// Drop the toolpaths whose drawing was deleted from the design (deleting the drawing deletes
+    /// the toolpath). `sketches`: the names of the design's sketches. Returns the names dropped.
+    pub fn drop_undrawn(&mut self, sketches: &[String]) -> Vec<String> {
+        let mut gone = Vec::new();
+        self.toolpaths.retain(|t| {
+            let keep = t.drawn == Some(false) || sketches.iter().any(|s| *s == format!("{} toolpath", t.name));
+            if !keep {
+                gone.push(t.name.clone());
+            }
+            keep
+        });
+        gone
     }
     pub fn remove(&mut self, name: &str) -> bool {
         let n = self.toolpaths.len();
