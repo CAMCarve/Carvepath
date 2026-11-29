@@ -509,7 +509,9 @@ pub fn profile(regions: &[Region], p: &ProfileParams) -> Result<Operation, Error
     let d = if p.side == Side::On { 0.0 } else { r + p.allowance };
     let depths = pass_depths(p.depth, p.tool.pass_depth);
     let tab_top = -(p.depth - p.tab_thickness);
-    let mut passes = Vec::new();
+    // Passes by depth: every shape at the first depth, then every shape at the next, so all
+    // the shapes go down together.
+    let mut levels: Vec<Vec<Pass>> = vec![Vec::new(); depths.len()];
     for region in regions {
         for (ring, material_inside) in side_loops(region, p.side, d, p.step) {
             let ring = orient(ring, material_inside, p.direction);
@@ -526,14 +528,15 @@ pub fn profile(regions: &[Region], p: &ProfileParams) -> Result<Operation, Error
                 Vec::new()
             };
             let mut prev = 0.0;
-            for &depth in &depths {
+            for (level, &depth) in depths.iter().enumerate() {
                 let pts = ramp_closed(&ring, -depth, -prev, p.ramp_angle_deg);
                 let pts = if !intervals.is_empty() && -depth < tab_top { apply_tabs(&pts, perimeter, &intervals, tab_top) } else { pts };
-                passes.push(Pass::cut(simplify(&pts, 0.002)));
+                levels[level].push(Pass::cut(simplify(&pts, 0.002)));
                 prev = depth;
             }
         }
     }
+    let passes = levels.into_iter().flatten().collect();
     Ok(Operation { name: "Profile".into(), tool: p.tool.clone(), passes, dwell_s: 0.0 })
 }
 
@@ -667,14 +670,16 @@ pub fn pocket(regions: &[Region], p: &PocketParams) -> Result<Operation, Error> 
     let r = p.tool.radius();
     let spacing = p.tool.stepover * p.tool.diameter;
     let depths = pass_depths(p.depth, p.tool.pass_depth);
-    let mut passes = Vec::new();
+    // Passes by depth: every shape at the first depth, then every shape at the next.
+    let mut levels: Vec<Vec<Pass>> = vec![Vec::new(); depths.len()];
     for region in regions {
         let edge = inset(&region.outer, &region.holes, r + p.allowance, p.step);
         if edge.is_empty() {
             continue; // the tool does not fit
         }
         let mut prev = 0.0;
-        for &depth in &depths {
+        for (level, &depth) in depths.iter().enumerate() {
+            let passes = &mut levels[level];
             match p.style {
                 PocketStyle::Offset => {
                     // Innermost loops first, out to the edge (climb: material on the right).
@@ -702,6 +707,7 @@ pub fn pocket(regions: &[Region], p: &PocketParams) -> Result<Operation, Error> 
             prev = depth;
         }
     }
+    let passes: Vec<Pass> = levels.into_iter().flatten().collect();
     if passes.is_empty() {
         return err("pocket: the tool is too large for every selected area");
     }

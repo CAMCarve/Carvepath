@@ -451,3 +451,48 @@ fn an_outside_profile_writes_its_corners_as_arcs() {
         assert!(without.contains(&format!("X{x:.4} Y{y:.4}")), "the arc ends on the original path: {l}");
     }
 }
+
+// ---------------------------------------------------------- pass order ----
+
+/// Each pass's deepest point (positive mm) and which of two squares (left or right of x 50) it cuts.
+fn levels_and_shapes(op: &Operation) -> Vec<(f64, bool)> {
+    op.passes
+        .iter()
+        .map(|p| {
+            let deepest = p.moves.iter().map(|m| -m.to[2]).fold(0.0, f64::max);
+            let right = p.moves.iter().all(|m| m.to[0] > 50.0);
+            ((deepest * 1000.0).round() / 1000.0, right)
+        })
+        .collect()
+}
+
+fn two_squares() -> Vec<Region> {
+    vec![Region { outer: rect(0.0, 0.0, 30.0, 30.0), holes: vec![] }, Region { outer: rect(70.0, 0.0, 100.0, 30.0), holes: vec![] }]
+}
+
+fn assert_level_by_level(op: &Operation, levels: &[f64]) {
+    let seen = levels_and_shapes(op);
+    // The depths never go back up: all of one level is cut before the next begins…
+    assert!(seen.windows(2).all(|w| w[0].0 <= w[1].0), "{seen:?}");
+    // …and every level cuts both shapes.
+    for &level in levels {
+        let at: Vec<bool> = seen.iter().filter(|(d, _)| (*d - level).abs() < 1e-6).map(|(_, r)| *r).collect();
+        assert!(at.contains(&false) && at.contains(&true), "level {level}: {seen:?}");
+    }
+}
+
+#[test]
+fn a_pocket_of_several_shapes_cuts_them_all_at_each_depth_in_turn() {
+    for style in [PocketStyle::Offset, PocketStyle::Raster] {
+        let p = PocketParams { tool: end_mill(6.0), depth: 6.0, style, ramp_angle_deg: 0.0, ..PocketParams::default() };
+        assert_level_by_level(&pocket(&two_squares(), &p).unwrap(), &[2.0, 4.0, 6.0]);
+    }
+}
+
+#[test]
+fn a_profile_of_several_shapes_cuts_them_all_at_each_depth_in_turn() {
+    let p = ProfileParams { tool: end_mill(6.0), depth: 6.0, ramp_angle_deg: 0.0, ..ProfileParams::default() };
+    let op = profile(&two_squares(), &p).unwrap();
+    assert_eq!(op.passes.len(), 6, "two shapes, three depths");
+    assert_level_by_level(&op, &[2.0, 4.0, 6.0]);
+}
