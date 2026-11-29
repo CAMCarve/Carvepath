@@ -1,7 +1,7 @@
 {
   "id": "carvepath",
   "name": "Carvepath",
-  "version": "0.17.4",
+  "version": "0.17.5",
   "description": "Cut your SolidCraft designs on a CNC router: set up the job and tools, add toolpaths, and export G-code.",
   "capabilities": [
     "commands@0.2",
@@ -475,6 +475,12 @@
               ],
               "description": "Units for this form's lengths and feeds (the Job Setup's, unless changed here)"
             },
+            "name": {
+              "type": "string",
+              "default": "",
+              "description": "Toolpath name (empty: a new one, e.g. 'Profile 2'; an existing name replaces that toolpath)",
+              "title": "Name"
+            },
             "profiles": {
               "type": "array",
               "title": "Closed profiles",
@@ -634,7 +640,7 @@
               "default": 60,
               "description": "V-bit included angle, degrees",
               "title": "V-bit angle (°)",
-              "x-solidcraft-section": "Customize Tool Settings"
+              "x-solidcraft-section": "Customizable Tool Settings"
             },
             "feed": {
               "type": "number",
@@ -654,18 +660,12 @@
               "description": "Spindle speed, rpm",
               "title": "Spindle rpm"
             },
-            "name": {
-              "type": "string",
-              "default": "",
-              "description": "Toolpath name (empty: a new one, e.g. 'Profile 2'; an existing name replaces that toolpath)",
-              "title": "Name",
-              "x-solidcraft-section": ""
-            },
             "preview": {
               "type": "boolean",
               "default": true,
               "description": "Draw the toolpath as a 3D sketch",
-              "title": "Draw the toolpath"
+              "title": "Draw the toolpath",
+              "x-solidcraft-section": ""
             }
           },
           "x-solidcraft-icon": "icons/v-carve.svg",
@@ -708,6 +708,12 @@
                 }
               ],
               "description": "Units for this form's lengths and feeds (the Job Setup's, unless changed here)"
+            },
+            "name": {
+              "type": "string",
+              "default": "",
+              "description": "Toolpath name (empty: a new one, e.g. 'Profile 2'; an existing name replaces that toolpath)",
+              "title": "Name"
             },
             "profiles": {
               "type": "array",
@@ -890,7 +896,7 @@
               "description": "End mill diameter",
               "x-solidcraft-unit-from": "units",
               "title": "Tool diameter",
-              "x-solidcraft-section": "Customize Tool Settings"
+              "x-solidcraft-section": "Customizable Tool Settings"
             },
             "pass_depth": {
               "type": "number",
@@ -917,18 +923,12 @@
               "description": "Spindle speed, rpm",
               "title": "Spindle rpm"
             },
-            "name": {
-              "type": "string",
-              "default": "",
-              "description": "Toolpath name (empty: a new one, e.g. 'Profile 2'; an existing name replaces that toolpath)",
-              "title": "Name",
-              "x-solidcraft-section": ""
-            },
             "preview": {
               "type": "boolean",
               "default": true,
               "description": "Draw the toolpath as a 3D sketch",
-              "title": "Draw the toolpath"
+              "title": "Draw the toolpath",
+              "x-solidcraft-section": ""
             }
           },
           "x-solidcraft-icon": "icons/profile.svg",
@@ -971,6 +971,12 @@
                 }
               ],
               "description": "Units for this form's lengths and feeds (the Job Setup's, unless changed here)"
+            },
+            "name": {
+              "type": "string",
+              "default": "",
+              "description": "Toolpath name (empty: a new one, e.g. 'Profile 2'; an existing name replaces that toolpath)",
+              "title": "Name"
             },
             "profiles": {
               "type": "array",
@@ -1128,7 +1134,7 @@
               "description": "End mill diameter",
               "x-solidcraft-unit-from": "units",
               "title": "Tool diameter",
-              "x-solidcraft-section": "Customize Tool Settings"
+              "x-solidcraft-section": "Customizable Tool Settings"
             },
             "pass_depth": {
               "type": "number",
@@ -1161,18 +1167,12 @@
               "description": "Spindle speed, rpm",
               "title": "Spindle rpm"
             },
-            "name": {
-              "type": "string",
-              "default": "",
-              "description": "Toolpath name (empty: a new one, e.g. 'Profile 2'; an existing name replaces that toolpath)",
-              "title": "Name",
-              "x-solidcraft-section": ""
-            },
             "preview": {
               "type": "boolean",
               "default": true,
               "description": "Draw the toolpath as a 3D sketch",
-              "title": "Draw the toolpath"
+              "title": "Draw the toolpath",
+              "x-solidcraft-section": ""
             }
           },
           "x-solidcraft-icon": "icons/pocket.svg",
@@ -1215,6 +1215,12 @@
                 }
               ],
               "description": "Units for this form's lengths and feeds (the Job Setup's, unless changed here)"
+            },
+            "name": {
+              "type": "string",
+              "default": "",
+              "description": "Toolpath name (empty: a new one, e.g. 'Profile 2'; an existing name replaces that toolpath)",
+              "title": "Name"
             },
             "profiles": {
               "type": "array",
@@ -1376,7 +1382,7 @@
               "description": "Drill diameter",
               "x-solidcraft-unit-from": "units",
               "title": "Tool diameter",
-              "x-solidcraft-section": "Customize Tool Settings"
+              "x-solidcraft-section": "Customizable Tool Settings"
             },
             "feed": {
               "type": "number",
@@ -1396,18 +1402,12 @@
               "description": "Spindle speed, rpm",
               "title": "Spindle rpm"
             },
-            "name": {
-              "type": "string",
-              "default": "",
-              "description": "Toolpath name (empty: a new one, e.g. 'Profile 2'; an existing name replaces that toolpath)",
-              "title": "Name",
-              "x-solidcraft-section": ""
-            },
             "preview": {
               "type": "boolean",
               "default": true,
               "description": "Draw the toolpath as a 3D sketch",
-              "title": "Draw the toolpath"
+              "title": "Draw the toolpath",
+              "x-solidcraft-section": ""
             }
           },
           "x-solidcraft-icon": "icons/drilling.svg",
@@ -1450,6 +1450,12 @@
                 }
               ],
               "description": "Units for this form's lengths and feeds (the Job Setup's, unless changed here)"
+            },
+            "name": {
+              "type": "string",
+              "default": "",
+              "description": "Toolpath name (empty: a new one, e.g. 'Profile 2'; an existing name replaces that toolpath)",
+              "title": "Name"
             },
             "profiles": {
               "type": "array",
@@ -1597,7 +1603,7 @@
               "default": 90,
               "description": "V-bit included angle, degrees",
               "title": "V-bit angle (°)",
-              "x-solidcraft-section": "Customize Tool Settings"
+              "x-solidcraft-section": "Customizable Tool Settings"
             },
             "tip_diameter": {
               "type": "number",
@@ -1631,18 +1637,12 @@
               "description": "Spindle speed, rpm",
               "title": "Spindle rpm"
             },
-            "name": {
-              "type": "string",
-              "default": "",
-              "description": "Toolpath name (empty: a new one, e.g. 'Profile 2'; an existing name replaces that toolpath)",
-              "title": "Name",
-              "x-solidcraft-section": ""
-            },
             "preview": {
               "type": "boolean",
               "default": true,
               "description": "Draw the toolpath as a 3D sketch",
-              "title": "Draw the toolpath"
+              "title": "Draw the toolpath",
+              "x-solidcraft-section": ""
             }
           },
           "x-solidcraft-icon": "icons/chamfer.svg",
@@ -1685,6 +1685,12 @@
                 }
               ],
               "description": "Units for this form's lengths and feeds (the Job Setup's, unless changed here)"
+            },
+            "name": {
+              "type": "string",
+              "default": "",
+              "description": "Toolpath name (empty: a new one, e.g. 'Profile 2'; an existing name replaces that toolpath)",
+              "title": "Name"
             },
             "profiles": {
               "type": "array",
@@ -1877,7 +1883,7 @@
               "default": 60,
               "description": "V-bit included angle, degrees",
               "title": "V-bit angle (°)",
-              "x-solidcraft-section": "Customize Tool Settings"
+              "x-solidcraft-section": "Customizable Tool Settings"
             },
             "feed": {
               "type": "number",
@@ -1897,18 +1903,12 @@
               "description": "Spindle speed, rpm",
               "title": "Spindle rpm"
             },
-            "name": {
-              "type": "string",
-              "default": "",
-              "description": "Toolpath name (empty: a new one, e.g. 'Profile 2'; an existing name replaces that toolpath)",
-              "title": "Name",
-              "x-solidcraft-section": ""
-            },
             "preview": {
               "type": "boolean",
               "default": true,
               "description": "Draw the toolpath as a 3D sketch",
-              "title": "Draw the toolpath"
+              "title": "Draw the toolpath",
+              "x-solidcraft-section": ""
             }
           },
           "x-solidcraft-icon": "icons/v-carve-inlay.svg",
@@ -1951,6 +1951,12 @@
                 }
               ],
               "description": "Units for this form's lengths and feeds (the Job Setup's, unless changed here)"
+            },
+            "name": {
+              "type": "string",
+              "default": "",
+              "description": "Toolpath name (empty: a new one, e.g. 'Profile 2'; an existing name replaces that toolpath)",
+              "title": "Name"
             },
             "profiles": {
               "type": "array",
@@ -2106,7 +2112,7 @@
               "default": "v_bit",
               "description": "Engraving tool: a V-bit (or engraving cutter) or an end mill",
               "title": "Tool",
-              "x-solidcraft-section": "Customize Tool Settings"
+              "x-solidcraft-section": "Customizable Tool Settings"
             },
             "tool_diameter": {
               "type": "number",
@@ -2146,18 +2152,12 @@
               "description": "Spindle speed, rpm",
               "title": "Spindle rpm"
             },
-            "name": {
-              "type": "string",
-              "default": "",
-              "description": "Toolpath name (empty: a new one, e.g. 'Profile 2'; an existing name replaces that toolpath)",
-              "title": "Name",
-              "x-solidcraft-section": ""
-            },
             "preview": {
               "type": "boolean",
               "default": true,
               "description": "Draw the toolpath as a 3D sketch",
-              "title": "Draw the toolpath"
+              "title": "Draw the toolpath",
+              "x-solidcraft-section": ""
             }
           },
           "x-solidcraft-icon": "icons/quick-engrave.svg",
@@ -2200,6 +2200,12 @@
                 }
               ],
               "description": "Units for this form's lengths and feeds (the Job Setup's, unless changed here)"
+            },
+            "name": {
+              "type": "string",
+              "default": "",
+              "description": "Toolpath name (empty: a new one, e.g. 'Profile 2'; an existing name replaces that toolpath)",
+              "title": "Name"
             },
             "profiles": {
               "type": "array",
@@ -2357,7 +2363,7 @@
               "default": "ball_nose",
               "description": "Fluting tool",
               "title": "Tool",
-              "x-solidcraft-section": "Customize Tool Settings"
+              "x-solidcraft-section": "Customizable Tool Settings"
             },
             "tool_diameter": {
               "type": "number",
@@ -2397,18 +2403,12 @@
               "description": "Spindle speed, rpm",
               "title": "Spindle rpm"
             },
-            "name": {
-              "type": "string",
-              "default": "",
-              "description": "Toolpath name (empty: a new one, e.g. 'Profile 2'; an existing name replaces that toolpath)",
-              "title": "Name",
-              "x-solidcraft-section": ""
-            },
             "preview": {
               "type": "boolean",
               "default": true,
               "description": "Draw the toolpath as a 3D sketch",
-              "title": "Draw the toolpath"
+              "title": "Draw the toolpath",
+              "x-solidcraft-section": ""
             }
           },
           "x-solidcraft-icon": "icons/fluting.svg",
@@ -2451,6 +2451,12 @@
                 }
               ],
               "description": "Units for this form's lengths and feeds (the Job Setup's, unless changed here)"
+            },
+            "name": {
+              "type": "string",
+              "default": "",
+              "description": "Toolpath name (empty: a new one, e.g. 'Profile 2'; an existing name replaces that toolpath)",
+              "title": "Name"
             },
             "profiles": {
               "type": "array",
@@ -2588,7 +2594,7 @@
               "default": 90,
               "description": "V-bit included angle, degrees: sets the bevel",
               "title": "V-bit angle (°)",
-              "x-solidcraft-section": "Customize Tool Settings"
+              "x-solidcraft-section": "Customizable Tool Settings"
             },
             "tip_diameter": {
               "type": "number",
@@ -2622,18 +2628,12 @@
               "description": "Spindle speed, rpm",
               "title": "Spindle rpm"
             },
-            "name": {
-              "type": "string",
-              "default": "",
-              "description": "Toolpath name (empty: a new one, e.g. 'Profile 2'; an existing name replaces that toolpath)",
-              "title": "Name",
-              "x-solidcraft-section": ""
-            },
             "preview": {
               "type": "boolean",
               "default": true,
               "description": "Draw the toolpath as a 3D sketch",
-              "title": "Draw the toolpath"
+              "title": "Draw the toolpath",
+              "x-solidcraft-section": ""
             }
           },
           "x-solidcraft-icon": "icons/prism.svg",
@@ -2676,6 +2676,12 @@
                 }
               ],
               "description": "Units for this form's lengths and feeds (the Job Setup's, unless changed here)"
+            },
+            "name": {
+              "type": "string",
+              "default": "",
+              "description": "Toolpath name (empty: a new one, e.g. 'Profile 2'; an existing name replaces that toolpath)",
+              "title": "Name"
             },
             "profiles": {
               "type": "array",
@@ -2865,7 +2871,7 @@
               "description": "Thread mill cutting diameter",
               "x-solidcraft-unit-from": "units",
               "title": "Tool diameter",
-              "x-solidcraft-section": "Customize Tool Settings"
+              "x-solidcraft-section": "Customizable Tool Settings"
             },
             "feed": {
               "type": "number",
@@ -2885,18 +2891,12 @@
               "description": "Spindle speed, rpm",
               "title": "Spindle rpm"
             },
-            "name": {
-              "type": "string",
-              "default": "",
-              "description": "Toolpath name (empty: a new one, e.g. 'Profile 2'; an existing name replaces that toolpath)",
-              "title": "Name",
-              "x-solidcraft-section": ""
-            },
             "preview": {
               "type": "boolean",
               "default": true,
               "description": "Draw the toolpath as a 3D sketch",
-              "title": "Draw the toolpath"
+              "title": "Draw the toolpath",
+              "x-solidcraft-section": ""
             }
           },
           "x-solidcraft-icon": "icons/thread-milling.svg",
@@ -2940,6 +2940,12 @@
                 }
               ],
               "description": "Units for this form's lengths and feeds (the Job Setup's, unless changed here)"
+            },
+            "name": {
+              "type": "string",
+              "default": "",
+              "description": "Toolpath name (empty: a new one, e.g. '3D Roughing 2'; an existing name replaces that toolpath)",
+              "title": "Name"
             },
             "body": {
               "type": "array",
@@ -3145,7 +3151,7 @@
               "default": "end_mill",
               "description": "Roughing tool (bull nose and tapered ball nose come from the Tool Database)",
               "title": "Tool",
-              "x-solidcraft-section": "Customize Tool Settings"
+              "x-solidcraft-section": "Customizable Tool Settings"
             },
             "tool_diameter": {
               "type": "number",
@@ -3185,18 +3191,12 @@
               "description": "Spindle speed, rpm",
               "title": "Spindle rpm"
             },
-            "name": {
-              "type": "string",
-              "default": "",
-              "description": "Toolpath name (empty: a new one, e.g. '3D Roughing 2'; an existing name replaces that toolpath)",
-              "title": "Name",
-              "x-solidcraft-section": ""
-            },
             "preview": {
               "type": "boolean",
               "default": true,
               "description": "Draw the toolpath as a 3D sketch",
-              "title": "Draw the toolpath"
+              "title": "Draw the toolpath",
+              "x-solidcraft-section": ""
             }
           },
           "x-solidcraft-icon": "icons/3d-roughing.svg",
@@ -3237,6 +3237,12 @@
                 }
               ],
               "description": "Units for this form's lengths and feeds (the Job Setup's, unless changed here)"
+            },
+            "name": {
+              "type": "string",
+              "default": "",
+              "description": "Toolpath name (empty: a new one, e.g. '3D Roughing 2'; an existing name replaces that toolpath)",
+              "title": "Name"
             },
             "body": {
               "type": "array",
@@ -3454,7 +3460,7 @@
               "default": "ball_nose",
               "description": "Finishing tool (bull nose and tapered ball nose come from the Tool Database)",
               "title": "Tool",
-              "x-solidcraft-section": "Customize Tool Settings"
+              "x-solidcraft-section": "Customizable Tool Settings"
             },
             "tool_diameter": {
               "type": "number",
@@ -3487,18 +3493,12 @@
               "description": "Spindle speed, rpm",
               "title": "Spindle rpm"
             },
-            "name": {
-              "type": "string",
-              "default": "",
-              "description": "Toolpath name (empty: a new one, e.g. '3D Roughing 2'; an existing name replaces that toolpath)",
-              "title": "Name",
-              "x-solidcraft-section": ""
-            },
             "preview": {
               "type": "boolean",
               "default": true,
               "description": "Draw the toolpath as a 3D sketch",
-              "title": "Draw the toolpath"
+              "title": "Draw the toolpath",
+              "x-solidcraft-section": ""
             }
           },
           "x-solidcraft-icon": "icons/3d-finishing.svg",
@@ -3539,6 +3539,12 @@
                 }
               ],
               "description": "Units for this form's lengths and feeds (the Job Setup's, unless changed here)"
+            },
+            "name": {
+              "type": "string",
+              "default": "",
+              "description": "Toolpath name (empty: a new one, e.g. 'Photo V-carve 2'; an existing name replaces that toolpath)",
+              "title": "Name"
             },
             "tool": {
               "type": "string",
@@ -3715,7 +3721,7 @@
               "default": 60,
               "description": "V-bit included angle, degrees",
               "title": "V-bit angle (°)",
-              "x-solidcraft-section": "Customize Tool Settings"
+              "x-solidcraft-section": "Customizable Tool Settings"
             },
             "feed": {
               "type": "number",
@@ -3735,18 +3741,12 @@
               "description": "Spindle speed, rpm",
               "title": "Spindle rpm"
             },
-            "name": {
-              "type": "string",
-              "default": "",
-              "description": "Toolpath name (empty: a new one, e.g. 'Photo V-carve 2'; an existing name replaces that toolpath)",
-              "title": "Name",
-              "x-solidcraft-section": ""
-            },
             "preview": {
               "type": "boolean",
               "default": true,
               "description": "Draw the toolpath as a 3D sketch",
-              "title": "Draw the toolpath"
+              "title": "Draw the toolpath",
+              "x-solidcraft-section": ""
             }
           },
           "x-solidcraft-icon": "icons/photo-v-carve.svg",
