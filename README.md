@@ -120,9 +120,10 @@ Every toolpath form is laid out the same way:
    sketch.
 2. **Tool**: a dropdown of tool numbers, only the Tool Database's tools this toolpath can use,
    starting with the tool picked in the Tool Database panel. Its hint names the tool.
-3. **Default Tool Settings**: the tool's sizes, speeds and feeds, filled from the library; change one to
-   override it for this toolpath. The heading folds away.
-4. The toolpath's own settings, then its name.
+3. The toolpath's own settings.
+4. **Customize Tool Settings**: the tool's sizes, speeds and feeds, filled from the library; change
+   one to override it for this toolpath. The heading folds away.
+5. Its name.
 
 Lengths and feeds are in the Job Setup's units. G-code uses the library's tool number in `T.. M6` changes and
 names the tool in its comments. A Vectric `.vtdb` importer is planned.

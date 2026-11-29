@@ -1,7 +1,7 @@
 {
   "id": "carvepath",
   "name": "Carvepath",
-  "version": "0.17.3",
+  "version": "0.17.4",
   "description": "Cut your SolidCraft designs on a CNC router: set up the job and tools, add toolpaths, and export G-code.",
   "capabilities": [
     "commands@0.2",
@@ -588,31 +588,6 @@
               ],
               "x-solidcraft-section": "Tool"
             },
-            "bit_angle_deg": {
-              "type": "number",
-              "default": 60,
-              "description": "V-bit included angle, degrees",
-              "title": "V-bit angle (°)",
-              "x-solidcraft-section": "Default Tool Settings"
-            },
-            "feed": {
-              "type": "number",
-              "default": 1000,
-              "description": "Cutting feed, per minute",
-              "title": "Feed rate"
-            },
-            "plunge_feed": {
-              "type": "number",
-              "default": 300,
-              "description": "Plunge feed, per minute",
-              "title": "Plunge rate"
-            },
-            "rpm": {
-              "type": "number",
-              "default": 18000,
-              "description": "Spindle speed, rpm",
-              "title": "Spindle rpm"
-            },
             "max_depth": {
               "type": "number",
               "default": 3,
@@ -653,6 +628,31 @@
               "default": 3,
               "description": "End mill ramp-in angle, degrees (0: plunge)",
               "title": "Ramp angle (°)"
+            },
+            "bit_angle_deg": {
+              "type": "number",
+              "default": 60,
+              "description": "V-bit included angle, degrees",
+              "title": "V-bit angle (°)",
+              "x-solidcraft-section": "Customize Tool Settings"
+            },
+            "feed": {
+              "type": "number",
+              "default": 1000,
+              "description": "Cutting feed, per minute",
+              "title": "Feed rate"
+            },
+            "plunge_feed": {
+              "type": "number",
+              "default": 300,
+              "description": "Plunge feed, per minute",
+              "title": "Plunge rate"
+            },
+            "rpm": {
+              "type": "number",
+              "default": 18000,
+              "description": "Spindle speed, rpm",
+              "title": "Spindle rpm"
             },
             "name": {
               "type": "string",
@@ -822,39 +822,6 @@
               ],
               "x-solidcraft-section": "Tool"
             },
-            "tool_diameter": {
-              "type": "number",
-              "default": 3.175,
-              "description": "End mill diameter",
-              "x-solidcraft-unit-from": "units",
-              "title": "Tool diameter",
-              "x-solidcraft-section": "Default Tool Settings"
-            },
-            "pass_depth": {
-              "type": "number",
-              "default": 1.5,
-              "description": "Deepest cut per pass",
-              "x-solidcraft-unit-from": "units",
-              "title": "Pass depth"
-            },
-            "feed": {
-              "type": "number",
-              "default": 1000,
-              "description": "Cutting feed, per minute",
-              "title": "Feed rate"
-            },
-            "plunge_feed": {
-              "type": "number",
-              "default": 300,
-              "description": "Plunge feed, per minute",
-              "title": "Plunge rate"
-            },
-            "rpm": {
-              "type": "number",
-              "default": 18000,
-              "description": "Spindle speed, rpm",
-              "title": "Spindle rpm"
-            },
             "depth": {
               "type": "number",
               "default": 6,
@@ -916,6 +883,39 @@
               "description": "Tab thickness above the bottom of the cut",
               "x-solidcraft-unit-from": "units",
               "title": "Tab thickness"
+            },
+            "tool_diameter": {
+              "type": "number",
+              "default": 3.175,
+              "description": "End mill diameter",
+              "x-solidcraft-unit-from": "units",
+              "title": "Tool diameter",
+              "x-solidcraft-section": "Customize Tool Settings"
+            },
+            "pass_depth": {
+              "type": "number",
+              "default": 1.5,
+              "description": "Deepest cut per pass",
+              "x-solidcraft-unit-from": "units",
+              "title": "Pass depth"
+            },
+            "feed": {
+              "type": "number",
+              "default": 1000,
+              "description": "Cutting feed, per minute",
+              "title": "Feed rate"
+            },
+            "plunge_feed": {
+              "type": "number",
+              "default": 300,
+              "description": "Plunge feed, per minute",
+              "title": "Plunge rate"
+            },
+            "rpm": {
+              "type": "number",
+              "default": 18000,
+              "description": "Spindle speed, rpm",
+              "title": "Spindle rpm"
             },
             "name": {
               "type": "string",
@@ -1085,45 +1085,6 @@
               ],
               "x-solidcraft-section": "Tool"
             },
-            "tool_diameter": {
-              "type": "number",
-              "default": 3.175,
-              "description": "End mill diameter",
-              "x-solidcraft-unit-from": "units",
-              "title": "Tool diameter",
-              "x-solidcraft-section": "Default Tool Settings"
-            },
-            "pass_depth": {
-              "type": "number",
-              "default": 1.5,
-              "description": "Deepest cut per pass",
-              "x-solidcraft-unit-from": "units",
-              "title": "Pass depth"
-            },
-            "stepover": {
-              "type": "number",
-              "default": 0.4,
-              "description": "Step-over, fraction of the tool diameter",
-              "title": "Stepover"
-            },
-            "feed": {
-              "type": "number",
-              "default": 1000,
-              "description": "Cutting feed, per minute",
-              "title": "Feed rate"
-            },
-            "plunge_feed": {
-              "type": "number",
-              "default": 300,
-              "description": "Plunge feed, per minute",
-              "title": "Plunge rate"
-            },
-            "rpm": {
-              "type": "number",
-              "default": 18000,
-              "description": "Spindle speed, rpm",
-              "title": "Spindle rpm"
-            },
             "depth": {
               "type": "number",
               "default": 3,
@@ -1160,6 +1121,45 @@
               "default": 3,
               "description": "Ramp-in angle, degrees (0: plunge)",
               "title": "Ramp angle (°)"
+            },
+            "tool_diameter": {
+              "type": "number",
+              "default": 3.175,
+              "description": "End mill diameter",
+              "x-solidcraft-unit-from": "units",
+              "title": "Tool diameter",
+              "x-solidcraft-section": "Customize Tool Settings"
+            },
+            "pass_depth": {
+              "type": "number",
+              "default": 1.5,
+              "description": "Deepest cut per pass",
+              "x-solidcraft-unit-from": "units",
+              "title": "Pass depth"
+            },
+            "stepover": {
+              "type": "number",
+              "default": 0.4,
+              "description": "Step-over, fraction of the tool diameter",
+              "title": "Stepover"
+            },
+            "feed": {
+              "type": "number",
+              "default": 1000,
+              "description": "Cutting feed, per minute",
+              "title": "Feed rate"
+            },
+            "plunge_feed": {
+              "type": "number",
+              "default": 300,
+              "description": "Plunge feed, per minute",
+              "title": "Plunge rate"
+            },
+            "rpm": {
+              "type": "number",
+              "default": 18000,
+              "description": "Spindle speed, rpm",
+              "title": "Spindle rpm"
             },
             "name": {
               "type": "string",
@@ -1329,32 +1329,6 @@
               ],
               "x-solidcraft-section": "Tool"
             },
-            "tool_diameter": {
-              "type": "number",
-              "default": 3,
-              "description": "Drill diameter",
-              "x-solidcraft-unit-from": "units",
-              "title": "Tool diameter",
-              "x-solidcraft-section": "Default Tool Settings"
-            },
-            "feed": {
-              "type": "number",
-              "default": 300,
-              "description": "Drilling feed, per minute",
-              "title": "Feed rate"
-            },
-            "plunge_feed": {
-              "type": "number",
-              "default": 300,
-              "description": "Drilling feed, per minute",
-              "title": "Plunge rate"
-            },
-            "rpm": {
-              "type": "number",
-              "default": 18000,
-              "description": "Spindle speed, rpm",
-              "title": "Spindle rpm"
-            },
             "depth": {
               "type": "number",
               "default": 6,
@@ -1395,6 +1369,32 @@
               "description": "Only circles at most this diameter (0: no limit)",
               "x-solidcraft-unit-from": "units",
               "title": "Max diameter"
+            },
+            "tool_diameter": {
+              "type": "number",
+              "default": 3,
+              "description": "Drill diameter",
+              "x-solidcraft-unit-from": "units",
+              "title": "Tool diameter",
+              "x-solidcraft-section": "Customize Tool Settings"
+            },
+            "feed": {
+              "type": "number",
+              "default": 300,
+              "description": "Drilling feed, per minute",
+              "title": "Feed rate"
+            },
+            "plunge_feed": {
+              "type": "number",
+              "default": 300,
+              "description": "Drilling feed, per minute",
+              "title": "Plunge rate"
+            },
+            "rpm": {
+              "type": "number",
+              "default": 18000,
+              "description": "Spindle speed, rpm",
+              "title": "Spindle rpm"
             },
             "name": {
               "type": "string",
@@ -1564,12 +1564,40 @@
               ],
               "x-solidcraft-section": "Tool"
             },
+            "width": {
+              "type": "number",
+              "default": 1,
+              "description": "Chamfer width across the top",
+              "x-solidcraft-unit-from": "units",
+              "title": "Width",
+              "x-solidcraft-section": "Chamfer"
+            },
+            "side": {
+              "type": "string",
+              "enum": [
+                "outside",
+                "inside"
+              ],
+              "default": "outside",
+              "description": "Outside: edges of a part. Inside: edges of a hole or pocket",
+              "title": "Side"
+            },
+            "direction": {
+              "type": "string",
+              "enum": [
+                "climb",
+                "conventional"
+              ],
+              "default": "climb",
+              "description": "Cutting direction (clockwise spindle)",
+              "title": "Direction"
+            },
             "bit_angle_deg": {
               "type": "number",
               "default": 90,
               "description": "V-bit included angle, degrees",
               "title": "V-bit angle (°)",
-              "x-solidcraft-section": "Default Tool Settings"
+              "x-solidcraft-section": "Customize Tool Settings"
             },
             "tip_diameter": {
               "type": "number",
@@ -1602,34 +1630,6 @@
               "default": 18000,
               "description": "Spindle speed, rpm",
               "title": "Spindle rpm"
-            },
-            "width": {
-              "type": "number",
-              "default": 1,
-              "description": "Chamfer width across the top",
-              "x-solidcraft-unit-from": "units",
-              "title": "Width",
-              "x-solidcraft-section": "Chamfer"
-            },
-            "side": {
-              "type": "string",
-              "enum": [
-                "outside",
-                "inside"
-              ],
-              "default": "outside",
-              "description": "Outside: edges of a part. Inside: edges of a hole or pocket",
-              "title": "Side"
-            },
-            "direction": {
-              "type": "string",
-              "enum": [
-                "climb",
-                "conventional"
-              ],
-              "default": "climb",
-              "description": "Cutting direction (clockwise spindle)",
-              "title": "Direction"
             },
             "name": {
               "type": "string",
@@ -1799,31 +1799,6 @@
               ],
               "x-solidcraft-section": "Tool"
             },
-            "bit_angle_deg": {
-              "type": "number",
-              "default": 60,
-              "description": "V-bit included angle, degrees",
-              "title": "V-bit angle (°)",
-              "x-solidcraft-section": "Default Tool Settings"
-            },
-            "feed": {
-              "type": "number",
-              "default": 1000,
-              "description": "Cutting feed, per minute",
-              "title": "Feed rate"
-            },
-            "plunge_feed": {
-              "type": "number",
-              "default": 300,
-              "description": "Plunge feed, per minute",
-              "title": "Plunge rate"
-            },
-            "rpm": {
-              "type": "number",
-              "default": 18000,
-              "description": "Spindle speed, rpm",
-              "title": "Spindle rpm"
-            },
             "part": {
               "type": "string",
               "enum": [
@@ -1896,6 +1871,31 @@
               "default": 3,
               "description": "End mill ramp-in angle, degrees (0: plunge)",
               "title": "Ramp angle (°)"
+            },
+            "bit_angle_deg": {
+              "type": "number",
+              "default": 60,
+              "description": "V-bit included angle, degrees",
+              "title": "V-bit angle (°)",
+              "x-solidcraft-section": "Customize Tool Settings"
+            },
+            "feed": {
+              "type": "number",
+              "default": 1000,
+              "description": "Cutting feed, per minute",
+              "title": "Feed rate"
+            },
+            "plunge_feed": {
+              "type": "number",
+              "default": 300,
+              "description": "Plunge feed, per minute",
+              "title": "Plunge rate"
+            },
+            "rpm": {
+              "type": "number",
+              "default": 18000,
+              "description": "Spindle speed, rpm",
+              "title": "Spindle rpm"
             },
             "name": {
               "type": "string",
@@ -2066,6 +2066,37 @@
               ],
               "x-solidcraft-section": "Tool"
             },
+            "depth": {
+              "type": "number",
+              "default": 0.3,
+              "description": "Engraving depth",
+              "x-solidcraft-unit-from": "units",
+              "title": "Depth",
+              "x-solidcraft-section": "Engraving"
+            },
+            "fill": {
+              "type": "string",
+              "enum": [
+                "none",
+                "offset",
+                "raster"
+              ],
+              "default": "none",
+              "description": "Fill closed shapes: none (lines only), offset loops or raster lines",
+              "title": "Fill"
+            },
+            "fill_stepover": {
+              "type": "number",
+              "default": 0.5,
+              "description": "Fill spacing as a fraction of the cut's width at depth",
+              "title": "Fill stepover"
+            },
+            "raster_angle_deg": {
+              "type": "number",
+              "default": 0,
+              "description": "Raster fill angle, degrees",
+              "title": "Raster angle (°)"
+            },
             "tool_type": {
               "type": "string",
               "enum": [
@@ -2075,7 +2106,7 @@
               "default": "v_bit",
               "description": "Engraving tool: a V-bit (or engraving cutter) or an end mill",
               "title": "Tool",
-              "x-solidcraft-section": "Default Tool Settings"
+              "x-solidcraft-section": "Customize Tool Settings"
             },
             "tool_diameter": {
               "type": "number",
@@ -2114,37 +2145,6 @@
               "default": 18000,
               "description": "Spindle speed, rpm",
               "title": "Spindle rpm"
-            },
-            "depth": {
-              "type": "number",
-              "default": 0.3,
-              "description": "Engraving depth",
-              "x-solidcraft-unit-from": "units",
-              "title": "Depth",
-              "x-solidcraft-section": "Engraving"
-            },
-            "fill": {
-              "type": "string",
-              "enum": [
-                "none",
-                "offset",
-                "raster"
-              ],
-              "default": "none",
-              "description": "Fill closed shapes: none (lines only), offset loops or raster lines",
-              "title": "Fill"
-            },
-            "fill_stepover": {
-              "type": "number",
-              "default": 0.5,
-              "description": "Fill spacing as a fraction of the cut's width at depth",
-              "title": "Fill stepover"
-            },
-            "raster_angle_deg": {
-              "type": "number",
-              "default": 0,
-              "description": "Raster fill angle, degrees",
-              "title": "Raster angle (°)"
             },
             "name": {
               "type": "string",
@@ -2314,6 +2314,39 @@
               ],
               "x-solidcraft-section": "Tool"
             },
+            "depth": {
+              "type": "number",
+              "default": 3,
+              "description": "Flute depth",
+              "x-solidcraft-unit-from": "units",
+              "title": "Depth",
+              "x-solidcraft-section": "Fluting"
+            },
+            "ramp": {
+              "type": "string",
+              "enum": [
+                "both",
+                "start",
+                "end",
+                "full"
+              ],
+              "default": "both",
+              "description": "Ramp at both ends, the start, the end, or full depth throughout",
+              "title": "Ramp"
+            },
+            "ramp_length": {
+              "type": "number",
+              "default": 0,
+              "description": "Ramp length (0: the whole line, or half of it for both ends)",
+              "x-solidcraft-unit-from": "units",
+              "title": "Ramp length"
+            },
+            "smooth": {
+              "type": "boolean",
+              "default": true,
+              "description": "Smooth (eased) ramps instead of straight ones",
+              "title": "Smooth"
+            },
             "tool_type": {
               "type": "string",
               "enum": [
@@ -2324,7 +2357,7 @@
               "default": "ball_nose",
               "description": "Fluting tool",
               "title": "Tool",
-              "x-solidcraft-section": "Default Tool Settings"
+              "x-solidcraft-section": "Customize Tool Settings"
             },
             "tool_diameter": {
               "type": "number",
@@ -2363,39 +2396,6 @@
               "default": 18000,
               "description": "Spindle speed, rpm",
               "title": "Spindle rpm"
-            },
-            "depth": {
-              "type": "number",
-              "default": 3,
-              "description": "Flute depth",
-              "x-solidcraft-unit-from": "units",
-              "title": "Depth",
-              "x-solidcraft-section": "Fluting"
-            },
-            "ramp": {
-              "type": "string",
-              "enum": [
-                "both",
-                "start",
-                "end",
-                "full"
-              ],
-              "default": "both",
-              "description": "Ramp at both ends, the start, the end, or full depth throughout",
-              "title": "Ramp"
-            },
-            "ramp_length": {
-              "type": "number",
-              "default": 0,
-              "description": "Ramp length (0: the whole line, or half of it for both ends)",
-              "x-solidcraft-unit-from": "units",
-              "title": "Ramp length"
-            },
-            "smooth": {
-              "type": "boolean",
-              "default": true,
-              "description": "Smooth (eased) ramps instead of straight ones",
-              "title": "Smooth"
             },
             "name": {
               "type": "string",
@@ -2565,12 +2565,30 @@
               ],
               "x-solidcraft-section": "Tool"
             },
+            "height": {
+              "type": "number",
+              "default": 0,
+              "description": "Bevel depth at the edges (0: each shape's widest part peaks at the surface)",
+              "x-solidcraft-unit-from": "units",
+              "title": "Height",
+              "x-solidcraft-section": "Prism"
+            },
+            "direction": {
+              "type": "string",
+              "enum": [
+                "climb",
+                "conventional"
+              ],
+              "default": "climb",
+              "description": "Cutting direction (clockwise spindle)",
+              "title": "Direction"
+            },
             "bit_angle_deg": {
               "type": "number",
               "default": 90,
               "description": "V-bit included angle, degrees: sets the bevel",
               "title": "V-bit angle (°)",
-              "x-solidcraft-section": "Default Tool Settings"
+              "x-solidcraft-section": "Customize Tool Settings"
             },
             "tip_diameter": {
               "type": "number",
@@ -2603,24 +2621,6 @@
               "default": 18000,
               "description": "Spindle speed, rpm",
               "title": "Spindle rpm"
-            },
-            "height": {
-              "type": "number",
-              "default": 0,
-              "description": "Bevel depth at the edges (0: each shape's widest part peaks at the surface)",
-              "x-solidcraft-unit-from": "units",
-              "title": "Height",
-              "x-solidcraft-section": "Prism"
-            },
-            "direction": {
-              "type": "string",
-              "enum": [
-                "climb",
-                "conventional"
-              ],
-              "default": "climb",
-              "description": "Cutting direction (clockwise spindle)",
-              "title": "Direction"
             },
             "name": {
               "type": "string",
@@ -2790,32 +2790,6 @@
               ],
               "x-solidcraft-section": "Tool"
             },
-            "tool_diameter": {
-              "type": "number",
-              "default": 4,
-              "description": "Thread mill cutting diameter",
-              "x-solidcraft-unit-from": "units",
-              "title": "Tool diameter",
-              "x-solidcraft-section": "Default Tool Settings"
-            },
-            "feed": {
-              "type": "number",
-              "default": 300,
-              "description": "Cutting feed, per minute",
-              "title": "Feed rate"
-            },
-            "plunge_feed": {
-              "type": "number",
-              "default": 200,
-              "description": "Plunge feed, per minute",
-              "title": "Plunge rate"
-            },
-            "rpm": {
-              "type": "number",
-              "default": 18000,
-              "description": "Spindle speed, rpm",
-              "title": "Spindle rpm"
-            },
             "kind": {
               "type": "string",
               "enum": [
@@ -2884,6 +2858,32 @@
               "description": "Only circles at most this diameter (0: no limit)",
               "x-solidcraft-unit-from": "units",
               "title": "Max diameter"
+            },
+            "tool_diameter": {
+              "type": "number",
+              "default": 4,
+              "description": "Thread mill cutting diameter",
+              "x-solidcraft-unit-from": "units",
+              "title": "Tool diameter",
+              "x-solidcraft-section": "Customize Tool Settings"
+            },
+            "feed": {
+              "type": "number",
+              "default": 300,
+              "description": "Cutting feed, per minute",
+              "title": "Feed rate"
+            },
+            "plunge_feed": {
+              "type": "number",
+              "default": 200,
+              "description": "Plunge feed, per minute",
+              "title": "Plunge rate"
+            },
+            "rpm": {
+              "type": "number",
+              "default": 18000,
+              "description": "Spindle speed, rpm",
+              "title": "Spindle rpm"
             },
             "name": {
               "type": "string",
@@ -3054,57 +3054,6 @@
               ],
               "x-solidcraft-section": "Tool"
             },
-            "tool_type": {
-              "type": "string",
-              "enum": [
-                "end_mill",
-                "ball_nose",
-                "bull_nose",
-                "tapered_ball_nose"
-              ],
-              "default": "end_mill",
-              "description": "Roughing tool (bull nose and tapered ball nose come from the Tool Database)",
-              "title": "Tool",
-              "x-solidcraft-section": "Default Tool Settings"
-            },
-            "tool_diameter": {
-              "type": "number",
-              "default": 6.35,
-              "description": "Tool diameter",
-              "x-solidcraft-unit-from": "units",
-              "title": "Tool diameter"
-            },
-            "pass_depth": {
-              "type": "number",
-              "default": 2,
-              "description": "Step-down: depth of each Z level",
-              "x-solidcraft-unit-from": "units",
-              "title": "Pass depth"
-            },
-            "stepover": {
-              "type": "number",
-              "default": 0.4,
-              "description": "Step-over, fraction of the tool diameter",
-              "title": "Stepover"
-            },
-            "feed": {
-              "type": "number",
-              "default": 1000,
-              "description": "Cutting feed, per minute",
-              "title": "Feed rate"
-            },
-            "plunge_feed": {
-              "type": "number",
-              "default": 300,
-              "description": "Plunge feed, per minute",
-              "title": "Plunge rate"
-            },
-            "rpm": {
-              "type": "number",
-              "default": 18000,
-              "description": "Spindle speed, rpm",
-              "title": "Spindle rpm"
-            },
             "image": {
               "type": "string",
               "default": "",
@@ -3184,6 +3133,57 @@
               "description": "Model sampling spacing (0: automatic, from the model size and tool; smaller is finer but slower)",
               "x-solidcraft-unit-from": "units",
               "title": "Resolution"
+            },
+            "tool_type": {
+              "type": "string",
+              "enum": [
+                "end_mill",
+                "ball_nose",
+                "bull_nose",
+                "tapered_ball_nose"
+              ],
+              "default": "end_mill",
+              "description": "Roughing tool (bull nose and tapered ball nose come from the Tool Database)",
+              "title": "Tool",
+              "x-solidcraft-section": "Customize Tool Settings"
+            },
+            "tool_diameter": {
+              "type": "number",
+              "default": 6.35,
+              "description": "Tool diameter",
+              "x-solidcraft-unit-from": "units",
+              "title": "Tool diameter"
+            },
+            "pass_depth": {
+              "type": "number",
+              "default": 2,
+              "description": "Step-down: depth of each Z level",
+              "x-solidcraft-unit-from": "units",
+              "title": "Pass depth"
+            },
+            "stepover": {
+              "type": "number",
+              "default": 0.4,
+              "description": "Step-over, fraction of the tool diameter",
+              "title": "Stepover"
+            },
+            "feed": {
+              "type": "number",
+              "default": 1000,
+              "description": "Cutting feed, per minute",
+              "title": "Feed rate"
+            },
+            "plunge_feed": {
+              "type": "number",
+              "default": 300,
+              "description": "Plunge feed, per minute",
+              "title": "Plunge rate"
+            },
+            "rpm": {
+              "type": "number",
+              "default": 18000,
+              "description": "Spindle speed, rpm",
+              "title": "Spindle rpm"
             },
             "name": {
               "type": "string",
@@ -3351,50 +3351,6 @@
               ],
               "x-solidcraft-section": "Tool"
             },
-            "tool_type": {
-              "type": "string",
-              "enum": [
-                "ball_nose",
-                "end_mill",
-                "bull_nose",
-                "tapered_ball_nose"
-              ],
-              "default": "ball_nose",
-              "description": "Finishing tool (bull nose and tapered ball nose come from the Tool Database)",
-              "title": "Tool",
-              "x-solidcraft-section": "Default Tool Settings"
-            },
-            "tool_diameter": {
-              "type": "number",
-              "default": 3.175,
-              "description": "Tool diameter",
-              "x-solidcraft-unit-from": "units",
-              "title": "Tool diameter"
-            },
-            "stepover": {
-              "type": "number",
-              "default": 0.1,
-              "description": "Raster line spacing, fraction of the tool diameter",
-              "title": "Stepover"
-            },
-            "feed": {
-              "type": "number",
-              "default": 1000,
-              "description": "Cutting feed, per minute",
-              "title": "Feed rate"
-            },
-            "plunge_feed": {
-              "type": "number",
-              "default": 300,
-              "description": "Plunge feed, per minute",
-              "title": "Plunge rate"
-            },
-            "rpm": {
-              "type": "number",
-              "default": 18000,
-              "description": "Spindle speed, rpm",
-              "title": "Spindle rpm"
-            },
             "image": {
               "type": "string",
               "default": "",
@@ -3486,6 +3442,50 @@
               "description": "Model sampling spacing (0: automatic, from the model size and tool; smaller is finer but slower)",
               "x-solidcraft-unit-from": "units",
               "title": "Resolution"
+            },
+            "tool_type": {
+              "type": "string",
+              "enum": [
+                "ball_nose",
+                "end_mill",
+                "bull_nose",
+                "tapered_ball_nose"
+              ],
+              "default": "ball_nose",
+              "description": "Finishing tool (bull nose and tapered ball nose come from the Tool Database)",
+              "title": "Tool",
+              "x-solidcraft-section": "Customize Tool Settings"
+            },
+            "tool_diameter": {
+              "type": "number",
+              "default": 3.175,
+              "description": "Tool diameter",
+              "x-solidcraft-unit-from": "units",
+              "title": "Tool diameter"
+            },
+            "stepover": {
+              "type": "number",
+              "default": 0.1,
+              "description": "Raster line spacing, fraction of the tool diameter",
+              "title": "Stepover"
+            },
+            "feed": {
+              "type": "number",
+              "default": 1000,
+              "description": "Cutting feed, per minute",
+              "title": "Feed rate"
+            },
+            "plunge_feed": {
+              "type": "number",
+              "default": 300,
+              "description": "Plunge feed, per minute",
+              "title": "Plunge rate"
+            },
+            "rpm": {
+              "type": "number",
+              "default": 18000,
+              "description": "Spindle speed, rpm",
+              "title": "Spindle rpm"
             },
             "name": {
               "type": "string",
@@ -3638,31 +3638,6 @@
               ],
               "x-solidcraft-section": "Tool"
             },
-            "bit_angle_deg": {
-              "type": "number",
-              "default": 60,
-              "description": "V-bit included angle, degrees",
-              "title": "V-bit angle (°)",
-              "x-solidcraft-section": "Default Tool Settings"
-            },
-            "feed": {
-              "type": "number",
-              "default": 1500,
-              "description": "Cutting feed, per minute",
-              "title": "Feed rate"
-            },
-            "plunge_feed": {
-              "type": "number",
-              "default": 500,
-              "description": "Plunge feed, per minute",
-              "title": "Plunge rate"
-            },
-            "rpm": {
-              "type": "number",
-              "default": 18000,
-              "description": "Spindle speed, rpm",
-              "title": "Spindle rpm"
-            },
             "image": {
               "type": "string",
               "default": "",
@@ -3734,6 +3709,31 @@
               "description": "Lift over white stretches at least this long",
               "x-solidcraft-unit-from": "units",
               "title": "Lift length"
+            },
+            "bit_angle_deg": {
+              "type": "number",
+              "default": 60,
+              "description": "V-bit included angle, degrees",
+              "title": "V-bit angle (°)",
+              "x-solidcraft-section": "Customize Tool Settings"
+            },
+            "feed": {
+              "type": "number",
+              "default": 1500,
+              "description": "Cutting feed, per minute",
+              "title": "Feed rate"
+            },
+            "plunge_feed": {
+              "type": "number",
+              "default": 500,
+              "description": "Plunge feed, per minute",
+              "title": "Plunge rate"
+            },
+            "rpm": {
+              "type": "number",
+              "default": 18000,
+              "description": "Spindle speed, rpm",
+              "title": "Spindle rpm"
             },
             "name": {
               "type": "string",
