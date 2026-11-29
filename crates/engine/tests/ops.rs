@@ -496,3 +496,46 @@ fn a_profile_of_several_shapes_cuts_them_all_at_each_depth_in_turn() {
     assert_eq!(op.passes.len(), 6, "two shapes, three depths");
     assert_level_by_level(&op, &[2.0, 4.0, 6.0]);
 }
+
+#[test]
+fn an_offset_pocket_steps_out_loop_to_loop_at_depth_without_lifting() {
+    let p = PocketParams { tool: end_mill(6.0), depth: 2.0, ramp_angle_deg: 3.0, ..PocketParams::default() };
+    let op = pocket(&rect_region(), &p).unwrap();
+    assert_eq!(op.passes.len(), 1, "one depth, one continuous pass: no lift between loops");
+    // Once the ramp reaches depth it stays there to the end of the pass.
+    let zs: Vec<f64> = op.passes[0].moves.iter().map(|m| m.to[2]).collect();
+    let down = zs.iter().position(|z| (*z + 2.0).abs() < 1e-9).unwrap();
+    assert!(zs[down..].iter().all(|z| (*z + 2.0).abs() < 1e-9), "{zs:?}");
+    assert!(down < zs.len() / 2, "only the first loop ramps");
+    // Deeper pockets: one pass a depth, each ramping down from the one before.
+    let deep = pocket(&rect_region(), &PocketParams { depth: 6.0, ..p }).unwrap();
+    assert_eq!(deep.passes.len(), 3);
+    for (pass, top) in deep.passes.iter().zip([0.0, -2.0, -4.0]) {
+        assert!((pass.moves[0].to[2] - top).abs() < 1e-9, "starts at the depth before: {:?}", pass.moves[0].to);
+    }
+}
+
+#[test]
+fn an_offset_pocket_never_links_across_an_island() {
+    let tool = end_mill(3.0);
+    let p = PocketParams { tool: tool.clone(), depth: 2.0, ramp_angle_deg: 0.0, ..PocketParams::default() };
+    let op = pocket(&plate_with_hole(), &p).unwrap();
+    // The tool centre keeps its radius clear of the hole (15..25 x 7..13) along every move, but
+    // for the 0.01 mm that straight chords round a curve may cut in; a link across the island
+    // would cut millimetres in.
+    let r = tool.diameter / 2.0 - 0.01;
+    for pass in &op.passes {
+        for w in pass.moves.windows(2) {
+            for i in 0..=20 {
+                let t = i as f64 / 20.0;
+                let x = w[0].to[0] + (w[1].to[0] - w[0].to[0]) * t;
+                let y = w[0].to[1] + (w[1].to[1] - w[0].to[1]) * t;
+                let inside_grown = x > 15.0 - r && x < 25.0 + r && y > 7.0 - r && y < 13.0 + r;
+                let near_corner = (x < 15.0 || x > 25.0) && (y < 7.0 || y > 13.0);
+                let dx = if x < 15.0 { 15.0 - x } else if x > 25.0 { x - 25.0 } else { 0.0 };
+                let dy = if y < 7.0 { 7.0 - y } else if y > 13.0 { y - 13.0 } else { 0.0 };
+                assert!(!inside_grown || (near_corner && dx.hypot(dy) >= r), "({x:.3}, {y:.3}) cuts into the island");
+            }
+        }
+    }
+}

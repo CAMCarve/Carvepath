@@ -682,12 +682,26 @@ pub fn pocket(regions: &[Region], p: &PocketParams) -> Result<Operation, Error> 
             let passes = &mut levels[level];
             match p.style {
                 PocketStyle::Offset => {
-                    // Innermost loops first, out to the edge (climb: material on the right).
+                    // Innermost loops first, out to the edge (climb: material on the right). The
+                    // first loop ramps in; each next loop is joined at depth by a short feed move
+                    // when that move stays in the pocket, so the tool steps out without lifting.
+                    let mut current: Vec<[f64; 3]> = Vec::new();
                     for ring in concentric_loops(&region.outer, &region.holes, p.allowance, r, spacing, p.step) {
                         let island = signed_area(&ring) < 0.0;
                         let ring = orient(ring, island, Direction::Climb);
-                        let pts = ramp_closed(&ring, -depth, -prev, p.ramp_angle_deg);
-                        passes.push(Pass::cut(simplify(&pts, 0.002)));
+                        if let Some(&end) = current.last() {
+                            let from = [end[0], end[1]];
+                            let ring = start_nearest(&ring, from);
+                            if len2(from, ring[0]) <= 1.5 * spacing && link_stays_in(&edge, from, ring[0]) {
+                                current.extend(ramp_closed(&ring, -depth, -depth, 0.0));
+                                continue;
+                            }
+                            passes.push(Pass::cut(simplify(&current, 0.002)));
+                        }
+                        current = ramp_closed(&ring, -depth, -prev, p.ramp_angle_deg);
+                    }
+                    if !current.is_empty() {
+                        passes.push(Pass::cut(simplify(&current, 0.002)));
                     }
                 }
                 PocketStyle::Raster => {
@@ -712,6 +726,47 @@ pub fn pocket(regions: &[Region], p: &PocketParams) -> Result<Operation, Error> 
         return err("pocket: the tool is too large for every selected area");
     }
     Ok(Operation { name: "Pocket".into(), tool: p.tool.clone(), passes, dwell_s: 0.0 })
+}
+
+/// `ring` turned to start at its point nearest `p`: anywhere along it, a new corner if need be.
+fn start_nearest(ring: &[P2], p: P2) -> Vec<P2> {
+    let n = ring.len();
+    if n < 2 {
+        return ring.to_vec();
+    }
+    let mut best = (f64::MAX, 0, ring[0]);
+    for i in 0..n {
+        let (a, b) = (ring[i], ring[(i + 1) % n]);
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let l2 = dx * dx + dy * dy;
+        let t = if l2 > 0.0 { (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2).clamp(0.0, 1.0) } else { 0.0 };
+        let q = [a[0] + dx * t, a[1] + dy * t];
+        let d = len2(q, p);
+        if d < best.0 {
+            best = (d, i, q);
+        }
+    }
+    let (_, i, q) = best;
+    // q, then round the ring from the corner after it back to the corner before it.
+    let mut out = vec![q];
+    for k in 1..=n {
+        let v = ring[(i + k) % n];
+        if len2(v, q) > 1e-9 {
+            out.push(v);
+        }
+    }
+    out
+}
+
+/// Whether the tool centre stays in `area` (loops, even-odd: an outline and its islands) along
+/// the straight move from `a` to `b`, checked every 0.25 mm between the ends.
+fn link_stays_in(area: &[Vec<P2>], a: P2, b: P2) -> bool {
+    let steps = ((len2(a, b) / 0.25).ceil() as usize).max(2);
+    (1..steps).all(|i| {
+        let t = i as f64 / steps as f64;
+        let q = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+        area.iter().filter(|l| point_in_loop(q, l)).count() % 2 == 1
+    })
 }
 
 // --------------------------------------------------------------- drilling ----
