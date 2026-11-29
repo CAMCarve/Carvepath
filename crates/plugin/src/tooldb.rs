@@ -174,11 +174,18 @@ pub fn form_defaults(entry: &str, values: &Value, units: setup::JobUnits, out: &
     }
     // A Tool dropdown of tool numbers: only the numbered tools this toolpath can use.
     let mut chosen: Option<String> = None;
+    // The dropdown's tools, "T2 1/4 in end mill", to name in the hint (the dropdown can only
+    // show the numbers its manifest declares).
+    let mut offered: Vec<String> = Vec::new();
     if let Some(kinds) = choice_kinds(entry) {
         let mut numbers: Vec<u32> = tools.iter().filter(|(_, _, t)| kinds.contains(&t.kind)).filter_map(|(_, _, t)| t.number).filter(|n| (1..=TOOL_CHOICES).contains(n)).collect();
         numbers.sort_unstable();
         numbers.dedup();
         let choices: Vec<String> = numbers.iter().map(|n| format!("T{n}")).collect();
+        offered = numbers
+            .iter()
+            .filter_map(|n| tools.iter().find(|(_, _, t)| t.number == Some(*n) && kinds.contains(&t.kind)).map(|(_, name, _)| format!("T{n} {name}")))
+            .collect();
         if choices.is_empty() {
             out["tool"]["choices"] = json!([]);
             out["tool"]["hint"] = json!(format!("No tool on {machine} in the Tool Database can cut this: add one there and give it a tool number, or set the tool below"));
@@ -225,7 +232,18 @@ pub fn form_defaults(entry: &str, values: &Value, units: setup::JobUnits, out: &
     }
     let number = tool.number.map(|n| format!("T{n} ")).unwrap_or_default();
     let chip = tool.chip_load().map(|c| format!(", chip load {c:.3} mm per tooth")).unwrap_or_default();
-    out["tool"]["hint"] = json!(format!("{number}{tname}: {material} on {machine}{chip}"));
+    // The other tools in the dropdown, so the numbers can be told apart while choosing.
+    let this = number.trim();
+    let mut also = String::new();
+    for o in offered.iter().filter(|o| this.is_empty() || o.split(' ').next() != Some(this)) {
+        if also.len() + o.len() > 300 {
+            also.push_str(", …");
+            break;
+        }
+        also.push_str(if also.is_empty() { " · Also: " } else { ", " });
+        also.push_str(o);
+    }
+    out["tool"]["hint"] = json!(format!("{number}{tname}: {material} on {machine}{chip}{also}"));
 }
 
 // ------------------------------------------------------------------ panel ----
