@@ -206,3 +206,17 @@ fn an_outside_profile_of_a_picked_square_runs_outside_it() {
         assert!(p[0] > 15.0 && p[0] < 60.0 && p[1] > 15.0 && p[1] < 60.0, "cut away from the picked square at {p:?}");
     }
 }
+
+#[test]
+fn a_sketch_plane_maps_to_the_world_and_knows_its_side() {
+    use carvepath_engine::job::Plane;
+    let up = Plane::of_sketch(&serde_json::json!({ "world_plane": { "origin": [10.0, 20.0, 0.0], "x_dir": [1.0, 0.0, 0.0], "y_dir": [0.0, 1.0, 0.0] } })).unwrap();
+    assert_eq!(up.to_world([1.0, 2.0, -3.0]), [11.0, 22.0, -3.0]);
+    assert!(!up.faces_down());
+    // The underside: X flipped, the normal pointing down, so a depth goes up in the world.
+    let down = Plane { origin: [0.0, 0.0, -18.0], x_dir: [-1.0, 0.0, 0.0], y_dir: [0.0, 1.0, 0.0] };
+    assert!(down.faces_down());
+    assert_eq!(down.to_world([5.0, 0.0, -2.0]), [-5.0, 0.0, -16.0]);
+    assert_eq!(Plane::xy(4.0).to_world([0.0, 0.0, -1.0]), [0.0, 0.0, 3.0]);
+    assert!(Plane::of_sketch(&serde_json::json!({ "world_plane": { "origin": [0.0, 0.0] } })).is_none());
+}

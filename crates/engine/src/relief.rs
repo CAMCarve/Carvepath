@@ -762,8 +762,11 @@ pub const RAYS_PER_PICK: usize = 1024;
 /// The most triangles `model.mesh` hands a plugin.
 pub const MESH_BUDGET_TRIANGLES: usize = 16384;
 
+/// A triangle mesh: vertex positions, and triangles as indices into them.
+pub type Mesh = (Vec<[f64; 3]>, Vec<[usize; 3]>);
+
 /// Read a `model.mesh` reply: positions and triangles.
-pub fn parse_mesh(reply: &serde_json::Value) -> Result<(Vec<[f64; 3]>, Vec<[usize; 3]>), Error> {
+pub fn parse_mesh(reply: &serde_json::Value) -> Result<Mesh, Error> {
     let pos: Vec<[f64; 3]> = reply["positions"]
         .as_array()
         .ok_or_else(|| Error("model.mesh gave no positions".into()))?
@@ -995,7 +998,7 @@ pub fn read_body(
     let mut g = src.grid(min, max, tool_diameter)?;
     let b = m["bodies"].as_array().and_then(|a| a.iter().find(|b| b["name"].as_str() == Some(body)).or(a.first()));
     let faces = b.and_then(|b| b["kernel"]["faces"].as_u64().or(b["faces"].as_u64())).unwrap_or(u64::MAX);
-    let is_mesh = b.map_or(false, |b| b["measured_by"].as_str() == Some("mesh"));
+    let is_mesh = b.is_some_and(|b| b["measured_by"].as_str() == Some("mesh"));
     // Mesh bodies: their own triangles. Solids: tessellated at a tolerance
     // fine for the sampling, coarsened until it fits.
     let mut tolerances: Vec<f64> = Vec::new();

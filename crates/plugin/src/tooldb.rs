@@ -1,8 +1,9 @@
 //! The tool library: its file in the granted "library" folder, tool lookup for toolpath forms,
 //! and the Tool Database panel.
 
-use crate::craft::plugin::types::{Datum, PluginError, Value as UiValue};
-use crate::craft::plugin::{files, ui, user_storage};
+use crate::craft::plugin::types::{PluginError, Value as UiValue};
+use crate::craft::plugin::{files, ui};
+use crate::panel::{datum as d, next_rev, row_key, store, stored};
 use carvepath_engine::library::{self, Cutting, Geometry, Group, LibTool, Library, Number};
 use carvepath_engine::ops::{Tool, ToolKind};
 use carvepath_engine::setup;
@@ -21,13 +22,24 @@ fn bad(field: &str, reason: impl Into<String>) -> PluginError {
 
 // ------------------------------------------------------------------ file ----
 
+/// The library file in the granted folder; None when there is none yet. Any other failure is an
+/// error, never an empty library: the next change would write that over the person's tools.
+fn on_file() -> Result<Option<Library>, PluginError> {
+    match files::read_file(GRANT, library::FILE_NAME) {
+        Ok(bytes) => {
+            let text = String::from_utf8(bytes).map_err(|_| bad("library", format!("{} isn't UTF-8 text, so it can't be read; fix or move it", library::FILE_NAME)))?;
+            Library::parse(&text).map(Some).map_err(|e| bad("library", e))
+        }
+        // The host's answer for a file that isn't there.
+        Err(PluginError::InvalidInput(f)) if f.field == "path" => Ok(None),
+        Err(PluginError::PermissionDenied(e)) => Err(bad("library", format!("the tool library folder isn't granted ({e}); reinstall Carvepath and approve the \"library\" folder"))),
+        Err(e) => Err(e),
+    }
+}
+
 /// The library: the file in the granted folder, or the starter set when there is none yet.
 pub fn read() -> Result<Library, PluginError> {
-    match files::read_file(GRANT, library::FILE_NAME) {
-        Ok(bytes) => Library::parse(&String::from_utf8_lossy(&bytes)).map_err(|e| bad("library", e)),
-        Err(PluginError::PermissionDenied(e)) => Err(bad("library", format!("the tool library folder isn't granted ({e}); reinstall Carvepath and approve the \"library\" folder"))),
-        Err(_) => Ok(library::starter()),
-    }
+    Ok(on_file()?.unwrap_or_else(library::starter))
 }
 
 pub fn write(lib: &Library) -> Result<(), PluginError> {
@@ -54,11 +66,11 @@ pub fn remember_for_forms(lib: &Library, st: &setup::Setup) -> Result<(), Plugin
         }
         tools.push(v);
     }
-    user_storage::set(FORMS_KEY, &json!({ "material": material, "machine": machine, "tools": tools }).to_string())
+    store(FORMS_KEY, &json!({ "material": material, "machine": machine, "tools": tools }))
 }
 
 fn remembered() -> Option<Value> {
-    user_storage::get(FORMS_KEY).ok().flatten().and_then(|v| serde_json::from_str(&v).ok())
+    stored(FORMS_KEY)
 }
 
 /// The job's material and machine: the design's, else the library's first.
@@ -69,21 +81,21 @@ pub fn context(lib: &Library, s: &setup::Setup) -> (String, String) {
 }
 
 fn selected() -> Option<String> {
-    user_storage::get(SELECTED_KEY).ok().flatten().and_then(|v| serde_json::from_str::<String>(&v).ok())
+    stored(SELECTED_KEY)
 }
 
 fn set_selected(id: &str) -> Result<(), PluginError> {
-    user_storage::set(SELECTED_KEY, &json!(id).to_string())
+    store(SELECTED_KEY, &id)
 }
 
 // ------------------------------------------------------- toolpath forms ----
 
 /// The library tool a toolpath form names ("tool"), with the job's cutting data.
 pub fn lookup(p: &Value) -> Result<Option<Tool>, PluginError> {
-    let Some(key) = crate::text(p, "tool") else { return Ok(None) };
+    let Some(key) = crate::form::text(p, "tool") else { return Ok(None) };
     // A dialog's live preview runs without folder grants, and a refused read ends the run: so ask
     // first, and use the per-user copy of the tools in a preview.
-    if in_preview() {
+    if crate::in_preview() {
         let tools = remembered_tools();
         return match find_remembered(&tools, key) {
             Some((_, _, t)) => Ok(Some(t.clone())),
@@ -97,11 +109,6 @@ pub fn lookup(p: &Value) -> Result<Option<Tool>, PluginError> {
         bad("tool", format!("no tool '{key}' in the library (it has: {})", names.join(", ")))
     })?;
     Ok(Some(t.tool_for(&material, &machine)))
-}
-
-/// Whether this run is a dialog's live preview (which has no folder grants).
-pub fn in_preview() -> bool {
-    crate::run("plugin.preview", json!({})).ok().and_then(|v| v["preview"].as_bool()).unwrap_or(false)
 }
 
 /// The per-user copy of the tools: (id, name, tool with the cutting data for the job).
@@ -128,22 +135,6 @@ fn find_remembered<'a>(tools: &'a [(String, String, Tool)], key: &str) -> Option
 
 /// Tool dropdowns offer T1 to this.
 const TOOL_CHOICES: u32 = 40;
-
-/// The tool types a form's Tool dropdown offers (forms whose Tool is a dropdown of numbers).
-fn choice_kinds(entry: &str) -> Option<&'static [ToolKind]> {
-    use ToolKind::*;
-    // As the engine's Kind::accepts.
-    match entry {
-        "v-carve" | "v-carve-inlay" | "chamfer" | "prism" | "photo-v-carve" => Some(&[VBit]),
-        "profile" | "pocket" => Some(&[EndMill, BullNose]),
-        "drilling" => Some(&[Drill, EndMill]),
-        "quick-engrave" => Some(&[VBit, EndMill]),
-        "fluting" => Some(&[BallNose, VBit, EndMill]),
-        "thread-milling" => Some(&[ThreadMill]),
-        "3d-roughing" | "3d-finishing" => Some(&[EndMill, BallNose, BullNose, TaperedBallNose]),
-        _ => None,
-    }
-}
 
 /// Dialog defaults for a toolpath form: the named library tool's sizes, speeds and feeds in the
 /// form's units (only fields the form has), and a hint saying which tool matched.
@@ -174,7 +165,7 @@ pub fn form_defaults(entry: &str, values: &Value, units: setup::JobUnits, out: &
     }
     // A Tool dropdown of tool numbers: only the numbered tools this toolpath can use.
     let mut chosen: Option<String> = None;
-    if let Some(kinds) = choice_kinds(entry) {
+    if let Some(kinds) = crate::form::tools_for(entry) {
         let mut numbers: Vec<u32> = tools.iter().filter(|(_, _, t)| kinds.contains(&t.kind)).filter_map(|(_, _, t)| t.number).filter(|n| (1..=TOOL_CHOICES).contains(n)).collect();
         numbers.sort_unstable();
         numbers.dedup();
@@ -362,41 +353,31 @@ fn kind_label(k: ToolKind) -> &'static str {
     KINDS.iter().find(|(x, _)| *x == k).map_or("End mill", |(_, l)| l)
 }
 
-fn d(path: String, value: UiValue) -> Datum {
-    Datum { path, value }
-}
-
 /// Per-user: the groups folded in the panel's list.
 const FOLDED_KEY: &str = "folded-groups";
-/// Per-user: a counter that changes every redraw (see `refresh`).
+/// Per-user: a counter that changes every redraw (see `panel::next_rev`).
 const REV_KEY: &str = "panel-rev";
 /// Delete moves a tool here first; deleting it from here removes it for good.
 const DELETED: &str = "Deleted tools";
 
 fn folded() -> Vec<String> {
-    user_storage::get(FOLDED_KEY).ok().flatten().and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default()
+    stored(FOLDED_KEY).unwrap_or_default()
 }
 
 fn set_folded(v: &[String]) -> Result<(), PluginError> {
-    user_storage::set(FOLDED_KEY, &json!(v).to_string())
-}
-
-fn next_rev() -> u64 {
-    let r = user_storage::get(REV_KEY).ok().flatten().and_then(|v| v.parse::<u64>().ok()).unwrap_or(0) + 1;
-    let _ = user_storage::set(REV_KEY, &r.to_string());
-    r
+    store(FOLDED_KEY, &v)
 }
 
 /// Per-user: the text in the panel's Find box.
 const FIND_KEY: &str = "panel-find";
 
 fn find_text() -> String {
-    user_storage::get(FIND_KEY).ok().flatten().and_then(|v| serde_json::from_str::<String>(&v).ok()).unwrap_or_default()
+    stored(FIND_KEY).unwrap_or_default()
 }
 
 /// Words to look for: lower case, with 1/4" read as 1/4 in.
 fn find_words(text: &str) -> Vec<String> {
-    text.to_lowercase().replace('"', " in ").replace('\u{201d}', " in ").split_whitespace().map(String::from).collect()
+    text.to_lowercase().replace(['"', '\u{201d}'], " in ").split_whitespace().map(String::from).collect()
 }
 
 /// Whether a tool matches every word: in its name, notes, group, type or number (T5).
@@ -404,11 +385,6 @@ fn tool_matches(words: &[String], group: &str, t: &LibTool, machine: &str) -> bo
     let number = t.number_on(machine).map(|n| format!("t{n}")).unwrap_or_default();
     let hay = format!("{} {} {} {} {}", t.name, t.notes, group, kind_label(t.geometry.kind), number).to_lowercase().replace('"', " in ");
     words.iter().all(|w| hay.contains(w.as_str()))
-}
-
-/// A row id without its redraw counter.
-fn row_key(row: &str) -> &str {
-    row.rsplit_once('#').map_or(row, |(k, _)| k)
 }
 
 /// The tool being edited: the remembered one while it is in the library, else the first tool.
@@ -428,7 +404,7 @@ fn prune(lib: &mut Library) {
 /// redraw: the highlight never outlives a redraw, and the tool being edited is marked » instead.
 fn refresh(lib: &Library, st: &setup::Setup, sel: Option<&str>) -> Result<(), PluginError> {
     let (material, machine) = context(lib, st);
-    let rev = next_rev();
+    let rev = next_rev(REV_KEY);
     let folded = folded();
     let find = find_text();
     let words = find_words(&find);
@@ -470,11 +446,10 @@ fn refresh(lib: &Library, st: &setup::Setup, sel: Option<&str>) -> Result<(), Pl
     // Clearing first blanks the whole panel for a moment, so only clear when the list got shorter
     // (rows left over from a longer list would otherwise stay).
     const ROWS_KEY: &str = "panel-rows";
-    let before = user_storage::get(ROWS_KEY).ok().flatten().and_then(|v| v.parse::<usize>().ok()).unwrap_or(usize::MAX);
-    if i < before {
+    if i < stored::<usize>(ROWS_KEY).unwrap_or(usize::MAX) {
         ui::clear_data(PANEL)?;
     }
-    user_storage::set(ROWS_KEY, &i.to_string())?;
+    store(ROWS_KEY, &i)?;
     if let Some((g, t)) = sel.and_then(|id| lib.tools().find(|(_, t)| t.id == id)) {
         let c = t.cutting_for(&material, &machine);
         let geo = &t.geometry;
@@ -582,13 +557,17 @@ fn units_label(u: setup::JobUnits) -> &'static str {
 /// Open the Tool Database panel. The library file is written the first time, from the starter set.
 pub fn open() -> Result<Value, PluginError> {
     // The ribbon's dialog previews this run without folder grants: there is nothing to preview.
-    if in_preview() {
+    if crate::in_preview() {
         return Ok(json!({ "note": "opens the Tool Database panel" }));
     }
-    let lib = read()?;
-    if files::read_file(GRANT, library::FILE_NAME).is_err() {
-        write(&lib)?;
-    }
+    let lib = match on_file()? {
+        Some(lib) => lib,
+        None => {
+            let lib = library::starter();
+            write(&lib)?;
+            lib
+        }
+    };
     let st = crate::read_setup()?;
     remember_for_forms(&lib, &st)?;
     let sel = picked(&lib);
@@ -638,7 +617,7 @@ pub fn on_change(p: &Value) -> Result<Value, PluginError> {
         }
         (_, "/find/text") => {
             let v = value.as_ref().and_then(Value::as_str).unwrap_or_default().to_string();
-            user_storage::set(FIND_KEY, &json!(v).to_string())?;
+            store(FIND_KEY, &v)?;
         }
         (_, "/context/material") | (_, "/context/machine") => {
             let v = value.as_ref().and_then(Value::as_str).map(str::trim).unwrap_or_default().to_string();

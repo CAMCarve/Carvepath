@@ -8,13 +8,18 @@ wit_bindgen::generate!({ world: "carvepath", path: "../../wit" });
 
 use craft::plugin::commands;
 use craft::plugin::types::{CommandFailure, FieldFailure, PluginError};
-use serde_json::{json, Value};
-use carvepath_engine::job::{self, compute, compute_relief, InlayPart, Job, Kind, ToolpathDef, METADATA_KEY};
-use carvepath_engine::relief::{self, FinishParams, RasterDir, ReliefSource, RoughParams};
-use carvepath_engine::image::{self as img, Gray, ImagePlace, ImageRelief, PhotoParams};
-use carvepath_engine::ops::{self, Direction, Operation, PocketStyle, Side, Tool, ToolKind};
-use carvepath_engine::{parse_sketch, setup, Params};
+use serde_json::{json, Map, Value};
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use carvepath_engine::job::{self, compute, compute_relief, Job, Kind, Plane, ToolpathDef, METADATA_KEY};
+use carvepath_engine::relief;
+use carvepath_engine::image::{self as img, Gray, ImagePlace};
+use carvepath_engine::ops::Operation;
+use carvepath_engine::{parse_sketch, setup};
+use form::{flag, text, word, Source, Toolpath};
 
+mod form;
+mod panel;
 mod toolpaths_panel;
 mod tooldb;
 mod units_table;
@@ -25,101 +30,90 @@ fn bad(field: &str, reason: impl Into<String>) -> PluginError {
     PluginError::InvalidInput(FieldFailure { field: field.into(), reason: reason.into() })
 }
 
+// ------------------------------------------------------------ the host ----
+
+/// Commands that only read the design: the rest may change it.
+const READS: &[&str] = &["document.inspect", "document.metadata", "sketch.inspect", "plugin.preview"];
+
+thread_local! {
+    /// This run's `document.inspect` reply (no timeline, no bodies) as text, and parsed once
+    /// something needs more than the setup. Cleared when a command may have changed the design.
+    static DOC_TEXT: RefCell<Option<Rc<str>>> = const { RefCell::new(None) };
+    static DOC: RefCell<Option<Rc<Value>>> = const { RefCell::new(None) };
+    /// Whether this run is a dialog's live preview (it can't change within a run).
+    static PREVIEW: Cell<Option<bool>> = const { Cell::new(None) };
+}
+
+/// Start a run afresh: the instance may be reused, and the design may have changed since the last.
+fn begin_run() {
+    forget_doc();
+    PREVIEW.set(None);
+}
+
+fn forget_doc() {
+    DOC_TEXT.set(None);
+    DOC.set(None);
+}
+
+fn run_text(cmd: &str, params: &Value) -> Result<String, PluginError> {
+    let reply = commands::run(cmd, &params.to_string());
+    if !READS.contains(&cmd) {
+        forget_doc();
+    }
+    reply
+}
+
 fn run(cmd: &str, params: Value) -> Result<Value, PluginError> {
-    let reply = commands::run(cmd, &params.to_string())?;
+    let reply = run_text(cmd, &params)?;
     serde_json::from_str(&reply).map_err(|e| {
         PluginError::CommandFailed(CommandFailure { command: cmd.into(), reason: format!("reply is not JSON: {e}") })
     })
 }
 
-// ------------------------------------------------------------ form values ----
-
-fn num(p: &Value, key: &str, default: f64) -> Result<f64, PluginError> {
-    match p.get(key) {
-        None | Some(Value::Null) => Ok(default),
-        Some(v) => v.as_f64().filter(|x| x.is_finite()).ok_or_else(|| bad(key, "must be a number")),
+/// The design (`document.inspect`, without timeline or bodies) as text.
+fn doc_text() -> Result<Rc<str>, PluginError> {
+    if let Some(t) = DOC_TEXT.with_borrow(Clone::clone) {
+        return Ok(t);
     }
+    let t: Rc<str> = run_text("document.inspect", &json!({ "timeline": false, "bodies": false }))?.into();
+    DOC_TEXT.set(Some(t.clone()));
+    Ok(t)
 }
 
-/// A length field in mm: a number in the form's units (`k` mm each), or text the person typed:
-/// a decimal, a fraction or mixed number ("3/4", "1 1/2"), optionally with its unit ("19 mm",
-/// "3/4 in", `3/4"`), which then wins over the form's units.
-fn length_mm(p: &Value, key: &str, default_mm: f64, k: f64) -> Result<f64, PluginError> {
-    match p.get(key) {
-        None | Some(Value::Null) => Ok(default_mm),
-        Some(Value::String(t)) if t.trim().is_empty() => Ok(default_mm),
-        Some(Value::String(t)) => match tooldb::parse_amount(t) {
-            Some((v, Some(u))) => Ok(v * u.mm()),
-            Some((v, None)) => Ok(v * k),
-            None => Err(bad(key, format!("can't read \"{}\": type a number, a fraction such as 3/4, or add a unit (19 mm, 3/4 in)", t.trim()))),
-        },
-        Some(v) => v.as_f64().filter(|x| x.is_finite()).map(|x| x * k).ok_or_else(|| bad(key, "must be a number")),
+/// The design (`document.inspect`, without timeline or bodies).
+fn doc() -> Result<Rc<Value>, PluginError> {
+    if let Some(d) = DOC.with_borrow(Clone::clone) {
+        return Ok(d);
     }
+    let d: Rc<Value> = Rc::new(serde_json::from_str(&doc_text()?).map_err(|e| {
+        PluginError::CommandFailed(CommandFailure { command: "document.inspect".into(), reason: format!("reply is not JSON: {e}") })
+    })?);
+    DOC.set(Some(d.clone()));
+    Ok(d)
 }
 
-/// A length for a text field, in `units`, with the unit written: "18 mm", "3/4 in", "1 1/2 in"
-/// (inches as a fraction when the value is a whole number of 64ths), else up to 4 decimals.
-fn length_text(mm: f64, units: setup::JobUnits) -> String {
-    let v = mm / units.mm();
-    let dec = |v: f64| {
-        let s = format!("{:.4}", (v * 10000.0).round() / 10000.0);
-        s.trim_end_matches('0').trim_end_matches('.').to_string()
-    };
-    match units {
-        setup::JobUnits::Mm => format!("{} mm", dec(v)),
-        setup::JobUnits::In => {
-            let n64 = (v * 64.0).round();
-            if (v * 64.0 - n64).abs() > 1e-6 || n64 == 0.0 || n64 % 64.0 == 0.0 {
-                return format!("{} in", dec(v));
-            }
-            let sign = if n64 < 0.0 { "-" } else { "" };
-            let n = n64.abs() as i64;
-            let (whole, mut num, mut den) = (n / 64, n % 64, 64);
-            while num % 2 == 0 {
-                num /= 2;
-                den /= 2;
-            }
-            if whole > 0 { format!("{sign}{whole} {num}/{den} in") } else { format!("{sign}{num}/{den} in") }
-        }
+/// Whether this run is a dialog's live preview (which has no folder grants and no panels).
+fn in_preview() -> bool {
+    if let Some(p) = PREVIEW.get() {
+        return p;
     }
+    let p = run("plugin.preview", json!({})).ok().and_then(|v| v["preview"].as_bool()).unwrap_or(false);
+    PREVIEW.set(Some(p));
+    p
 }
 
-fn text<'a>(p: &'a Value, key: &str) -> Option<&'a str> {
-    p.get(key).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty())
-}
-
-fn flag(p: &Value, key: &str, default: bool) -> bool {
-    p.get(key).and_then(Value::as_bool).unwrap_or(default)
-}
-
-fn choice<T: serde::de::DeserializeOwned>(p: &Value, key: &str, default: &str, allowed: &str) -> Result<T, PluginError> {
-    let v = text(p, key).unwrap_or(default).to_ascii_lowercase();
-    serde_json::from_value(json!(v)).map_err(|_| bad(key, format!("must be one of {allowed}")))
-}
-
-fn one_of(p: &Value, key: &str, default: &str, allowed: &[&str]) -> Result<String, PluginError> {
-    let v = text(p, key).unwrap_or(default).to_ascii_lowercase();
-    if allowed.contains(&v.as_str()) {
-        Ok(v)
-    } else {
-        Err(bad(key, format!("must be one of {}", allowed.join(", "))))
+/// Set design metadata values in one write (one undo step); nothing when there are none.
+fn set_metadata(values: Map<String, Value>) -> Result<(), PluginError> {
+    if !values.is_empty() {
+        run("document.metadata.set", json!({ "values": values }))?;
     }
+    Ok(())
 }
 
-/// The cutter fields every toolpath form has.
-fn tool_from(p: &Value, kind: ToolKind, defaults: &Tool) -> Result<Tool, PluginError> {
-    Ok(Tool {
-        kind,
-        diameter: num(p, "tool_diameter", defaults.diameter)?,
-        angle_deg: num(p, "bit_angle_deg", defaults.angle_deg)?,
-        tip_diameter: num(p, "tip_diameter", defaults.tip_diameter)?,
-        feed: num(p, "feed", defaults.feed)?,
-        plunge_feed: num(p, "plunge_feed", defaults.plunge_feed)?,
-        rpm: num(p, "rpm", defaults.rpm)?,
-        pass_depth: num(p, "pass_depth", defaults.pass_depth)?,
-        stepover: num(p, "stepover", defaults.stepover)?,
-        ..defaults.clone()
-    })
+/// Whether the timeline has a feature called `name`.
+fn has_feature(name: &str) -> Result<bool, PluginError> {
+    let doc = run("document.inspect", json!({ "timeline": "summary", "bodies": false }))?;
+    Ok(doc["timeline"].as_array().is_some_and(|t| t.iter().any(|f| f["name"].as_str() == Some(name))))
 }
 
 // ----------------------------------------------------------- design access ----
@@ -127,7 +121,7 @@ fn tool_from(p: &Value, kind: ToolKind, defaults: &Tool) -> Result<Tool, PluginE
 /// The design's toolpaths, without those whose drawing was deleted (that deletes the toolpath;
 /// the next change to the list writes it without them, and undoing the delete brings them back).
 fn read_job() -> Result<Job, PluginError> {
-    let doc = run("document.inspect", json!({ "timeline": false, "bodies": false }))?;
+    let doc = doc()?;
     let mut job: Job = match job::stored(&doc["metadata"]) {
         None | Some(Value::Null) => return Ok(Job::default()),
         Some(v) => serde_json::from_value(v.clone()).map_err(|e| bad("toolpaths", format!("the design's toolpath list can't be read: {e}")))?,
@@ -136,78 +130,69 @@ fn read_job() -> Result<Job, PluginError> {
     Ok(job)
 }
 
-fn write_job(job: &Job) -> Result<(), PluginError> {
+/// The metadata values that keep `job`: under the current key, the pre-rename copy dropped so only
+/// one list remains.
+fn job_values(job: &Job) -> Map<String, Value> {
     let mut job = job.clone();
     job.version = 1;
-    // Written under the current key; the pre-rename copy is dropped so only one list remains.
-    run("document.metadata.set", json!({ "values": { METADATA_KEY: job, job::LEGACY_METADATA_KEY: null } }))?;
-    Ok(())
+    let mut m = Map::new();
+    m.insert(METADATA_KEY.into(), json!(job));
+    m.insert(job::LEGACY_METADATA_KEY.into(), Value::Null);
+    m
 }
 
-fn sketch_names_with_profiles(doc: &Value) -> Vec<String> {
-    doc["sketches"]
-        .as_array()
-        .map(|a| {
-            a.iter()
-                .filter(|s| s["profiles"].as_u64().unwrap_or(0) > 0)
-                .filter_map(|s| s["name"].as_str().map(String::from))
-                .collect()
-        })
-        .unwrap_or_default()
+fn write_job(job: &Job) -> Result<(), PluginError> {
+    set_metadata(job_values(job))
+}
+
+/// The design's setup, read without parsing the rest of its properties (kept images can be large,
+/// and a dialog hook has a small budget). Through document.inspect: the dialog hook runs as a read
+/// entry, and SolidCraft doesn't mark document.metadata as read-only.
+fn read_setup() -> Result<setup::Setup, PluginError> {
+    Ok(setup::stored_in_reply(&doc_text()?))
+}
+
+fn setup_values(s: &setup::Setup) -> Map<String, Value> {
+    let mut m = Map::new();
+    m.insert(setup::METADATA_KEY.into(), json!(s));
+    m
+}
+
+fn write_setup(s: &setup::Setup) -> Result<(), PluginError> {
+    set_metadata(setup_values(s))
 }
 
 /// The sketch to work on: the one named, else the one being edited, else the
-/// only suitable sketch (closed profiles, or circles for drilling).
-fn pick_sketch(p: &Value, want_circles: bool) -> Result<Value, PluginError> {
+/// only suitable sketch (closed profiles, or any curves).
+fn pick_sketch(p: &Value, any_curves: bool) -> Result<Value, PluginError> {
     if let Some(n) = text(p, "sketch") {
         return Ok(json!(n));
     }
-    let doc = run("document.inspect", json!({ "timeline": false, "bodies": false }))?;
+    let doc = doc()?;
     if let Some(active) = doc.get("active_sketch").filter(|v| !v.is_null()) {
         return Ok(active.clone());
     }
-    let names: Vec<String> = if want_circles {
-        // Circles don't make profiles reliably known from the summary; any sketch with curves.
-        doc["sketches"].as_array().map(|a| a.iter().filter(|s| s["curves"].as_u64().unwrap_or(0) > 0)
-            .filter_map(|s| s["name"].as_str().map(String::from)).collect()).unwrap_or_default()
-    } else {
-        sketch_names_with_profiles(&doc)
-    };
+    // Circles don't make profiles reliably known from the summary: for them, any sketch with curves.
+    let count = if any_curves { "curves" } else { "profiles" };
+    let names: Vec<String> = doc["sketches"]
+        .as_array()
+        .map(|a| a.iter().filter(|s| s[count].as_u64().unwrap_or(0) > 0).filter_map(|s| s["name"].as_str().map(String::from)).collect())
+        .unwrap_or_default();
     let names: Vec<String> = names.into_iter().filter(|n| !n.ends_with(" toolpath")).collect();
-    match names.len() {
-        0 => Err(bad("sketch", "no suitable sketch in this design; name one")),
-        1 => Ok(json!(names[0])),
+    match names.as_slice() {
+        [] => Err(bad("sketch", "no suitable sketch in this design; name one")),
+        [one] => Ok(json!(one)),
         _ => Err(bad("sketch", format!("several sketches could be meant; name one: {}", names.join(", ")))),
     }
 }
 
-fn v3(v: &Value) -> Option<[f64; 3]> {
-    let a = v.as_array()?;
-    Some([a.first()?.as_f64()?, a.get(1)?.as_f64()?, a.get(2)?.as_f64()?])
-}
-
 // ---------------------------------------------------------------- preview ----
 
-/// Draw operations (sketch-plane coordinates of `inspected`) as 3D lines in a
-/// sketch "<name> toolpath", replacing an earlier one of that name.
-fn draw_preview(name: &str, ops: &[Operation], inspected: &Value) -> Result<Value, PluginError> {
-    let plane = &inspected["world_plane"];
-    let (o, xd, yd) = match (v3(&plane["origin"]), v3(&plane["x_dir"]), v3(&plane["y_dir"])) {
-        (Some(o), Some(x), Some(y)) => (o, x, y),
-        _ => return Err(bad("sketch", "sketch.inspect gave no world_plane")),
-    };
-    let n = [xd[1] * yd[2] - xd[2] * yd[1], xd[2] * yd[0] - xd[0] * yd[2], xd[0] * yd[1] - xd[1] * yd[0]];
-    let world = |q: [f64; 3]| -> [f64; 3] {
-        let mut w = [0.0; 3];
-        for i in 0..3 {
-            w[i] = o[i] + q[0] * xd[i] + q[1] * yd[i] + q[2] * n[i];
-        }
-        w
-    };
+/// Draw operations (in `plane`'s coordinates) as 3D lines in a sketch "<name> toolpath",
+/// replacing an earlier one of that name.
+fn draw_preview(name: &str, ops: &[Operation], plane: &Plane) -> Result<Value, PluginError> {
     let sketch_name = format!("{name} toolpath");
-    let doc = run("document.inspect", json!({ "timeline": "summary", "bodies": false }))?;
-    let exists = doc["timeline"].as_array().map_or(false, |t| t.iter().any(|f| f["name"].as_str() == Some(sketch_name.as_str())));
-    if exists {
+    if has_feature(&sketch_name)? {
         run("timeline.delete", json!({ "feature": sketch_name }))?;
     }
     run("sketch.create", json!({ "plane": "XY", "name": sketch_name }))?;
@@ -224,24 +209,42 @@ fn draw_preview(name: &str, ops: &[Operation], inspected: &Value) -> Result<Valu
             // Distinct consecutive points only (a 3D line needs length).
             let mut pts: Vec<[f64; 3]> = Vec::new();
             for q in carvepath_engine::ops::with_direction_ticks(pass, spacing, size, &mut budget) {
-                let w = world(q);
-                if pts.last().map_or(true, |l: &[f64; 3]| (0..3).any(|i| (l[i] - w[i]).abs() > 1e-6)) {
+                let w = plane.to_world(q);
+                if pts.last().is_none_or(|l| (0..3).any(|i| (l[i] - w[i]).abs() > 1e-6)) {
                     pts.push(w);
                 }
             }
             // sketch.line3d takes at most 500 points: draw long passes in
             // chunks that share their joining point.
-            let mut i = 0;
-            while i + 1 < pts.len() {
-                let end = (i + 499).min(pts.len() - 1);
-                run("sketch.line3d", json!({ "points": &pts[i..=end] }))?;
-                lines += end - i;
-                i = end;
+            for chunk in chunks_sharing_ends(&pts, 500) {
+                run("sketch.line3d", json!({ "points": chunk }))?;
+                lines += chunk.len() - 1;
             }
         }
     }
     run("sketch.finish", json!({}))?;
     Ok(json!({ "sketch": sketch_name, "lines": lines }))
+}
+
+/// `pts` in runs of at most `max` points (at least 2), each starting where the last ended.
+fn chunks_sharing_ends<T>(pts: &[T], max: usize) -> Vec<&[T]> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i + 1 < pts.len() {
+        let end = (i + max.max(2) - 1).min(pts.len() - 1);
+        out.push(&pts[i..=end]);
+        i = end;
+    }
+    out
+}
+
+/// Delete a toolpath's preview sketch ("<name> toolpath"), if there is one.
+fn delete_preview(name: &str) -> Result<(), PluginError> {
+    let preview = format!("{name} toolpath");
+    if has_feature(&preview)? {
+        run("timeline.delete", json!({ "feature": preview }))?;
+    }
+    Ok(())
 }
 
 fn summary(ops: &[Operation]) -> Value {
@@ -256,229 +259,61 @@ fn summary(ops: &[Operation]) -> Value {
     })).collect::<Vec<_>>())
 }
 
-// ------------------------------------------------------------ definitions ----
-
-fn vcarve_params(p: &Value) -> Result<Params, PluginError> {
-    let d = Params::default();
-    Ok(Params {
-        bit_angle_deg: num(p, "bit_angle_deg", d.bit_angle_deg)?,
-        max_depth: num(p, "max_depth", d.max_depth)?,
-        safe_z: num(p, "safe_z", d.safe_z)?,
-        feed: num(p, "feed", d.feed)?,
-        plunge_feed: num(p, "plunge_feed", d.plunge_feed)?,
-        flat_tool_diameter: num(p, "flat_tool_diameter", d.flat_tool_diameter)?,
-        stepover: num(p, "stepover", d.stepover)?,
-        stepdown: num(p, "stepdown", d.stepdown)?,
-        floor_ridge: num(p, "floor_ridge", d.floor_ridge)?,
-        ramp_angle_deg: num(p, "ramp_angle_deg", d.ramp_angle_deg)?,
-        rpm: num(p, "rpm", d.rpm)?,
-        ..d
-    })
+/// The design's toolpaths for a reply, each with what it is made from under `source`.
+fn toolpath_list(job: &Job, source: &str) -> Value {
+    json!(job.toolpaths.iter().map(|t| json!({ "name": t.name, "type": t.kind.label(), source: t.sketch })).collect::<Vec<_>>())
 }
+
+/// A lighter copy of a 3D toolpath for its drawing: finishing with about 60 raster lines across
+/// `span` mm, so the drawing stays readable and quick to make.
+fn for_drawing(def: &ToolpathDef, span: f64) -> ToolpathDef {
+    let mut light = def.clone();
+    if let Kind::Finishing3d(f) = &mut light.kind {
+        let lines_step = (span / 60.0).max(f.tool.stepover * f.tool.diameter);
+        f.tool.stepover = (lines_step / f.tool.diameter).min(1.0);
+    }
+    light
+}
+
+// ------------------------------------------------------------ definitions ----
 
 /// The toolpath's settings, with a library tool's exact shape, flutes and number when the form
 /// names one ("tool").
-fn kind_for(entry: &str, p: &Value) -> Result<Kind, PluginError> {
-    let mut kind = kind_for_form(entry, p)?;
-    if let Some(t) = tooldb::lookup(p)? {
-        kind.use_library_tool(&t).map_err(|e| bad("tool", e.0))?;
+fn kind_for(t: &Toolpath, p: &Value) -> Result<Kind, PluginError> {
+    let detail = read_setup()?.job.map_or(1.0, |j| j.resolution.detail());
+    let mut kind = form::toolpath_kind_from_form(t, p, detail)?;
+    if let Some(tool) = tooldb::lookup(p)? {
+        kind.use_library_tool(&tool).map_err(|e| bad("tool", e.0))?;
     }
     Ok(kind)
 }
 
-fn kind_for_form(entry: &str, p: &Value) -> Result<Kind, PluginError> {
-    let em = Tool::default();
-    Ok(match entry {
-        "carve" => {
-            let params = vcarve_params(p)?;
-            Kind::Vcarve {
-                params,
-                v_tool: job::v_tool_for(&params, params.feed, params.plunge_feed, params.rpm),
-                clear_tool: job::clear_tool_for(&params, params.feed, params.plunge_feed, params.rpm),
-            }
-        }
-        "profile" => {
-            let d = ops::ProfileParams::default();
-            Kind::Profile(ops::ProfileParams {
-                tool: tool_from(p, ToolKind::EndMill, &em)?,
-                depth: num(p, "depth", d.depth)?,
-                side: choice::<Side>(p, "side", "outside", "outside, inside, on")?,
-                direction: choice::<Direction>(p, "direction", "climb", "climb, conventional")?,
-                allowance: num(p, "allowance", d.allowance)?,
-                ramp_angle_deg: num(p, "ramp_angle_deg", d.ramp_angle_deg)?,
-                tabs: num(p, "tabs", 0.0)?.max(0.0).round() as usize,
-                tab_length: num(p, "tab_length", d.tab_length)?,
-                tab_thickness: num(p, "tab_thickness", d.tab_thickness)?,
-                step: d.step,
-            })
-        }
-        "pocket" => {
-            let d = ops::PocketParams::default();
-            Kind::Pocket(ops::PocketParams {
-                tool: tool_from(p, ToolKind::EndMill, &em)?,
-                depth: num(p, "depth", d.depth)?,
-                style: choice::<PocketStyle>(p, "style", "offset", "offset, raster")?,
-                raster_angle_deg: num(p, "raster_angle_deg", d.raster_angle_deg)?,
-                allowance: num(p, "allowance", d.allowance)?,
-                ramp_angle_deg: num(p, "ramp_angle_deg", d.ramp_angle_deg)?,
-                step: d.step,
-            })
-        }
-        "drill" => {
-            let d = ops::DrillParams::default();
-            Kind::Drill(ops::DrillParams {
-                tool: tool_from(p, ToolKind::Drill, &d.tool)?,
-                depth: num(p, "depth", d.depth)?,
-                peck: num(p, "peck", d.peck)?,
-                full_retract: flag(p, "full_retract", d.full_retract),
-                dwell_s: num(p, "dwell_s", d.dwell_s)?,
-                min_diameter: num(p, "min_diameter", d.min_diameter)?,
-                max_diameter: num(p, "max_diameter", d.max_diameter)?,
-            })
-        }
-        "chamfer" => {
-            let d = ops::ChamferParams::default();
-            Kind::Chamfer(ops::ChamferParams {
-                tool: tool_from(p, ToolKind::VBit, &d.tool)?,
-                width: num(p, "width", d.width)?,
-                side: choice::<Side>(p, "side", "outside", "outside, inside")?,
-                direction: choice::<Direction>(p, "direction", "climb", "climb, conventional")?,
-                step: d.step,
-            })
-        }
-        "inlay" => {
-            let d = ops::InlayParams::default();
-            let params = vcarve_params(p)?;
-            Kind::Inlay {
-                inlay: ops::InlayParams {
-                    pocket_depth: num(p, "pocket_depth", d.pocket_depth)?,
-                    start_depth: num(p, "start_depth", d.start_depth)?,
-                    male_depth: num(p, "male_depth", d.male_depth)?,
-                    margin: num(p, "margin", d.margin)?,
-                },
-                params,
-                v_tool: job::v_tool_for(&params, params.feed, params.plunge_feed, params.rpm),
-                clear_tool: job::clear_tool_for(&params, params.feed, params.plunge_feed, params.rpm),
-                part: choice::<InlayPart>(p, "part", "both", "both, female, male")?,
-            }
-        }
-        "quick-engrave" => {
-            let d = ops::EngraveParams::default();
-            let kind_name = text(p, "tool_type").unwrap_or("v_bit").to_ascii_lowercase().replace('-', "_").replace(' ', "_");
-            let tk: ToolKind = serde_json::from_value(json!(kind_name)).map_err(|_| bad("tool_type", "must be v_bit or end_mill"))?;
-            Kind::QuickEngrave(ops::EngraveParams {
-                tool: tool_from(p, tk, &d.tool)?,
-                depth: num(p, "depth", d.depth)?,
-                fill: choice::<ops::Fill>(p, "fill", "none", "none, offset, raster")?,
-                fill_stepover: num(p, "fill_stepover", d.fill_stepover)?,
-                raster_angle_deg: num(p, "raster_angle_deg", d.raster_angle_deg)?,
-                step: d.step,
-            })
-        }
-        "fluting" => {
-            let d = ops::FluteParams::default();
-            let kind_name = text(p, "tool_type").unwrap_or("ball_nose").to_ascii_lowercase().replace('-', "_").replace(' ', "_");
-            let tk: ToolKind = serde_json::from_value(json!(kind_name)).map_err(|_| bad("tool_type", "must be ball_nose, v_bit or end_mill"))?;
-            Kind::Fluting(ops::FluteParams {
-                tool: tool_from(p, tk, &d.tool)?,
-                depth: num(p, "depth", d.depth)?,
-                ramp: choice::<ops::FluteRamp>(p, "ramp", "both", "full, start, end, both")?,
-                ramp_length: num(p, "ramp_length", d.ramp_length)?,
-                smooth: flag(p, "smooth", d.smooth),
-                step: d.step,
-            })
-        }
-        "prism" => {
-            let d = ops::PrismParams::default();
-            Kind::Prism(ops::PrismParams {
-                tool: tool_from(p, ToolKind::VBit, &d.tool)?,
-                height: num(p, "height", d.height)?,
-                direction: choice::<Direction>(p, "direction", "climb", "climb, conventional")?,
-                step: d.step,
-            })
-        }
-        "thread-milling" => {
-            let d = ops::ThreadParams::default();
-            Kind::ThreadMill(ops::ThreadParams {
-                tool: tool_from(p, ToolKind::ThreadMill, &d.tool)?,
-                pitch: num(p, "pitch", d.pitch)?,
-                length: num(p, "length", d.length)?,
-                internal: one_of(p, "kind", "internal", &["internal", "external"])? == "internal",
-                right_hand: one_of(p, "hand", "right", &["right", "left"])? == "right",
-                major_diameter: num(p, "major_diameter", d.major_diameter)?,
-                thread_depth: num(p, "thread_depth", d.thread_depth)?,
-                radial_passes: num(p, "radial_passes", d.radial_passes as f64)?.max(1.0).round() as usize,
-                min_diameter: num(p, "min_diameter", d.min_diameter)?,
-                max_diameter: num(p, "max_diameter", d.max_diameter)?,
-            })
-        }
-        "3d-roughing" => {
-            let d = RoughParams::default();
-            let tk = relief_tool_kind(p, "end_mill")?;
-            Kind::Roughing3d(RoughParams {
-                tool: tool_from(p, tk, &d.tool)?,
-                allowance: num(p, "allowance", d.allowance)?,
-                ramp_angle_deg: num(p, "ramp_angle_deg", d.ramp_angle_deg)?,
-                source: relief_source(p)?,
-                image: image_relief(p)?,
-            })
-        }
-        "3d-finishing" => {
-            let d = FinishParams::default();
-            let tk = relief_tool_kind(p, "ball_nose")?;
-            Kind::Finishing3d(FinishParams {
-                tool: tool_from(p, tk, &d.tool)?,
-                direction: choice::<RasterDir>(p, "direction", "x", "x, y, xy")?,
-                allowance: num(p, "allowance", d.allowance)?,
-                tolerance: num(p, "tolerance", d.tolerance)?,
-                source: relief_source(p)?,
-                image: image_relief(p)?,
-            })
-        }
-        "photo-v-carve" => {
-            let d = PhotoParams::default();
-            let place = image_place(p, "width")?.ok_or_else(|| bad("image", "name the image file (in the images folder)"))?;
-            Kind::PhotoVcarve(PhotoParams {
-                tool: tool_from(p, ToolKind::VBit, &d.tool)?,
-                place,
-                line_spacing: num(p, "line_spacing", d.line_spacing)?,
-                max_depth: num(p, "max_depth", d.max_depth)?,
-                min_depth: num(p, "min_depth", d.min_depth)?,
-                direction: choice::<img::LineDir>(p, "direction", "x", "x, y")?,
-                lift_length: num(p, "lift_length", d.lift_length)?,
-            })
-        }
-        other => return Err(PluginError::Unsupported(format!("unknown entry {other}"))),
-    })
+/// A new toolpath's definition: named as the form says, else afresh.
+fn new_def(job: &Job, kind: Kind, p: &Value, sketch: String, profiles: Vec<usize>, curves: Vec<String>, form: &Value) -> ToolpathDef {
+    let name = text(p, "name").map(String::from).unwrap_or_else(|| job.fresh_name(kind.label()));
+    // The form, named as saved, so reopening it replaces this toolpath.
+    let mut form = form.clone();
+    form["params"]["name"] = json!(name);
+    ToolpathDef { name, sketch, profiles, curves, drawn: Some(flag(p, "preview", true)), form: Some(form), kind }
 }
 
-/// An image's placement from the form (`image`, its width under `width_key`,
-/// `image_x`, `image_y`, `image_invert`); None without an image.
-fn image_place(p: &Value, width_key: &str) -> Result<Option<ImagePlace>, PluginError> {
-    let Some(path) = text(p, "image") else { return Ok(None) };
-    let d = ImagePlace::default();
-    let place = ImagePlace {
-        image: path.to_string(),
-        width: num(p, width_key, d.width)?,
-        x: num(p, "image_x", d.x)?,
-        y: num(p, "image_y", d.y)?,
-        invert: flag(p, "image_invert", d.invert),
-    };
-    place.check().map_err(|e| bad("image", e.0))?;
-    Ok(Some(place))
-}
-
-fn image_relief(p: &Value) -> Result<Option<ImageRelief>, PluginError> {
-    Ok(match image_place(p, "image_width")? {
-        None => None,
-        Some(place) => Some(ImageRelief { place, depth: num(p, "image_depth", ImageRelief::default().depth)? }),
-    })
+/// Save `def` in the design's list together with `values` (images or models it keeps, the setup)
+/// in one write, then draw it (`shown`, in `plane`'s coordinates) or delete an earlier drawing.
+fn store(job: &mut Job, def: ToolpathDef, mut values: Map<String, Value>, shown: Option<(Vec<Operation>, Plane)>) -> Result<Value, PluginError> {
+    let name = def.name.clone();
+    job.upsert(def);
+    values.extend(job_values(job));
+    set_metadata(values)?;
+    match shown {
+        Some((ops, plane)) => draw_preview(&name, &ops, &plane),
+        None => delete_preview(&name).map(|()| Value::Null),
+    }
 }
 
 /// The design's metadata as it will be once anything kept under the V-Carve plugin's keys
 /// has moved to Carvepath's, and the values that move it. Writes merge these values in, so
 /// the old and new copies never both count against the design's 256 KiB of properties.
-fn migrated_metadata() -> Result<(Value, serde_json::Map<String, Value>), PluginError> {
+fn migrated_metadata() -> Result<(Value, Map<String, Value>), PluginError> {
     let meta = run("document.metadata", json!({}))?["metadata"].clone();
     let (mut meta, mut values) = carvepath_engine::store::migrate(&meta, img::LEGACY_IMAGES_KEY, img::IMAGES_KEY);
     let caches = carvepath_engine::store::drop_all(&meta, relief::LEGACY_CACHE_KEY);
@@ -486,25 +321,26 @@ fn migrated_metadata() -> Result<(Value, serde_json::Map<String, Value>), Plugin
     values.extend(caches);
     // The app checks its size limit after each key it sets, in key order, and the new keys sort
     // before the old ones: removing the old copies first keeps a full design under the limit.
-    let removals: serde_json::Map<String, Value> = values.iter().filter(|(_, v)| v.is_null()).map(|(k, v)| (k.clone(), v.clone())).collect();
+    let removals: Map<String, Value> = values.iter().filter(|(_, v)| v.is_null()).map(|(k, v)| (k.clone(), v.clone())).collect();
     if !removals.is_empty() {
-        run("document.metadata.set", json!({ "values": removals }))?;
+        set_metadata(removals)?;
         values.retain(|_, v| !v.is_null());
     }
     Ok((meta, values))
 }
 
-/// Read an image from the granted "images" folder, shrink it to fit beside
-/// the other images the job uses and keep it in the design, where the
-/// exporter finds it.
-fn read_image(place: &ImagePlace, job: &Job, replacing: &str) -> Result<Gray, PluginError> {
+/// Read an image from the granted "images" folder and shrink it to fit beside the other images the
+/// job uses. Returns it with the metadata values that keep it in the design, where the exporter
+/// finds it.
+fn read_image(place: &ImagePlace, job: &Job, replacing: &str) -> Result<(Gray, Map<String, Value>), PluginError> {
     // A dialog's live preview runs without folder grants (and a refused read ends the run): use the
     // copy of the picture kept in the design.
-    if tooldb::in_preview() {
+    if in_preview() {
         let meta = run("document.metadata", json!({}))?["metadata"].clone();
-        return img::kept_image(&meta, &img::image_key(&place.image)).ok_or_else(|| {
+        let g = img::kept_image(&meta, &img::image_key(&place.image)).ok_or_else(|| {
             bad("image", format!("the preview can't open {} from the images folder; press OK to make the toolpath, and later previews use the copy kept in the design", place.image))
-        });
+        })?;
+        return Ok((g, Map::new()));
     }
     let bytes = craft::plugin::files::read_file("images", place.image.trim()).map_err(|e| match e {
         PluginError::LimitExceeded(m) => bad("image", format!("{}: too big to read ({m}); a plugin reads files up to about 1 MiB: save it smaller (or as JPEG)", place.image)),
@@ -523,73 +359,43 @@ fn read_image(place: &ImagePlace, job: &Job, replacing: &str) -> Result<Gray, Pl
     let (meta, mut values) = migrated_metadata()?;
     let kept = img::for_keeping(&g, img::budget_for(&meta, &others));
     values.extend(img::keep_image(&meta, &key, &kept, &others));
-    run("document.metadata.set", json!({ "values": values }))?;
-    Ok(kept)
+    Ok((kept, values))
 }
 
 /// Create or replace a toolpath made from an image.
-fn save_image_toolpath(entry: &str, p: &Value) -> Result<Value, PluginError> {
-    let kind = kind_for(entry, p)?;
+fn save_image_toolpath(t: &Toolpath, p: &Value, form: &Value) -> Result<Value, PluginError> {
+    let kind = kind_for(t, p)?;
     let place = kind.image().cloned().ok_or_else(|| bad("image", "this toolpath is not made from an image"))?;
     let mut job = read_job()?;
-    let name = text(p, "name").map(String::from).unwrap_or_else(|| job.fresh_name(kind.label()));
-    let g = read_image(&place, &job, &name)?;
-    let def = ToolpathDef { name: name.clone(), sketch: place.image.clone(), profiles: Vec::new(), curves: Vec::new(), drawn: Some(flag(p, "preview", true)), form: None, kind };
+    let def = new_def(&job, kind, p, place.image.clone(), Vec::new(), Vec::new(), form);
+    let (g, mut values) = read_image(&place, &job, &def.name)?;
     let mut st = read_setup()?;
-    if let Some(img) = match &def.kind { Kind::Roughing3d(r) => r.image.as_ref(), Kind::Finishing3d(f) => f.image.as_ref(), _ => None } {
-        record_model_thickness(&mut st, img.depth)?;
+    if let Some(img) = match &def.kind {
+        Kind::Roughing3d(r) => r.image.as_ref(),
+        Kind::Finishing3d(f) => f.image.as_ref(),
+        _ => None,
     }
+        && record_model_thickness(&mut st, img.depth) {
+            values.extend(setup_values(&st));
+        }
     let placed = job::with_model_gap(&def, &st);
     let ops = job::compute_image(&placed, &g).map_err(|e| bad("settings", e.to_string()))?;
-    job.upsert(def.clone());
-    write_job(&job)?;
-    let preview = if flag(p, "preview", true) {
-        let mut light = placed.clone();
-        if let Kind::Finishing3d(f) = &mut light.kind {
-            let span = place.width.max(place.height(&g));
-            let lines_step = (span / 60.0).max(f.tool.stepover * f.tool.diameter);
-            f.tool.stepover = (lines_step / f.tool.diameter).min(1.0);
-        }
+    let shown = if flag(p, "preview", true) {
+        let light = for_drawing(&placed, place.width.max(place.height(&g)));
         let shown = job::compute_image(&light, &g).map_err(|e| bad("settings", e.to_string()))?;
-        let shown = relief::thin_for_preview(&shown, 12_000);
-        let plane = json!({ "world_plane": { "origin": [0.0, 0.0, 0.0], "x_dir": [1.0, 0.0, 0.0], "y_dir": [0.0, 1.0, 0.0] } });
-        draw_preview(&name, &shown, &plane)?
+        Some((relief::thin_for_preview(&shown, 12_000), Plane::xy(0.0)))
     } else {
-        delete_preview(&name)?;
-        Value::Null
+        None
     };
+    let name = def.name.clone();
+    let preview = store(&mut job, def, values, shown)?;
     Ok(json!({
         "saved": name,
         "image": { "file": place.image, "kept_pixels": [g.w, g.h], "size_mm": [place.width, (place.height(&g) * 1000.0).round() / 1000.0], "at": [place.x, place.y] },
         "operations": summary(&ops),
         "preview": preview,
-        "toolpaths": job.toolpaths.iter().map(|t| json!({ "name": t.name, "type": t.kind.label(), "source": t.sketch })).collect::<Vec<_>>(),
+        "toolpaths": toolpath_list(&job, "source"),
     }))
-}
-
-fn relief_tool_kind(p: &Value, default: &str) -> Result<ToolKind, PluginError> {
-    let name = text(p, "tool_type").unwrap_or(default).to_ascii_lowercase().replace(['-', ' '], "_");
-    match name.as_str() {
-        "ball_nose" => Ok(ToolKind::BallNose),
-        "end_mill" => Ok(ToolKind::EndMill),
-        "bull_nose" => Ok(ToolKind::BullNose),
-        "tapered_ball_nose" => Ok(ToolKind::TaperedBallNose),
-        _ => Err(bad("tool_type", "must be ball_nose, end_mill, bull_nose or tapered_ball_nose")),
-    }
-}
-
-fn relief_source(p: &Value) -> Result<ReliefSource, PluginError> {
-    let d = ReliefSource::default();
-    let s = ReliefSource {
-        scale: num(p, "scale", d.scale)?,
-        z_scale: num(p, "z_scale", d.z_scale)?,
-        top_offset: num(p, "top_offset", d.top_offset)?,
-        resolution: num(p, "resolution", d.resolution)?,
-        // The Job Setup's modeling resolution (export applies the current one again).
-        detail: read_setup()?.job.map_or(1.0, |j| j.resolution.detail()),
-    };
-    s.check().map_err(|e| bad("scale", e.0))?;
-    Ok(s)
 }
 
 /// The body to machine: the one named, else the only visible body.
@@ -606,16 +412,16 @@ fn pick_body(p: &Value) -> Result<String, PluginError> {
         .as_array()
         .map(|a| a.iter().filter(|b| b["visible"].as_bool() != Some(false)).filter_map(|b| b["name"].as_str().map(String::from)).collect())
         .unwrap_or_default();
-    match names.len() {
-        0 => Err(bad("body", "the design has no visible body to machine; insert a model (mesh or solid) first")),
-        1 => Ok(names[0].clone()),
+    match names.as_slice() {
+        [] => Err(bad("body", "the design has no visible body to machine; insert a model (mesh or solid) first")),
+        [one] => Ok(one.clone()),
         _ => Err(bad("body", format!("several bodies could be meant; name one: {}", names.join(", ")))),
     }
 }
 
-/// Read a body into a height map for a 3D toolpath. A map read by rays
-/// (slow) is kept in the design so exports needn't read it again.
-fn read_model(body: &str, src: &ReliefSource, tool_diameter: f64) -> Result<relief::ReadModel, PluginError> {
+/// Read a body into a height map for a 3D toolpath. A map read by rays (slow) is kept in the
+/// design so exports needn't read it again: returned with the metadata values that keep it.
+fn read_model(body: &str, src: &relief::ReliefSource, tool_diameter: f64) -> Result<(relief::ReadModel, Map<String, Value>), PluginError> {
     let (cached, mut values) = migrated_metadata()?;
     let r = relief::read_body(src, body, tool_diameter, &cached, |cmd, params| {
         run(cmd, params).map_err(|e| carvepath_engine::Error(format!("{cmd}: {e:?}")))
@@ -623,61 +429,65 @@ fn read_model(body: &str, src: &ReliefSource, tool_diameter: f64) -> Result<reli
     .map_err(|e| bad("body", format!("{body}: {}", e.0)))?;
     if r.by == relief::ReadBy::Rays {
         values.extend(relief::cache_with(&cached, &r.key, &r.map));
-        run("document.metadata.set", json!({ "values": values }))?;
     }
-    Ok(r)
+    Ok((r, values))
 }
 
 /// Create or replace a 3D toolpath, machining a body.
-fn save_relief(entry: &str, p: &Value) -> Result<Value, PluginError> {
-    let kind = kind_for(entry, p)?;
+fn save_relief(t: &Toolpath, p: &Value, form: &Value) -> Result<Value, PluginError> {
+    let kind = kind_for(t, p)?;
     let body = pick_body(p)?;
     let (src, tool_d) = kind.relief().map(|(s, d)| (s.clone(), d)).ok_or_else(|| bad("body", "this toolpath is not made from a body"))?;
-    let rm = read_model(&body, &src, tool_d)?;
+    let (rm, mut values) = read_model(&body, &src, tool_d)?;
     let (mut hm, top) = (rm.map, rm.top);
     // The Job Setup's model position lowers the model in the material.
     let mut st = read_setup()?;
-    record_model_thickness(&mut st, setup::model_depth(&hm) - src.top_offset)?;
+    if record_model_thickness(&mut st, setup::model_depth(&hm) - src.top_offset) {
+        values.extend(setup_values(&st));
+    }
     let gap = setup::gap_for_map(&hm, src.top_offset, &st);
     setup::lower_model(&mut hm, gap);
     let mut job = read_job()?;
-    let name = text(p, "name").map(String::from).unwrap_or_else(|| job.fresh_name(kind.label()));
-    let def = ToolpathDef { name: name.clone(), sketch: body.clone(), profiles: Vec::new(), curves: Vec::new(), drawn: Some(flag(p, "preview", true)), form: None, kind };
+    let def = new_def(&job, kind, p, body.clone(), Vec::new(), Vec::new(), form);
     let ops = compute_relief(&def, &hm).map_err(|e| bad("settings", e.to_string()))?;
-    job.upsert(def.clone());
-    write_job(&job)?;
-    let preview = if flag(p, "preview", true) {
-        // Finishing: fewer raster lines, so the preview stays readable and light.
-        let mut light = def.clone();
-        if let Kind::Finishing3d(f) = &mut light.kind {
-            let span = ((hm.nx.max(hm.ny) - 1) as f64) * hm.d;
-            let lines_step = (span / 60.0).max(f.tool.stepover * f.tool.diameter);
-            f.tool.stepover = (lines_step / f.tool.diameter).min(1.0);
-        }
+    let shown = if flag(p, "preview", true) {
+        let light = for_drawing(&def, ((hm.nx.max(hm.ny) - 1) as f64) * hm.d);
         let shown = compute_relief(&light, &hm).map_err(|e| bad("settings", e.to_string()))?;
-        let shown = relief::thin_for_preview(&shown, 12_000);
         // Toolpath Z0 is the stock top: the model's top (plus any offset).
-        let plane = json!({ "world_plane": { "origin": [0.0, 0.0, top[2] + src.top_offset + gap], "x_dir": [1.0, 0.0, 0.0], "y_dir": [0.0, 1.0, 0.0] } });
-        draw_preview(&name, &shown, &plane)?
+        Some((relief::thin_for_preview(&shown, 12_000), Plane::xy(top[2] + src.top_offset + gap)))
     } else {
-        delete_preview(&name)?;
-        Value::Null
+        None
+    };
+    let name = def.name.clone();
+    let preview = store(&mut job, def, values, shown)?;
+    let read_by = match rm.by {
+        relief::ReadBy::Mesh => "mesh",
+        relief::ReadBy::Rays => "rays (kept in the design for export)",
+        relief::ReadBy::Cache => "kept from an earlier read",
     };
     Ok(json!({
         "saved": name,
         "body": body,
-        "model_samples": { "grid": [hm.nx, hm.ny], "spacing_mm": (hm.d * 10000.0).round() / 10000.0, "read_by": match rm.by { relief::ReadBy::Mesh => "mesh", relief::ReadBy::Rays => "rays (kept in the design for export)", relief::ReadBy::Cache => "kept from an earlier read" } },
+        "model_samples": { "grid": [hm.nx, hm.ny], "spacing_mm": (hm.d * 10000.0).round() / 10000.0, "read_by": read_by },
         "note": rm.note,
         "operations": summary(&ops),
         "preview": preview,
-        "toolpaths": job.toolpaths.iter().map(|t| json!({ "name": t.name, "type": t.kind.label(), "source": t.sketch })).collect::<Vec<_>>(),
+        "toolpaths": toolpath_list(&job, "source"),
     }))
 }
 
-/// The profiles picked in the view (`profiles`, from a selection field): their sketch and their
-/// indices in it. All must be in one sketch.
-fn picked_profiles(p: &Value) -> Result<(Option<Value>, Vec<usize>, Vec<String>), PluginError> {
-    let Some(picks) = p.get("profiles").and_then(Value::as_array).filter(|a| !a.is_empty()) else { return Ok((None, Vec::new(), Vec::new())) };
+/// Shapes picked in the view: their sketch (None when nothing was picked), the closed profiles'
+/// indices in it and the curves' ids.
+#[derive(Default)]
+struct Picks {
+    sketch: Option<Value>,
+    profiles: Vec<usize>,
+    curves: Vec<String>,
+}
+
+/// The profiles picked in the view (`profiles`, from a selection field). All must be in one sketch.
+fn picked_profiles(p: &Value) -> Result<Picks, PluginError> {
+    let Some(picks) = p.get("profiles").and_then(Value::as_array).filter(|a| !a.is_empty()) else { return Ok(Picks::default()) };
     let mut sketch: Option<Value> = None;
     let mut indices = Vec::new();
     let mut curves = Vec::new();
@@ -702,65 +512,34 @@ fn picked_profiles(p: &Value) -> Result<(Option<Value>, Vec<usize>, Vec<String>)
             return Err(bad("profiles", "pick closed profiles or lines of a sketch"));
         }
     }
-    Ok((sketch, indices, curves))
+    Ok(Picks { sketch, profiles: indices, curves })
 }
 
-/// Create or replace one toolpath in the design's list.
-fn save_toolpath(entry: &str, p: &Value) -> Result<Value, PluginError> {
-    let kind = kind_for(entry, p)?;
-    let (picked_sketch, profiles, curves) = picked_profiles(p)?;
+/// Create or replace a toolpath cut from a sketch.
+fn save_toolpath(t: &Toolpath, p: &Value, form: &Value) -> Result<Value, PluginError> {
+    let kind = kind_for(t, p)?;
+    let Picks { sketch: picked_sketch, profiles, curves } = picked_profiles(p)?;
     let sketch_ref = match picked_sketch {
         Some(s) => s,
-        None => pick_sketch(p, matches!(entry, "drill" | "quick-engrave" | "fluting" | "thread-milling"))?,
+        None => pick_sketch(p, t.source == Source::Curves)?,
     };
     let inspected = run("sketch.inspect", json!({ "sketch": sketch_ref }))?;
+    let plane = Plane::of_sketch(&inspected).ok_or_else(|| bad("sketch", "sketch.inspect gave no world_plane"))?;
     let sketch = parse_sketch(&inspected.to_string()).map_err(|e| bad("sketch", e.to_string()))?;
     let mut job = read_job()?;
-    let name = text(p, "name").map(String::from).unwrap_or_else(|| job.fresh_name(kind.label()));
-    let def = ToolpathDef { name: name.clone(), sketch: sketch.name.clone(), profiles, curves, drawn: Some(flag(p, "preview", true)), form: None, kind };
+    let def = new_def(&job, kind, p, sketch.name.clone(), profiles, curves, form);
     // Compute now: it checks the settings against the geometry before saving.
     let ops = compute(&def, &sketch).map_err(|e| bad("settings", e.to_string()))?;
-    job.upsert(def);
-    write_job(&job)?;
-    let preview = if flag(p, "preview", true) {
-        draw_preview(&name, &ops, &inspected)?
-    } else {
-        delete_preview(&name)?;
-        Value::Null
-    };
+    let name = def.name.clone();
+    let shown = flag(p, "preview", true).then(|| (ops.clone(), plane));
+    let preview = store(&mut job, def, Map::new(), shown)?;
     Ok(json!({
         "saved": name,
         "sketch": sketch.name,
         "operations": summary(&ops),
         "preview": preview,
-        "toolpaths": job.toolpaths.iter().map(|t| json!({ "name": t.name, "type": t.kind.label(), "sketch": t.sketch })).collect::<Vec<_>>(),
+        "toolpaths": toolpath_list(&job, "sketch"),
     }))
-}
-
-/// The entries that make a toolpath.
-const TOOLPATH_ENTRIES: [&str; 13] = ["carve", "profile", "pocket", "drill", "chamfer", "inlay", "quick-engrave", "fluting", "prism", "thread-milling", "3d-roughing", "3d-finishing", "photo-v-carve"];
-
-/// Keep the form a toolpath was made with, named as saved so reopening it replaces the toolpath.
-fn keep_form(name: &str, entry: &str, mut params: Value) -> Result<(), PluginError> {
-    let mut job = read_job()?;
-    if let Some(t) = job.toolpaths.iter_mut().find(|t| t.name == name) {
-        if let Some(o) = params.as_object_mut() {
-            o.insert("name".into(), json!(name));
-        }
-        t.form = Some(json!({ "entry": entry, "params": params }));
-        write_job(&job)?;
-    }
-    Ok(())
-}
-
-/// Delete a toolpath's preview sketch ("<name> toolpath"), if there is one.
-fn delete_preview(name: &str) -> Result<(), PluginError> {
-    let preview = format!("{name} toolpath");
-    let doc = run("document.inspect", json!({ "timeline": "summary", "bodies": false }))?;
-    if doc["timeline"].as_array().map_or(false, |t| t.iter().any(|f| f["name"].as_str() == Some(preview.as_str()))) {
-        run("timeline.delete", json!({ "feature": preview }))?;
-    }
-    Ok(())
 }
 
 /// List, remove, reorder or clear the design's toolpaths (scripts: the toolpaths-manage entry).
@@ -783,7 +562,7 @@ fn manage(p: &Value) -> Result<Value, PluginError> {
         }
         "move" => {
             let n = name.ok_or_else(|| bad("name", "which toolpath to move"))?;
-            let pos = num(p, "position", 1.0)?.max(1.0) as usize - 1;
+            let pos = form::num(p, "position", 1.0)?.max(1.0) as usize - 1;
             if !job.move_to(n, pos) {
                 return Err(bad("name", format!("no toolpath called '{n}'")));
             }
@@ -798,8 +577,7 @@ fn manage(p: &Value) -> Result<Value, PluginError> {
         _ => return Err(bad("action", "must be list, remove, move or clear")),
     }
     // "Show the material and setup above the list".
-    let st = read_setup()?;
-    let summary = if flag(p, "summary", false) { setup_summary(&st) } else { Value::Null };
+    let summary = if flag(p, "summary", false) { setup_summary(&read_setup()?) } else { Value::Null };
     Ok(json!({
         "setup": summary,
         "note": note,
@@ -809,88 +587,11 @@ fn manage(p: &Value) -> Result<Value, PluginError> {
 
 // ------------------------------------------------------------------ setup ----
 
-/// The design's setup, read without parsing the rest of its properties (kept images can be large).
-/// Through document.inspect: the dialog hook runs as a read entry, and SolidCraft 0.50.0 doesn't
-/// mark document.metadata as read-only.
-fn read_setup() -> Result<setup::Setup, PluginError> {
-    let raw = commands::run("document.inspect", &json!({ "timeline": false, "bodies": false }).to_string())?;
-    Ok(setup::stored_in_reply(&raw))
-}
-
-fn write_setup(s: &setup::Setup) -> Result<(), PluginError> {
-    run("document.metadata.set", json!({ "values": { setup::METADATA_KEY: s } }))?;
-    Ok(())
-}
-
-/// An enum's name as the forms spell it.
-/// Toolpath forms that pick their profiles in the view, choose a library tool by number and work
-/// in the Job Setup's units (no Units choice of their own).
-const JOB_UNITS_FORMS: &[&str] = &[
-    "v-carve", "v-carve-inlay", "profile", "pocket", "drilling", "chamfer", "quick-engrave", "fluting", "prism", "thread-milling",
-    "3d-roughing", "3d-finishing", "photo-v-carve",
-];
-
-fn word<T: serde::Serialize>(v: T) -> String {
-    serde_json::to_value(v).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default()
-}
-
-fn job_setup_from(p: &Value, base: &setup::JobSetup) -> Result<setup::JobSetup, PluginError> {
-    let units: setup::JobUnits = choice(p, "units", &word(base.units), "mm, in")?;
-    // Lengths come in the form's units and are kept in mm.
-    let k = units.mm();
-    let len = |key: &str, mm: f64| length_mm(p, key, mm, k);
-    let j = setup::JobSetup {
-        job_type: choice(p, "job_type", &word(base.job_type), "single_sided, double_sided")?,
-        units,
-        width: len("width", base.width)?,
-        height: len("height", base.height)?,
-        thickness: len("thickness", base.thickness)?,
-        x: len("material_x", base.x)?,
-        y: len("material_y", base.y)?,
-        datum: choice(p, "xy_datum", &word(base.datum), "lower_left, lower_right, upper_left, upper_right, center")?,
-        use_offset: flag(p, "use_offset", base.use_offset),
-        offset_x: len("datum_offset_x", base.offset_x)?,
-        offset_y: len("datum_offset_y", base.offset_y)?,
-        z_zero: choice(p, "z_zero", &word(base.z_zero), "surface, bed")?,
-        zero_same_side: flag(p, "zero_same_side", base.zero_same_side),
-        flip: choice(p, "flip", &word(base.flip), "end_over_end, side_over_side")?,
-        resolution: choice(p, "resolution", &word(base.resolution), "standard, high, very_high")?,
-        model_position: Some(choice(p, "model_position", &word(base.model_position.unwrap_or_default()), "gap_above, gap_below")?),
-        model_gap: Some(len("model_gap", base.model_gap.unwrap_or(0.0))?),
-    };
-    j.check().map_err(|e| bad("material", e))?;
-    Ok(j)
-}
-
-/// The Machine Setup form: heights, home and how the G-code is written. Lengths come in the
-/// job's units (the form's hidden `units`).
-fn machine_setup_from(p: &Value, job: &setup::JobSetup, base: &setup::MachineSetup) -> Result<setup::MachineSetup, PluginError> {
-    let units: setup::JobUnits = choice(p, "units", &word(job.units), "mm, in")?;
-    let k = units.mm();
-    let len = |key: &str, mm: f64| length_mm(p, key, mm, k);
-    let m = setup::MachineSetup {
-        safe_z: len("safe_z", base.safe_z)?,
-        plunge_gap: Some(len("plunge_gap", base.plunge_gap.unwrap_or(base.safe_z.min(2.0)))?),
-        home_x: len("home_x", base.home_x)?,
-        home_y: len("home_y", base.home_y)?,
-        home_z: len("home_z", base.home_z)?,
-        return_home: flag(p, "return_home", base.return_home),
-        units: choice(p, "output_units", &word(base.units), "mm, inch")?,
-        tool_change: choice(p, "tool_change", &word(base.tool_change), "pause, m6")?,
-        spindle_delay_s: num(p, "spindle_delay_s", base.spindle_delay_s)?,
-        spindle_start: Some(choice(p, "spindle_start", &word(base.spindle_start()), "pause, wait, none")?),
-        ..*base
-    };
-    m.check().map_err(|e| bad("machine", e))?;
-    Ok(m)
-}
-
 /// Draw the material as a box in a 3D sketch "Job material" (its top on the design's XY plane),
 /// with X and Y arrows at X0 Y0 and a Z mark at Z0, replacing an earlier one.
 fn draw_material(j: &setup::JobSetup) -> Result<Value, PluginError> {
     const NAME: &str = "Job material";
-    let doc = run("document.inspect", json!({ "timeline": "summary", "bodies": false }))?;
-    if doc["timeline"].as_array().map_or(false, |t| t.iter().any(|f| f["name"].as_str() == Some(NAME))) {
+    if has_feature(NAME)? {
         run("timeline.delete", json!({ "feature": NAME }))?;
     }
     run("sketch.create", json!({ "plane": "XY", "name": NAME }))?;
@@ -921,7 +622,7 @@ fn job_setup(p: &Value) -> Result<Value, PluginError> {
     let mut s = read_setup()?;
     let (position, gap) = s.model_placement();
     let base = setup::JobSetup { model_position: Some(position), model_gap: Some(gap), ..s.job.unwrap_or_default() };
-    let j = job_setup_from(p, &base)?;
+    let j = form::job_setup_from_form(p, &base)?;
     s.job = Some(j);
     write_setup(&s)?;
     let preview = if flag(p, "preview", true) { draw_material(&j)? } else { Value::Null };
@@ -943,19 +644,20 @@ fn job_setup(p: &Value) -> Result<Value, PluginError> {
     }))
 }
 
-/// Keep the 3D model's thickness for the Job Setup to show (only when it changed).
-fn record_model_thickness(s: &mut setup::Setup, mm: f64) -> Result<(), PluginError> {
+/// Keep the 3D model's thickness for the Job Setup to show. Whether it changed (and so needs
+/// writing).
+fn record_model_thickness(s: &mut setup::Setup, mm: f64) -> bool {
     let mm = (mm * 1000.0).round() / 1000.0;
-    if mm > 0.0 && s.model_thickness != Some(mm) {
+    let changed = mm > 0.0 && s.model_thickness != Some(mm);
+    if changed {
         s.model_thickness = Some(mm);
-        write_setup(s)?;
     }
-    Ok(())
+    changed
 }
 
 fn material_setup(p: &Value) -> Result<Value, PluginError> {
     let mut s = read_setup()?;
-    let m = machine_setup_from(p, &s.job.unwrap_or_default(), &s.machine.unwrap_or_default())?;
+    let m = form::machine_setup_from_form(p, &s.job.unwrap_or_default(), &s.machine.unwrap_or_default())?;
     s.machine = Some(m);
     write_setup(&s)?;
     Ok(json!({ "summary": setup_summary(&s) }))
@@ -985,6 +687,8 @@ fn setup_summary(s: &setup::Setup) -> Value {
     out
 }
 
+// ---------------------------------------------------------------- exports ----
+
 impl exports::craft::plugin::ui_provider::Guest for Plugin {
     fn describe() -> craft::plugin::ui::Declarations {
         tooldb::declarations()
@@ -1001,150 +705,142 @@ impl exports::craft::plugin::ui_provider::Guest for Plugin {
     }
 }
 
+/// The setup forms' values: what the design has, so reopening one shows the current setup.
+fn job_setup_fields(s: &setup::Setup, values: &Value) -> Value {
+    let d = |v: Value| json!({ "default": v });
+    let j = s.job.unwrap_or_default();
+    // Lengths in the units picked in the form, so switching Units converts every length still
+    // showing the setup's value (fields typed in are left as typed).
+    let shown: setup::JobUnits = form::choice(values, "units", &word(j.units), "mm, in").unwrap_or(j.units);
+    let l = |v: f64| d(json!(form::length_text(v, shown)));
+    let mut o = json!({
+        "job_type": d(json!(word(j.job_type))), "units": d(json!(word(j.units))),
+        "width": l(j.width), "height": l(j.height), "thickness": l(j.thickness),
+        "material_x": l(j.x), "material_y": l(j.y),
+        "xy_datum": d(json!(word(j.datum))), "use_offset": d(json!(j.use_offset)),
+        "datum_offset_x": l(j.offset_x), "datum_offset_y": l(j.offset_y),
+        "z_zero": d(json!(word(j.z_zero))), "zero_same_side": d(json!(j.zero_same_side)),
+        "flip": d(json!(word(j.flip))), "resolution": d(json!(word(j.resolution))),
+    });
+    if s.job.is_none() {
+        o["width"]["hint"] = json!("No setup yet: enter your material's size");
+    }
+    let (position, gap) = s.model_placement();
+    o["model_position"] = d(json!(word(position)));
+    o["model_gap"] = d(json!(form::length_text(gap, shown)));
+    // As Vectric shows them: the model's thickness and its modeling plane.
+    let r = |v: f64| (v / shown.mm() * 10000.0).round() / 10000.0;
+    let u = word(shown);
+    o["model_gap"]["hint"] = json!(match s.model_thickness {
+        Some(mt) => {
+            let above = s.model_gap_above(mt).unwrap_or(0.0);
+            format!("Model thickness {} {u} · modeling plane Z {} {u}", r(mt), r(-(above + mt)))
+        }
+        None => "No 3D model yet: a 3D toolpath records its model's thickness".to_string(),
+    });
+    o
+}
+
+fn machine_setup_fields(s: &setup::Setup) -> Value {
+    let d = |v: Value| json!({ "default": v });
+    let j = s.job.unwrap_or_default();
+    let m = s.machine.unwrap_or_default();
+    let k = j.units.mm();
+    let l = |v: f64| d(json!((v / k * 10000.0).round() / 10000.0));
+    // The job's units, for the lengths; set in the Job Setup, so not shown here.
+    json!({
+        "units": { "default": word(j.units), "value": word(j.units), "visible": false },
+        "safe_z": l(m.safe_z), "plunge_gap": l(m.plunge_gap.unwrap_or(m.safe_z.min(2.0))),
+        "home_x": l(m.home_x), "home_y": l(m.home_y), "home_z": l(m.home_z), "return_home": d(json!(m.return_home)),
+        "output_units": d(json!(word(m.units))), "tool_change": d(json!(word(m.tool_change))), "spindle_delay_s": d(json!(m.spindle_delay_s)), "spindle_start": d(json!(word(m.spindle_start()))),
+    })
+}
+
+/// A toolpath form's values: in the Job Setup's units (not a choice of its own), with its lengths'
+/// and feeds' defaults in those units, and the named library tool's sizes, speeds and feeds.
+fn toolpath_fields(t: &Toolpath, s: &setup::Setup, values: &Value) -> Value {
+    let u = s.job.map_or(setup::JobUnits::Mm, |j| j.units);
+    let mut o = json!({ "units": { "default": word(u), "value": word(u), "visible": false } });
+    if u == setup::JobUnits::In {
+        for (_, field, mm, feed) in units_table::FIELDS.iter().filter(|f| f.0 == t.entry && f.2 != 0.0) {
+            let k = if *feed { 10.0 } else { 10_000.0 };
+            o[*field] = json!({ "default": (mm / 25.4 * k).round() / k });
+        }
+    }
+    tooldb::form_defaults(t.entry, values, u, &mut o);
+    o
+}
+
 impl exports::craft::plugin::dialog_provider::Guest for Plugin {
-    /// Fill the setup forms with what the design has, so reopening one shows the current setup.
     fn update_fields(entry: String, values: String) -> Result<String, PluginError> {
+        begin_run();
         let values: Value = serde_json::from_str(&values).unwrap_or(Value::Null);
         let s = read_setup()?;
-        let d = |v: Value| json!({ "default": v });
-        let out = match entry.as_str() {
-            "job-setup" => {
-                let j = s.job.unwrap_or_default();
-                // Lengths in the units picked in the form, so switching Units converts every
-                // length still showing the setup's value (fields typed in are left as typed).
-                let shown: setup::JobUnits = choice(&values, "units", &word(j.units), "mm, in").unwrap_or(j.units);
-                let l = |v: f64| d(json!(length_text(v, shown)));
-                let mut o = json!({
-                    "job_type": d(json!(word(j.job_type))), "units": d(json!(word(j.units))),
-                    "width": l(j.width), "height": l(j.height), "thickness": l(j.thickness),
-                    "material_x": l(j.x), "material_y": l(j.y),
-                    "xy_datum": d(json!(word(j.datum))), "use_offset": d(json!(j.use_offset)),
-                    "datum_offset_x": l(j.offset_x), "datum_offset_y": l(j.offset_y),
-                    "z_zero": d(json!(word(j.z_zero))), "zero_same_side": d(json!(j.zero_same_side)),
-                    "flip": d(json!(word(j.flip))), "resolution": d(json!(word(j.resolution))),
-                });
-                if s.job.is_none() {
-                    o["width"]["hint"] = json!("No setup yet: enter your material's size");
-                }
-                let (position, gap) = s.model_placement();
-                o["model_position"] = d(json!(word(position)));
-                o["model_gap"] = d(json!(length_text(gap, shown)));
-                // As Vectric shows them: the model's thickness and its modeling plane.
-                let r = |v: f64| (v / shown.mm() * 10000.0).round() / 10000.0;
-                let u = word(shown);
-                o["model_gap"]["hint"] = json!(match s.model_thickness {
-                    Some(mt) => {
-                        let above = s.model_gap_above(mt).unwrap_or(0.0);
-                        format!("Model thickness {} {u} · modeling plane Z {} {u}", r(mt), r(-(above + mt)))
-                    }
-                    None => "No 3D model yet: a 3D toolpath records its model's thickness".to_string(),
-                });
-                o
-            }
-            "material-setup" => {
-                let j = s.job.unwrap_or_default();
-                let m = s.machine.unwrap_or_default();
-                let k = j.units.mm();
-                let r = |v: f64| (v / k * 10000.0).round() / 10000.0;
-                let l = |v: f64| d(json!(r(v)));
-                // The job's units, for the lengths; set in the Job Setup, so not shown here.
-                json!({
-                    "units": { "default": word(j.units), "value": word(j.units), "visible": false },
-                    "safe_z": l(m.safe_z), "plunge_gap": l(m.plunge_gap.unwrap_or(m.safe_z.min(2.0))),
-                    "home_x": l(m.home_x), "home_y": l(m.home_y), "home_z": l(m.home_z), "return_home": d(json!(m.return_home)),
-                    "output_units": d(json!(word(m.units))), "tool_change": d(json!(word(m.tool_change))), "spindle_delay_s": d(json!(m.spindle_delay_s)), "spindle_start": d(json!(word(m.spindle_start()))),
-                })
-            }
-            // Every toolpath form takes the job's units.
-            _ if units_table::FIELDS.iter().any(|f| f.0 == entry) => {
-                let u = s.job.map_or(setup::JobUnits::Mm, |j| j.units);
-                let mut o = json!({ "units": d(json!(word(u))) });
-                // Forms laid out as Pocket is: the job's units, not a choice of their own, with
-                // their lengths' and feeds' defaults in those units.
-                if JOB_UNITS_FORMS.contains(&entry.as_str()) {
-                    o["units"] = json!({ "default": word(u), "value": word(u), "visible": false });
-                    if u == setup::JobUnits::In {
-                        for (e, field, mm, feed) in units_table::FIELDS {
-                            if *e == entry && *mm != 0.0 {
-                                let k = if *feed { 10.0 } else { 10_000.0 };
-                                o[*field] = json!({ "default": (mm / 25.4 * k).round() / k });
-                            }
-                        }
-                    }
-                }
-                // The named library tool's sizes, speeds and feeds.
-                tooldb::form_defaults(&entry, &values, u, &mut o);
-                o
-            }
+        let out = match (entry.as_str(), form::toolpath(&entry)) {
+            ("job-setup", _) => job_setup_fields(&s, &values),
+            ("material-setup", _) => machine_setup_fields(&s),
+            (_, Some(t)) => toolpath_fields(t, &s, &values),
             _ => json!({}),
         };
         Ok(out.to_string())
     }
 }
 
+/// Make or replace a toolpath from its form. `form`: the form as filled in, kept with the
+/// toolpath for Edit.
+fn save(t: &Toolpath, p: &Value, form: &Value) -> Result<Value, PluginError> {
+    match t.source {
+        Source::Image => save_image_toolpath(t, p, form),
+        Source::Model if text(p, "image").is_some() => save_image_toolpath(t, p, form),
+        Source::Model => save_relief(t, p, form),
+        Source::Profiles | Source::Curves => save_toolpath(t, p, form),
+    }
+}
+
 impl exports::craft::plugin::entry::Guest for Plugin {
     fn execute(entry: String, params: String) -> Result<String, PluginError> {
-        let p: Value = if params.trim().is_empty() {
+        begin_run();
+        let mut p: Value = if params.trim().is_empty() {
             json!({})
         } else {
             serde_json::from_str(&params).map_err(|e| bad("params", format!("not JSON: {e}")))?
         };
-        // The form as filled in, kept with a new toolpath so it can be reopened for editing.
-        let as_filled = p.clone();
-        // Lengths and feeds in inches become mm; the rest of the plugin works in mm.
-        let mut p = p;
-        // Forms laid out as Pocket is are always in the job's units.
-        if JOB_UNITS_FORMS.contains(&entry.as_str()) {
+        if !p.is_object() {
+            return Err(bad("params", "must be a JSON object"));
+        }
+        if let Some(t) = form::toolpath(&entry) {
+            // Toolpath forms are always in the job's units.
             if let Some(j) = read_setup()?.job {
                 p["units"] = json!(word(j.units));
+            } else if text(&p, "units").is_none() {
+                p["units"] = json!("mm");
             }
+            // The form as filled in, with the units it was read in, kept with the toolpath so
+            // Edit can reopen it (in the job's units then).
+            let filled = json!({ "entry": entry, "params": p.clone() });
+            // Lengths and feeds in inches become mm; the rest of the plugin works in mm.
+            form::to_mm(t.entry, &mut p);
+            let out = save(t, &p, &filled)?;
+            // Whatever changed the toolpaths or the setup shows in the Toolpaths panel.
+            toolpaths_panel::refresh_quietly();
+            return Ok(out.to_string());
         }
-        if text(&p, "units") == Some("in") {
-            for (e, field, _, _) in units_table::FIELDS {
-                if *e == entry {
-                    if let Some(v) = p.get(*field).and_then(Value::as_f64) {
-                        p[*field] = json!(v * 25.4);
-                    }
-                }
-            }
-        }
-        // Menu-facing entry names -> internal kinds.
-        let kind = match entry.as_str() {
-            "v-carve" | "carve" => "carve",
-            "drilling" | "drill" => "drill",
-            "v-carve-inlay" | "inlay" => "inlay",
-            other => other,
-        };
-        let out = match kind {
+        let out = match entry.as_str() {
             "toolpaths-manage" => manage(&p)?,
             // The ribbon button opens the panel; the panel's own events come back here too.
             "toolpaths" if p.get("panel").is_some() => toolpaths_panel::on_change(&p)?,
             "toolpaths" => toolpaths_panel::open()?,
-            "toolpath-up" | "toolpath-down" | "toolpath-delete" => toolpaths_panel::action(kind)?,
+            "toolpath-up" | "toolpath-down" | "toolpath-delete" => toolpaths_panel::action(&entry)?,
             "toolpath-edit" => toolpaths_panel::edit(&p)?,
             "job-setup" => job_setup(&p)?,
             // The ribbon button opens the panel; the panel's own events come back here too.
             "tool-database" if p.get("panel").is_some() => tooldb::on_change(&p)?,
             "tool-database" => tooldb::open()?,
-            "tool-new" | "tool-copy" | "tool-delete" => tooldb::action(kind)?,
+            "tool-new" | "tool-copy" | "tool-delete" => tooldb::action(&entry)?,
             "material-setup" | "machine-setup" => material_setup(&p)?,
-            "carve" | "profile" | "pocket" | "drill" | "chamfer" | "inlay" | "quick-engrave" | "fluting" | "prism" | "thread-milling" => save_toolpath(kind, &p)?,
-            "3d-roughing" | "3d-finishing" if text(&p, "image").is_some() => save_image_toolpath(kind, &p)?,
-            "3d-roughing" | "3d-finishing" => save_relief(kind, &p)?,
-            "photo-v-carve" => save_image_toolpath(kind, &p)?,
             other => return Err(PluginError::Unsupported(format!("unknown entry {other}"))),
         };
-        // A toolpath made from its form keeps that form, for Edit in the Toolpaths panel.
-        if TOOLPATH_ENTRIES.contains(&kind) && !tooldb::in_preview() {
-            if let Some(name) = out["saved"].as_str() {
-                keep_form(name, &entry, as_filled)?;
-            }
-        }
-        // Whatever changed the toolpaths or the setup shows in the Toolpaths panel.
-        if matches!(
-            kind,
-            "toolpaths-manage" | "job-setup" | "material-setup" | "machine-setup" | "carve" | "profile" | "pocket" | "drill" | "chamfer" | "inlay" | "quick-engrave" | "fluting" | "prism" | "thread-milling" | "3d-roughing" | "3d-finishing" | "photo-v-carve"
-        ) {
+        if matches!(entry.as_str(), "toolpaths-manage" | "job-setup" | "material-setup" | "machine-setup") {
             toolpaths_panel::refresh_quietly();
         }
         Ok(out.to_string())
@@ -1153,31 +849,18 @@ impl exports::craft::plugin::entry::Guest for Plugin {
 export!(Plugin);
 
 #[cfg(test)]
-mod length_tests {
+mod tests {
     use super::*;
-    use setup::JobUnits::{In, Mm};
 
     #[test]
-    fn setup_lengths_take_fractions_and_units() {
-        let p = json!({"a": "3/4", "b": "1 1/2", "c": "19 mm", "d": "3/4 in", "e": 0.75, "f": "", "g": "3/4x"});
-        let mm = |key: &str| length_mm(&p, key, 5.0, 25.4).unwrap();
-        assert!((mm("a") - 19.05).abs() < 1e-9);
-        assert!((mm("b") - 38.1).abs() < 1e-9);
-        assert!((mm("c") - 19.0).abs() < 1e-9, "a written unit wins over the job's");
-        assert!((mm("d") - 19.05).abs() < 1e-9);
-        assert!((mm("e") - 19.05).abs() < 1e-9);
-        assert_eq!(mm("f"), 5.0, "empty keeps the default");
-        assert!(length_mm(&p, "g", 5.0, 25.4).is_err());
-    }
-
-    #[test]
-    fn setup_lengths_show_with_their_unit() {
-        assert_eq!(length_text(19.05, In), "3/4 in");
-        assert_eq!(length_text(38.1, In), "1 1/2 in");
-        assert_eq!(length_text(25.4 * 24.0, In), "24 in");
-        assert_eq!(length_text(20.0, In), "0.7874 in");
-        assert_eq!(length_text(0.0, In), "0 in");
-        assert_eq!(length_text(18.0, Mm), "18 mm");
-        assert_eq!(length_text(12.7, Mm), "12.7 mm");
+    fn long_drawings_go_in_chunks_that_join() {
+        let pts: Vec<u32> = (0..1200).collect();
+        let chunks = chunks_sharing_ends(&pts, 500);
+        assert_eq!(chunks.iter().map(|c| c.len()).collect::<Vec<_>>(), vec![500, 500, 202]);
+        for w in chunks.windows(2) {
+            assert_eq!(w[0].last(), w[1].first(), "each chunk starts where the last ended");
+        }
+        assert!(chunks_sharing_ends(&pts[..1], 500).is_empty(), "one point draws nothing");
+        assert_eq!(chunks_sharing_ends(&pts[..2], 500), vec![&pts[..2]]);
     }
 }

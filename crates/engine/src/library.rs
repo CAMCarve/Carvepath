@@ -69,6 +69,7 @@ impl Default for Geometry {
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(default)]
+#[derive(Default)]
 pub struct LibTool {
     /// Stable id: toolpaths refer to it.
     pub id: String,
@@ -83,11 +84,6 @@ pub struct LibTool {
     pub units: Option<crate::setup::JobUnits>,
 }
 
-impl Default for LibTool {
-    fn default() -> Self {
-        LibTool { id: String::new(), name: String::new(), notes: String::new(), geometry: Geometry::default(), cutting: Vec::new(), numbers: Vec::new(), units: None }
-    }
-}
 
 impl LibTool {
     /// The units its sizes and feeds are shown in: its own, else inches when its name says so.
@@ -143,16 +139,12 @@ impl LibTool {
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(default)]
+#[derive(Default)]
 pub struct Group {
     pub name: String,
     pub tools: Vec<LibTool>,
 }
 
-impl Default for Group {
-    fn default() -> Self {
-        Group { name: String::new(), tools: Vec::new() }
-    }
-}
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(default)]

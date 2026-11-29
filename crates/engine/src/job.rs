@@ -449,6 +449,43 @@ pub fn with_model_gap(def: &ToolpathDef, setup: &crate::setup::Setup) -> Toolpat
     d
 }
 
+/// A sketch's plane in the world, as `sketch.inspect` gives it (`world_plane`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Plane {
+    pub origin: [f64; 3],
+    pub x_dir: [f64; 3],
+    pub y_dir: [f64; 3],
+}
+
+impl Plane {
+    /// The world XY plane, Z0 at `z`.
+    pub fn xy(z: f64) -> Plane {
+        Plane { origin: [0.0, 0.0, z], x_dir: [1.0, 0.0, 0.0], y_dir: [0.0, 1.0, 0.0] }
+    }
+    /// From a `sketch.inspect` reply; None without a complete `world_plane`.
+    pub fn of_sketch(inspected: &serde_json::Value) -> Option<Plane> {
+        let v3 = |v: &serde_json::Value| -> Option<[f64; 3]> {
+            let a = v.as_array()?;
+            Some([a.first()?.as_f64()?, a.get(1)?.as_f64()?, a.get(2)?.as_f64()?])
+        };
+        let p = &inspected["world_plane"];
+        Some(Plane { origin: v3(&p["origin"])?, x_dir: v3(&p["x_dir"])?, y_dir: v3(&p["y_dir"])? })
+    }
+    pub fn normal(&self) -> [f64; 3] {
+        let (x, y) = (self.x_dir, self.y_dir);
+        [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]]
+    }
+    /// A point in the plane's coordinates (Z along its normal) in the world's.
+    pub fn to_world(&self, q: [f64; 3]) -> [f64; 3] {
+        let n = self.normal();
+        std::array::from_fn(|i| self.origin[i] + q[0] * self.x_dir[i] + q[1] * self.y_dir[i] + q[2] * n[i])
+    }
+    /// Whether the plane faces down (a sketch on the material's underside, cut from side 2).
+    pub fn faces_down(&self) -> bool {
+        self.normal()[2] < 0.0
+    }
+}
+
 /// Map an operation from its sketch plane to machine XY. The sketch must lie
 /// parallel to world XY; Z stays relative to the sketch plane (the stock top).
 pub fn to_machine(ops: &mut [Operation], origin: [f64; 3], x_dir: [f64; 3], y_dir: [f64; 3]) -> Result<(), Error> {

@@ -2,53 +2,36 @@
 //! Edit, Move up, Move down and Delete act on the toolpath picked in the list; double-clicking a
 //! toolpath edits it.
 
-use crate::craft::plugin::types::{Datum, PluginError, Value as UiValue};
-use crate::craft::plugin::{forms, ui, user_storage};
+use crate::craft::plugin::types::{PluginError, Value as UiValue};
+use crate::craft::plugin::{forms, ui};
+use crate::panel::{datum as d, next_rev, row_key, store, stored};
 use carvepath_engine::setup;
 use serde_json::{json, Value};
 
 const PANEL: &str = "toolpaths";
 /// Per-user: the toolpath picked in the list, by name.
 const SELECTED_KEY: &str = "selected-toolpath";
-/// Per-user: a counter that changes every redraw (see `refresh`).
+/// Per-user: a counter that changes every redraw (see `panel::next_rev`).
 const REV_KEY: &str = "toolpaths-panel-rev";
 /// Per-user: how many rows the last redraw wrote, to clear left-over rows.
 const ROWS_KEY: &str = "toolpaths-panel-rows";
 
-fn d(path: String, value: UiValue) -> Datum {
-    Datum { path, value }
-}
-
 fn selected() -> Option<String> {
-    user_storage::get(SELECTED_KEY).ok().flatten().and_then(|v| serde_json::from_str::<String>(&v).ok())
+    stored(SELECTED_KEY)
 }
 
 fn set_selected(name: &str) -> Result<(), PluginError> {
-    user_storage::set(SELECTED_KEY, &json!(name).to_string())
+    store(SELECTED_KEY, &name)
 }
 
-fn next_rev() -> u64 {
-    let r = user_storage::get(REV_KEY).ok().flatten().and_then(|v| v.parse::<u64>().ok()).unwrap_or(0) + 1;
-    let _ = user_storage::set(REV_KEY, &r.to_string());
-    r
-}
-
-/// A row id without its redraw counter.
-fn row_key(row: &str) -> &str {
-    row.rsplit_once('#').map_or(row, |(k, _)| k)
-}
-
-/// Redraw the panel from the design's toolpaths (depths in the Job Setup's units).
-///
-/// The app keeps the list's row highlight itself and a plugin can't move it, so after a move or
-/// a delete it would mark the wrong row. Row ids therefore carry a counter that changes on every
-/// redraw, and the picked toolpath is marked » instead (as in the Tool Database).
+/// Redraw the panel from the design's toolpaths (depths in the Job Setup's units). The picked
+/// toolpath is marked » (see `panel::next_rev`).
 pub fn refresh() -> Result<(), PluginError> {
     let job = crate::read_job()?;
     let st = crate::read_setup()?;
     let u = st.job.map_or(setup::JobUnits::Mm, |j| j.units);
     let sel = selected().filter(|s| job.toolpaths.iter().any(|t| &t.name == s));
-    let rev = next_rev();
+    let rev = next_rev(REV_KEY);
     let mut data = Vec::new();
     for (i, t) in job.toolpaths.iter().enumerate() {
         let row = |k: &str| format!("/toolpaths/{i}/{k}");
@@ -58,7 +41,7 @@ pub fn refresh() -> Result<(), PluginError> {
             Some(n) => format!("T{n} - {}", tool.name()),
             None => tool.name(),
         };
-        let depth = t.kind.depth().map(|mm| crate::length_text(mm, u)).unwrap_or_default();
+        let depth = t.kind.depth().map(|mm| crate::form::length_text(mm, u)).unwrap_or_default();
         data.push(d(row("id"), UiValue::Text(format!("{}#{rev}", t.name))));
         data.push(d(row("name"), UiValue::Text(format!("{mark}{}. {}", i + 1, t.name))));
         data.push(d(row("type"), UiValue::Text(t.kind.label().into())));
@@ -74,11 +57,10 @@ pub fn refresh() -> Result<(), PluginError> {
     }
     // Clearing first blanks the panel for a moment, so only clear when the list changed length.
     let rows = job.toolpaths.len().max(1);
-    let before = user_storage::get(ROWS_KEY).ok().flatten().and_then(|v| v.parse::<usize>().ok()).unwrap_or(usize::MAX);
-    if rows != before {
+    if stored::<usize>(ROWS_KEY) != Some(rows) {
         ui::clear_data(PANEL)?;
     }
-    user_storage::set(ROWS_KEY, &rows.to_string())?;
+    store(ROWS_KEY, &rows)?;
     ui::set_data(PANEL, &data)?;
     Ok(())
 }
@@ -86,14 +68,14 @@ pub fn refresh() -> Result<(), PluginError> {
 /// Redraw the panel after the toolpaths or the setup changed, if it can be: a dialog's live
 /// preview has no panel to draw in, and a missing panel is no reason to fail the change.
 pub fn refresh_quietly() {
-    if !crate::tooldb::in_preview() {
+    if !crate::in_preview() {
         let _ = refresh();
     }
 }
 
 /// The ribbon's Toolpaths button: show the panel.
 pub fn open() -> Result<Value, PluginError> {
-    if crate::tooldb::in_preview() {
+    if crate::in_preview() {
         return Ok(json!({ "note": "opens the Toolpaths panel" }));
     }
     refresh()?;
@@ -104,21 +86,20 @@ pub fn open() -> Result<Value, PluginError> {
 
 /// A click in the list picks that toolpath.
 pub fn on_change(p: &Value) -> Result<Value, PluginError> {
-    if p["event"].as_str() == Some("select") {
-        if let Some(row) = p["row"].as_str() {
+    if p["event"].as_str() == Some("select")
+        && let Some(row) = p["row"].as_str() {
             let name = row_key(row);
             if crate::read_job()?.toolpaths.iter().any(|t| t.name == name) {
                 set_selected(name)?;
             }
         }
-    }
     refresh()?;
     Ok(json!({ "selected": selected() }))
 }
 
 /// Move up, Move down or Delete, on the picked toolpath.
 pub fn action(entry: &str) -> Result<Value, PluginError> {
-    if crate::tooldb::in_preview() {
+    if crate::in_preview() {
         return Ok(json!({ "note": "acts on the toolpath picked in the Toolpaths panel" }));
     }
     let mut job = crate::read_job()?;
@@ -157,7 +138,7 @@ pub fn action(entry: &str) -> Result<Value, PluginError> {
 /// Reopen a toolpath's form filled in as it was made; Apply replaces the toolpath. The toolpath is
 /// the double-clicked row, else the one picked in the list.
 pub fn edit(p: &Value) -> Result<Value, PluginError> {
-    if crate::tooldb::in_preview() {
+    if crate::in_preview() {
         return Ok(json!({ "note": "opens the picked toolpath's form" }));
     }
     let job = crate::read_job()?;
@@ -175,6 +156,11 @@ pub fn edit(p: &Value) -> Result<Value, PluginError> {
             format!("{name} was made before Carvepath kept toolpath settings, so it can't be edited: make it again with the same name to replace it"),
         ));
     };
+    // Reopened in the job's units now: a form filled in inches reopens in mm after the Job Setup
+    // changed to mm, the same cut in either.
+    let mut params = params.clone();
+    let units = crate::read_setup()?.job.map_or(setup::JobUnits::Mm, |j| j.units);
+    crate::form::in_units(entry, &mut params, units);
     forms::open(entry, &params.to_string())?;
     refresh()?;
     Ok(json!({ "editing": name, "entry": entry }))

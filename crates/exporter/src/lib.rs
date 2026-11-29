@@ -8,7 +8,10 @@ wit_bindgen::generate!({ world: "carvepath-gcode", path: "../../wit" });
 use craft::plugin::commands;
 use craft::plugin::types::{CommandFailure, FieldFailure, PluginError};
 use serde_json::{json, Value};
+use carvepath_engine::job::{Job, Plane};
+use carvepath_engine::ops::Operation;
 use carvepath_engine::parse_sketch;
+use carvepath_engine::setup::{Setup, Side};
 
 struct Exporter;
 
@@ -23,38 +26,37 @@ fn run(cmd: &str, params: Value) -> Result<Value, PluginError> {
     })
 }
 
-fn v3(v: &Value) -> Option<[f64; 3]> {
-    let a = v.as_array()?;
-    Some([a.first()?.as_f64()?, a.get(1)?.as_f64()?, a.get(2)?.as_f64()?])
+/// What the design keeps for export: its toolpaths, its metadata (where kept height maps and
+/// images live, across several keys) and its setup.
+struct Stored {
+    job: Job,
+    meta: Value,
+    setup: Setup,
 }
 
 /// The design's toolpath list, if it has one with entries.
-fn stored_job() -> Result<Option<(carvepath_engine::job::Job, Value, Value, carvepath_engine::setup::Setup)>, PluginError> {
+fn stored_job() -> Result<Option<Stored>, PluginError> {
     // Exporters may only read the design: document.inspect carries its metadata.
-    let doc = run("document.inspect", json!({ "timeline": false, "bodies": false }))?;
-    // Kept height maps and images live across several metadata keys.
-    let cached = doc["metadata"].clone();
-    let images = doc["metadata"].clone();
+    let mut doc = run("document.inspect", json!({ "timeline": false, "bodies": false }))?;
     let setup = carvepath_engine::setup::stored(&doc["metadata"]);
-    match carvepath_engine::job::stored(&doc["metadata"]) {
-        None | Some(Value::Null) => Ok(None),
-        Some(v) => {
-            let mut job: carvepath_engine::job::Job = serde_json::from_value(v.clone())
-                .map_err(|e| bad("toolpaths", format!("the design's toolpath list can't be read: {e}")))?;
-            // A toolpath whose drawing was deleted is deleted.
-            job.drop_undrawn(&carvepath_engine::job::sketch_names(&doc));
-            Ok((!job.toolpaths.is_empty()).then_some((job, cached, images, setup)))
-        }
-    }
+    let mut job: Job = match carvepath_engine::job::stored(&doc["metadata"]) {
+        None | Some(Value::Null) => return Ok(None),
+        Some(v) => serde_json::from_value(v.clone()).map_err(|e| bad("toolpaths", format!("the design's toolpath list can't be read: {e}")))?,
+    };
+    // A toolpath whose drawing was deleted is deleted.
+    job.drop_undrawn(&carvepath_engine::job::sketch_names(&doc));
+    let meta = doc["metadata"].take();
+    Ok((!job.toolpaths.is_empty()).then_some(Stored { job, meta, setup }))
 }
 
-use carvepath_engine::ops::Operation;
-use carvepath_engine::setup::{Setup, Side};
+/// Operations, each with the side it cuts and its toolpath's name.
+type SideOps = Vec<(Operation, Side, String)>;
 
 /// The chosen toolpaths' operations in cutting order, recomputed from the sketches and models as
 /// they are now, each with the side it cuts and its toolpath's name, turned to the machine's
 /// axes; and the toolpath names asked for.
-fn job_ops(job: &carvepath_engine::job::Job, options: &Value, cached: &Value, images: &Value, setup: &Setup) -> Result<(Vec<(Operation, Side, String)>, Vec<String>), PluginError> {
+fn job_ops(st: &Stored, options: &Value) -> Result<(SideOps, Vec<String>), PluginError> {
+    let Stored { job, meta, setup } = st;
     use carvepath_engine::job::{compute, to_machine};
     let wanted: Vec<String> = options
         .get("toolpaths")
@@ -68,16 +70,16 @@ fn job_ops(job: &carvepath_engine::job::Job, options: &Value, cached: &Value, im
         }
     }
     // Operations with the side they cut: from the sketch's facing (up: side 1, down: side 2).
-    let mut ops: Vec<(carvepath_engine::ops::Operation, Side, String)> = Vec::new();
+    let mut ops: SideOps = Vec::new();
     let detail = setup.job.map_or(1.0, |j| j.resolution.detail());
     // Height maps already read in this export: (body, placement, tool) -> map.
     let mut models: std::collections::HashMap<String, carvepath_engine::relief::Heightmap> = std::collections::HashMap::new();
     for def in job.toolpaths.iter().filter(|t| wanted.is_empty() || wanted.contains(&t.name)) {
         let def = &carvepath_engine::job::with_model_gap(&carvepath_engine::job::with_detail(def, detail), setup);
-        let one = |o: Vec<carvepath_engine::ops::Operation>| o.into_iter().map(|o| (o, Side::One, def.name.clone())).collect::<Vec<_>>();
+        let one = |o: Vec<Operation>| o.into_iter().map(|o| (o, Side::One, def.name.clone())).collect::<Vec<_>>();
         if let Some(place) = def.kind.image() {
             let key = carvepath_engine::image::image_key(&place.image);
-            let g = carvepath_engine::image::kept_image(images, &key).ok_or_else(|| {
+            let g = carvepath_engine::image::kept_image(meta, &key).ok_or_else(|| {
                 bad("toolpaths", format!("{}: the image '{}' isn't kept in the design; run the toolpath's command again to read it", def.name, place.image))
             })?;
             ops.extend(one(carvepath_engine::job::compute_image(def, &g).map_err(|e| bad("toolpaths", e.to_string()))?));
@@ -85,16 +87,19 @@ fn job_ops(job: &carvepath_engine::job::Job, options: &Value, cached: &Value, im
         }
         if let Some((src, tool_d)) = def.kind.relief() {
             let key = format!("{}|{}|{}", def.sketch, serde_json::to_string(src).unwrap_or_default(), tool_d);
-            if !models.contains_key(&key) {
-                let hm = carvepath_engine::relief::read_body(src, &def.sketch, tool_d, cached, |cmd, params| {
-                    run(cmd, params).map_err(|e| carvepath_engine::Error(format!("{cmd}: {e:?}")))
-                })
-                .map_err(|e| bad("toolpaths", format!("{} ({}): {}", def.name, def.sketch, e.0)))?
-                .map;
-                models.insert(key.clone(), hm);
-            }
+            let mut hm = match models.get(&key) {
+                Some(hm) => hm.clone(),
+                None => {
+                    let hm = carvepath_engine::relief::read_body(src, &def.sketch, tool_d, meta, |cmd, params| {
+                        run(cmd, params).map_err(|e| carvepath_engine::Error(format!("{cmd}: {e:?}")))
+                    })
+                    .map_err(|e| bad("toolpaths", format!("{} ({}): {}", def.name, def.sketch, e.0)))?
+                    .map;
+                    models.insert(key, hm.clone());
+                    hm
+                }
+            };
             // The Job Setup's model position lowers the model in the material.
-            let mut hm = models[&key].clone();
             let gap = carvepath_engine::setup::gap_for_map(&hm, src.top_offset, setup);
             carvepath_engine::setup::lower_model(&mut hm, gap);
             let o = carvepath_engine::job::compute_relief(def, &hm).map_err(|e| bad("toolpaths", e.to_string()))?;
@@ -104,22 +109,17 @@ fn job_ops(job: &carvepath_engine::job::Job, options: &Value, cached: &Value, im
         let inspected = run("sketch.inspect", json!({ "sketch": def.sketch }))?;
         let sketch = parse_sketch(&inspected.to_string()).map_err(|e| bad("sketch", format!("{}: {e}", def.name)))?;
         let mut o = compute(def, &sketch).map_err(|e| bad("toolpaths", e.to_string()))?;
-        let plane = &inspected["world_plane"];
-        let (org, xd, yd) = match (v3(&plane["origin"]), v3(&plane["x_dir"]), v3(&plane["y_dir"])) {
-            (Some(a), Some(b), Some(c)) => (a, b, c),
-            _ => return Err(bad("sketch", format!("{}: no world plane", def.sketch))),
-        };
-        to_machine(&mut o, org, xd, yd).map_err(|e| bad("sketch", format!("{} ({}): {e}", def.name, def.sketch)))?;
+        let plane = Plane::of_sketch(&inspected).ok_or_else(|| bad("sketch", format!("{}: no world plane", def.sketch)))?;
+        to_machine(&mut o, plane.origin, plane.x_dir, plane.y_dir).map_err(|e| bad("sketch", format!("{} ({}): {e}", def.name, def.sketch)))?;
         // A sketch facing down (on the underside) is cut from side 2.
-        let side = if xd[0] * yd[1] - xd[1] * yd[0] < 0.0 { Side::Two } else { Side::One };
+        let side = if plane.faces_down() { Side::Two } else { Side::One };
         ops.extend(o.into_iter().map(|o| (o, side, def.name.clone())));
     }
     let double = setup.job.is_some_and(|j| j.double_sided());
-    if setup.job.is_some() && !double {
-        if let Some((_, _, name)) = ops.iter().find(|(_, s, _)| *s == Side::Two) {
+    if setup.job.is_some() && !double
+        && let Some((_, _, name)) = ops.iter().find(|(_, s, _)| *s == Side::Two) {
             return Err(bad("toolpaths", format!("{name} is on the underside of the material (its sketch faces down); set the Job Setup's job type to double sided to cut it")));
         }
-    }
     Ok((ops, wanted))
 }
 
@@ -158,8 +158,9 @@ fn program(ops: &[Operation], warnings: &[String], title: &str, setup: &Setup, s
 }
 
 /// The design's toolpaths as one G-code file: one side, all tools or one.
-fn export_job(job: &carvepath_engine::job::Job, options: &Value, cached: &Value, images: &Value, setup: &Setup) -> Result<String, PluginError> {
-    let (all, wanted) = job_ops(job, options, cached, images, setup)?;
+fn export_job(st: &Stored, options: &Value) -> Result<String, PluginError> {
+    let setup = &st.setup;
+    let (all, wanted) = job_ops(st, options)?;
     // Which side to write: double-sided jobs write one side per file.
     let double = setup.job.is_some_and(|j| j.double_sided());
     let side = match options.get("side").and_then(Value::as_str).map(str::trim) {
@@ -188,8 +189,9 @@ fn export_job(job: &carvepath_engine::job::Job, options: &Value, cached: &Value,
 /// run of a tool in cutting order (a tool used again after another gets a second file), and for a
 /// double-sided job a set per side. Named to sort in running order: "1 T2 1-4 in end mill.nc",
 /// "side 2 - 1 T2 ...". Returned as (name, text) pairs.
-fn export_job_files(job: &carvepath_engine::job::Job, options: &Value, cached: &Value, images: &Value, setup: &Setup) -> Result<Vec<(String, String)>, PluginError> {
-    let (all, wanted) = job_ops(job, options, cached, images, setup)?;
+fn export_job_files(st: &Stored, options: &Value) -> Result<Vec<(String, String)>, PluginError> {
+    let setup = &st.setup;
+    let (all, wanted) = job_ops(st, options)?;
     let double = setup.job.is_some_and(|j| j.double_sided());
     let sides: &[Side] = if double { &[Side::One, Side::Two] } else { &[Side::One] };
     let mut files = Vec::new();
@@ -327,14 +329,14 @@ impl exports::craft::plugin::formats_provider::Guest for Exporter {
         } else {
             serde_json::from_str(&options).map_err(|e| bad("options", format!("not JSON: {e}")))?
         };
-        let Some((job, cached, images, setup)) = stored_job()? else {
+        let Some(st) = stored_job()? else {
             return Err(bad("toolpaths", "this design has no toolpaths yet: add one from Cut, Carve or Relief, then export"));
         };
         // "gcode-files" returns a zip of several files (the slot's output is "files").
         if entry == "gcode-files" {
-            return zip(&export_job_files(&job, &o, &cached, &images, &setup)?);
+            return zip(&export_job_files(&st, &o)?);
         }
-        let text = export_job(&job, &o, &cached, &images, &setup)?;
+        let text = export_job(&st, &o)?;
         Ok(text.into_bytes())
     }
 }
