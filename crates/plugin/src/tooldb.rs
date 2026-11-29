@@ -174,11 +174,18 @@ pub fn form_defaults(entry: &str, values: &Value, units: setup::JobUnits, out: &
     }
     // A Tool dropdown of tool numbers: only the numbered tools this toolpath can use.
     let mut chosen: Option<String> = None;
+    // The other tools the dropdown offers, named: "T2 - 1/4 in end mill, T5 - 60 deg V-bit".
+    let mut offered: Vec<(u32, String)> = Vec::new();
     if let Some(kinds) = choice_kinds(entry) {
         let mut numbers: Vec<u32> = tools.iter().filter(|(_, _, t)| kinds.contains(&t.kind)).filter_map(|(_, _, t)| t.number).filter(|n| (1..=TOOL_CHOICES).contains(n)).collect();
         numbers.sort_unstable();
         numbers.dedup();
         let choices: Vec<String> = numbers.iter().map(|n| format!("T{n}")).collect();
+        for n in &numbers {
+            if let Some((_, name, _)) = tools.iter().find(|(_, _, t)| kinds.contains(&t.kind) && t.number == Some(*n)) {
+                offered.push((*n, name.clone()));
+            }
+        }
         if choices.is_empty() {
             out["tool"]["choices"] = json!([]);
             out["tool"]["hint"] = json!(format!("No tool on {machine} in the Tool Database can cut this: add one there and give it a tool number, or set the tool below"));
@@ -223,11 +230,30 @@ pub fn form_defaults(entry: &str, values: &Value, units: setup::JobUnits, out: &
     if crate::units_table::TOOL_TYPES.iter().any(|(e, ks)| *e == entry && ks.contains(&kind)) {
         out["tool_type"] = json!({ "default": kind });
     }
-    // The chosen tool as the Tool Database lists it: "T2 - 1/4 in end mill".
-    out["tool"]["hint"] = json!(match tool.number {
+    // The chosen tool as the Tool Database lists it, "T2 - 1/4 in end mill", then the dropdown's
+    // other tools by name: the dropdown itself can only show the numbers.
+    let mut hint = match tool.number {
         Some(n) => format!("T{n} - {tname}"),
         None => tname.clone(),
-    });
+    };
+    let others: Vec<String> = offered.iter().filter(|(n, _)| Some(*n) != tool.number).map(|(n, name)| format!("T{n} - {name}")).collect();
+    if !others.is_empty() {
+        hint.push_str(" · also: ");
+        let mut first = true;
+        for o in others {
+            // Hints hold at most 1024 bytes; stop well short.
+            if hint.len() + o.len() > 900 {
+                hint.push_str(", …");
+                break;
+            }
+            if !first {
+                hint.push_str(", ");
+            }
+            hint.push_str(&o);
+            first = false;
+        }
+    }
+    out["tool"]["hint"] = json!(hint);
 }
 
 // ------------------------------------------------------------------ panel ----
