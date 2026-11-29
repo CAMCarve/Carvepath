@@ -1,7 +1,7 @@
 {
   "id": "carvepath",
   "name": "Carvepath",
-  "version": "0.19.2",
+  "version": "0.19.1",
   "description": "Cut your SolidCraft designs on a CNC router: set up the job and tools, add toolpaths, and export G-code.",
   "capabilities": [
     "commands@0.2",
@@ -500,7 +500,7 @@
             "tool": {
               "type": "string",
               "title": "Tool",
-              "description": "A tool number from the Tool Database (Setup › Tool Database). The line under this field names the picked tool and the others this toolpath can use",
+              "description": "From the Tool Database, by its number on this machine; its sizes, speeds and feeds fill the settings below",
               "oneOf": [
                 {
                   "const": "T1"
@@ -734,7 +734,7 @@
             "tool": {
               "type": "string",
               "title": "Tool",
-              "description": "A tool number from the Tool Database (Setup › Tool Database). The line under this field names the picked tool and the others this toolpath can use",
+              "description": "From the Tool Database, by its number on this machine; its sizes, speeds and feeds fill the settings below",
               "oneOf": [
                 {
                   "const": "T1"
@@ -997,7 +997,7 @@
             "tool": {
               "type": "string",
               "title": "Tool",
-              "description": "A tool number from the Tool Database (Setup › Tool Database). The line under this field names the picked tool and the others this toolpath can use",
+              "description": "From the Tool Database, by its number on this machine; its sizes, speeds and feeds fill the settings below",
               "oneOf": [
                 {
                   "const": "T1"
@@ -1241,7 +1241,7 @@
             "tool": {
               "type": "string",
               "title": "Tool",
-              "description": "A tool number from the Tool Database (Setup › Tool Database). The line under this field names the picked tool and the others this toolpath can use",
+              "description": "From the Tool Database, by its number on this machine; its sizes, speeds and feeds fill the settings below",
               "oneOf": [
                 {
                   "const": "T1"
@@ -1476,7 +1476,7 @@
             "tool": {
               "type": "string",
               "title": "Tool",
-              "description": "A tool number from the Tool Database (Setup › Tool Database). The line under this field names the picked tool and the others this toolpath can use",
+              "description": "From the Tool Database, by its number on this machine; its sizes, speeds and feeds fill the settings below",
               "oneOf": [
                 {
                   "const": "T1"
@@ -1711,7 +1711,7 @@
             "tool": {
               "type": "string",
               "title": "Tool",
-              "description": "A tool number from the Tool Database (Setup › Tool Database). The line under this field names the picked tool and the others this toolpath can use",
+              "description": "From the Tool Database, by its number on this machine; its sizes, speeds and feeds fill the settings below",
               "oneOf": [
                 {
                   "const": "T1"
@@ -1978,7 +1978,7 @@
             "tool": {
               "type": "string",
               "title": "Tool",
-              "description": "A tool number from the Tool Database (Setup › Tool Database). The line under this field names the picked tool and the others this toolpath can use",
+              "description": "From the Tool Database, by its number on this machine; its sizes, speeds and feeds fill the settings below",
               "oneOf": [
                 {
                   "const": "T1"
@@ -2226,7 +2226,7 @@
             "tool": {
               "type": "string",
               "title": "Tool",
-              "description": "A tool number from the Tool Database (Setup › Tool Database). The line under this field names the picked tool and the others this toolpath can use",
+              "description": "From the Tool Database, by its number on this machine; its sizes, speeds and feeds fill the settings below",
               "oneOf": [
                 {
                   "const": "T1"
@@ -2477,7 +2477,7 @@
             "tool": {
               "type": "string",
               "title": "Tool",
-              "description": "A tool number from the Tool Database (Setup › Tool Database). The line under this field names the picked tool and the others this toolpath can use",
+              "description": "From the Tool Database, by its number on this machine; its sizes, speeds and feeds fill the settings below",
               "oneOf": [
                 {
                   "const": "T1"
@@ -2702,7 +2702,7 @@
             "tool": {
               "type": "string",
               "title": "Tool",
-              "description": "A tool number from the Tool Database (Setup › Tool Database). The line under this field names the picked tool and the others this toolpath can use",
+              "description": "From the Tool Database, by its number on this machine; its sizes, speeds and feeds fill the settings below",
               "oneOf": [
                 {
                   "const": "T1"
@@ -2966,7 +2966,7 @@
             "tool": {
               "type": "string",
               "title": "Tool",
-              "description": "A tool number from the Tool Database (Setup › Tool Database). The line under this field names the picked tool and the others this toolpath can use",
+              "description": "From the Tool Database, by its number on this machine; its sizes, speeds and feeds fill the settings below",
               "oneOf": [
                 {
                   "const": "T1"
@@ -3263,7 +3263,7 @@
             "tool": {
               "type": "string",
               "title": "Tool",
-              "description": "A tool number from the Tool Database (Setup › Tool Database). The line under this field names the picked tool and the others this toolpath can use",
+              "description": "From the Tool Database, by its number on this machine; its sizes, speeds and feeds fill the settings below",
               "oneOf": [
                 {
                   "const": "T1"
@@ -3550,7 +3550,7 @@
             "tool": {
               "type": "string",
               "title": "Tool",
-              "description": "A tool number from the Tool Database (Setup › Tool Database). The line under this field names the picked tool and the others this toolpath can use",
+              "description": "From the Tool Database, by its number on this machine; its sizes, speeds and feeds fill the settings below",
               "oneOf": [
                 {
                   "const": "T1"
