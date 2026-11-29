@@ -1,7 +1,7 @@
 {
   "id": "carvepath-gcode",
   "name": "Carvepath G-code",
-  "version": "0.13.11",
+  "version": "0.13.12",
   "description": "Write this design's Carvepath toolpaths as G-code for your CNC router.",
   "capabilities": [
     "formats@0.2",
@@ -131,7 +131,8 @@
               "default": "both",
               "description": "Without a toolpath list: which tool's passes (both: clearing, pause, then V-bit)"
             }
-          }
+          },
+          "x-solidcraft-icon": "icons/gcode.svg"
         },
         "slots": [],
         "job": true

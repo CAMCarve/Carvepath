@@ -587,6 +587,26 @@ def tool_delete():
     return ic
 
 
+def gcode():
+    """A page of G-code with a send-out arrow: the program written for the machine."""
+    ic = Icon("Carvepath G-code")
+    page = [(10, 4), (38, 4), (48, 14), (48, 60), (10, 60)]
+    ic.fill(page, P1)
+    ic.fill([(38, 4), (38, 14), (48, 14)], P2)
+    ic.line(page, INK, 2.4, close=True)
+    ic.line([(38, 4), (38, 14), (48, 14)], INK, 2)
+    # Code lines: a word (G0, G1, ...) in blue, then its numbers.
+    for y, rest in ((22, 34), (31, 40), (40, 30), (49, 36)):
+        ic.line([(16, y), (21, y)], A3, 4)
+        ic.line([(25, y), (rest, y)], GUIDE, 3)
+    # The send-out badge: an arrow leaving the page.
+    cx, cy, r = 48, 46, 13
+    ic.ellipse(cx, cy, r, r, fill=A2, stroke=INK, w=2)
+    ic.line([(cx - 6.5, cy), (cx + 6, cy)], "#ffffff", 3.6)
+    ic.line([(cx + 0.5, cy - 6), (cx + 6.5, cy), (cx + 0.5, cy + 6)], "#ffffff", 3.6)
+    return ic
+
+
 # ---- option pictures for the setup forms ----
 # SolidCraft draws a choice's option icons in one colour at 16 px (as it does its own menu
 # icons), so these are line drawings: outlines, with only the point of each picture filled.
@@ -731,4 +751,8 @@ if __name__ == "__main__":
     os.makedirs(os.path.join(out, "options"), exist_ok=True)
     for name, make in OPTIONS.items():
         open(os.path.join(out, "options", name + ".svg"), "w").write(make().svg())
-    print(f"{len(ICONS)} icons and {len(OPTIONS)} option pictures in {out}")
+    # The exporter's own button, in its package.
+    exp = os.path.join(os.path.dirname(__file__), "..", "packaging", "exporter", "icons")
+    os.makedirs(exp, exist_ok=True)
+    open(os.path.join(exp, "gcode.svg"), "w").write(gcode().svg())
+    print(f"{len(ICONS)} icons and {len(OPTIONS)} option pictures in {out}; the G-code icon in {exp}")

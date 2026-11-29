@@ -26,6 +26,7 @@ python3 -c "import json,sys; json.dump(json.load(open(sys.argv[1])), open(sys.ar
 test "$(wc -c < dist/carvepath/plugin.json)" -le 65536 || { echo "dist/carvepath/plugin.json is over 64 KiB" >&2; exit 1; }
 cp -r packaging/plugin/icons dist/carvepath/
 cp packaging/exporter/plugin.json dist/carvepath-gcode/
+cp -r packaging/exporter/icons dist/carvepath-gcode/
 
 # The manifest names its component; refuse to package a mismatch.
 for p in carvepath carvepath-gcode; do
