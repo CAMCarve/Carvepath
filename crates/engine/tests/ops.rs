@@ -374,3 +374,80 @@ fn ticks_point_the_way_the_tool_moves() {
     let mut budget = 100;
     assert_eq!(with_direction_ticks(&plunge, 20.0, 2.0, &mut budget).len(), 3);
 }
+
+// ------------------------------------------------------------------ arcs ----
+
+fn arc_points(c: [f64; 2], r: f64, from_deg: f64, to_deg: f64, steps: usize, z: f64) -> Vec<[f64; 3]> {
+    (0..=steps)
+        .map(|i| {
+            let a = (from_deg + (to_deg - from_deg) * i as f64 / steps as f64).to_radians();
+            [c[0] + r * a.cos(), c[1] + r * a.sin(), z]
+        })
+        .collect()
+}
+
+#[test]
+fn points_along_a_circle_are_one_arc_turning_their_way() {
+    let ccw = arc_points([10.0, 5.0], 3.175, 0.0, 90.0, 24, -2.0);
+    let (e, c, turns_ccw) = fit_arc(&ccw, ARC_TOLERANCE_MM, ARC_MIN_STEPS, ARC_MAX_RADIUS_MM).unwrap();
+    assert_eq!(e, 24, "the whole quarter turn");
+    assert!((c[0] - 10.0).abs() < 1e-6 && (c[1] - 5.0).abs() < 1e-6, "{c:?}");
+    assert!(turns_ccw);
+    let cw = arc_points([10.0, 5.0], 3.175, 90.0, 0.0, 24, -2.0);
+    assert!(!fit_arc(&cw, ARC_TOLERANCE_MM, ARC_MIN_STEPS, ARC_MAX_RADIUS_MM).unwrap().2);
+    // An arc then a straight run: the arc stops where the circle does.
+    let mut then_line = ccw.clone();
+    then_line.extend([[10.0 - 5.0, 8.175, -2.0], [10.0 - 10.0, 8.175, -2.0]]);
+    assert_eq!(fit_arc(&then_line, ARC_TOLERANCE_MM, ARC_MIN_STEPS, ARC_MAX_RADIUS_MM).unwrap().0, 24);
+}
+
+#[test]
+fn a_steady_ramp_around_a_circle_is_one_helical_arc() {
+    let mut helix = arc_points([0.0, 0.0], 5.0, 0.0, 180.0, 72, 0.0);
+    for (i, p) in helix.iter_mut().enumerate() {
+        p[2] = -0.02 * i as f64;
+    }
+    let (e, _, ccw) = fit_arc(&helix, ARC_TOLERANCE_MM, ARC_MIN_STEPS, ARC_MAX_RADIUS_MM).unwrap();
+    assert_eq!(e, 72);
+    assert!(ccw);
+}
+
+#[test]
+fn lines_coarse_polygons_and_uneven_depths_are_not_arcs() {
+    let fit = |p: &[[f64; 3]]| fit_arc(p, ARC_TOLERANCE_MM, ARC_MIN_STEPS, ARC_MAX_RADIUS_MM);
+    let line: Vec<[f64; 3]> = (0..10).map(|i| [i as f64, 0.0, -1.0]).collect();
+    assert!(fit(&line).is_none(), "a straight run");
+    // An octagon's corners lie on a circle, but its sides bow far from it: not an arc.
+    assert!(fit(&arc_points([0.0, 0.0], 20.0, 0.0, 270.0, 6, -1.0)).is_none());
+    // A depth that changes unevenly along the circle stays lines.
+    let mut uneven = arc_points([0.0, 0.0], 5.0, 0.0, 180.0, 72, 0.0);
+    for (i, p) in uneven.iter_mut().enumerate() {
+        p[2] = -0.001 * (i * i) as f64;
+    }
+    assert!(fit(&uneven).is_none());
+    // A full circle is split: no single arc sweeps a whole turn.
+    let full = arc_points([0.0, 0.0], 5.0, 0.0, 360.0, 72, -1.0);
+    assert!(fit(&full).unwrap().0 < 72);
+}
+
+#[test]
+fn an_outside_profile_writes_its_corners_as_arcs() {
+    let p = ProfileParams { tool: end_mill(6.35), depth: 2.0, ramp_angle_deg: 0.0, ..ProfileParams::default() };
+    let op = profile(&rect_region(), &p).unwrap();
+    let with = job_gcode(std::slice::from_ref(&op), "t", 5.0, None);
+    let without = job_gcode_post(std::slice::from_ref(&op), "t", &carvepath_engine::setup::Post { arcs: false, ..carvepath_engine::setup::Post::plain(5.0) }, None);
+    let count = |g: &str, w: &str| g.lines().filter(|l| l.starts_with(w)).count();
+    let passes = op.passes.len();
+    // Climb on an outside profile runs clockwise: four G2 corners a pass, nothing counter-clockwise.
+    assert_eq!(count(&with, "G2 "), 4 * passes, "{with}");
+    assert!(passes >= 1);
+    assert_eq!(count(&with, "G3 "), 0);
+    assert!(count(&with, "G1 ") * 4 < count(&without, "G1 "), "far fewer lines");
+    // Each arc is the tool's radius about a corner of the part, and ends where the lines did.
+    for l in with.lines().filter(|l| l.starts_with("G2 ")) {
+        let v = |k: char| l.split_whitespace().find(|w| w.starts_with(k)).and_then(|w| w[1..].parse::<f64>().ok()).unwrap();
+        assert!((v('I').hypot(v('J')) - 3.175).abs() < 1e-3, "{l}");
+        let (x, y) = (v('X'), v('Y'));
+        assert!(without.contains(&format!("X{x:.4} Y{y:.4}")), "the arc ends on the original path: {l}");
+    }
+}

@@ -26,7 +26,9 @@ Tangency Labs or by any CAM vendor.
 | Image | 3D Roughing and Finishing | A grayscale image as a relief: white high, black deep |
 | Image | Photo V-carve | V-bit grooves whose width shades a photo |
 
-The G-code is for GRBL and LinuxCNC style controllers: millimetres, Z0 at the top of the stock.
+The G-code is for GRBL and LinuxCNC style controllers: millimetres, Z0 at the top of the stock. Curves
+such as rounded profile corners are written as arcs (G2/G3, helical when the tool ramps down), not
+as many short lines.
 
 ## Install
 

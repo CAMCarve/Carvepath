@@ -422,6 +422,8 @@ pub struct Post {
     pub surface_z: f64,
     /// Plunge (Z2), machine Z: rapid down to here before feeding into the material.
     pub plunge_z: Option<f64>,
+    /// Write a run of moves along a circle as one arc (G2/G3) rather than many short lines.
+    pub arcs: bool,
 }
 
 impl Post {
@@ -443,7 +445,7 @@ impl Post {
     }
     /// The program as Carvepath has always written it: mm, Z0 on the material top, no home moves.
     pub fn plain(safe_z: f64) -> Post {
-        Post { safe_z, home: None, return_home: false, units: Units::Mm, tool_change: ToolChange::Pause, spindle_delay_s: 0.0, z_zero: ZZero::Surface, surface_z: 0.0, plunge_z: None }
+        Post { safe_z, home: None, return_home: false, units: Units::Mm, tool_change: ToolChange::Pause, spindle_delay_s: 0.0, z_zero: ZZero::Surface, surface_z: 0.0, plunge_z: None, arcs: true }
     }
     /// From the design's setup; `fallback_safe_z` when there is no Machine Setup.
     pub fn from_setup(setup: &Setup, fallback_safe_z: f64) -> Post {
@@ -462,6 +464,7 @@ impl Post {
                 z_zero,
                 surface_z: dz,
                 plunge_z: m.plunge_gap.map(|g| g + dz),
+                arcs: true,
             },
         }
     }

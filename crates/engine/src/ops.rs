@@ -958,6 +958,13 @@ pub fn inlay(regions: &[Region], ip: &InlayParams, base: &crate::Params, v_tool:
 /// run together; between tools the spindle stops and M0 pauses for the change
 /// (GRBL rejects M6). `only_tool`: write just the operations of that tool
 /// (as `Tool::name` gives it), for one file per tool.
+/// Arc output: points within this distance of one circle become one G2/G3 move (5 µm, well
+/// under what a router holds), from at least this many steps, of at most this radius.
+pub const ARC_TOLERANCE_MM: f64 = 0.005;
+pub const ARC_MIN_STEPS: usize = 4;
+pub const ARC_MAX_RADIUS_MM: f64 = 2000.0;
+const ARC_MAX_POINTS: usize = 4096;
+
 pub fn job_gcode(ops: &[Operation], title: &str, safe_z: f64, only_tool: Option<&str>) -> String {
     job_gcode_post(ops, title, &crate::setup::Post::plain(safe_z), only_tool)
 }
@@ -1026,9 +1033,12 @@ pub fn job_gcode_post(ops: &[Operation], title: &str, post: &crate::setup::Post,
             let _ = writeln!(g, "G0 Z{safe}\nG0 X{:.4} Y{:.4}", u(first[0]), u(first[1]));
             let mut at = [first[0], first[1], post.safe_z];
             let _ = writeln!(g, "( pass {} )", i + 1);
-            for (k, m) in pass.moves.iter().enumerate() {
+            let mut k = 0;
+            while k < pass.moves.len() {
+                let m = &pass.moves[k];
                 let q = m.to;
-                if k == 0 {
+                k += 1;
+                if k == 1 {
                     if m.rapid {
                         let _ = writeln!(g, "G0 Z{:.4}", u(q[2]));
                     } else {
@@ -1042,6 +1052,29 @@ pub fn job_gcode_post(ops: &[Operation], title: &str, post: &crate::setup::Post,
                     continue;
                 }
                 let vertical_down = (q[0] - at[0]).abs() < 1e-9 && (q[1] - at[1]).abs() < 1e-9 && q[2] < at[2];
+                // A run of cutting moves on one circle at one depth is one arc (G2/G3).
+                if !m.rapid && post.arcs {
+                    let run: Vec<[f64; 3]> = std::iter::once(at)
+                        .chain(pass.moves[k - 1..].iter().take_while(|m| !m.rapid).take(ARC_MAX_POINTS).map(|m| m.to))
+                        .collect();
+                    if let Some((e, c, ccw)) = fit_arc(&run, ARC_TOLERANCE_MM, ARC_MIN_STEPS, ARC_MAX_RADIUS_MM) {
+                        let end = run[e];
+                        let _ = writeln!(
+                            g,
+                            "{} X{:.4} Y{:.4} Z{:.4} I{:.4} J{:.4} F{}",
+                            if ccw { "G3" } else { "G2" },
+                            u(end[0]),
+                            u(end[1]),
+                            u(end[2]),
+                            u(c[0] - at[0]),
+                            u(c[1] - at[1]),
+                            feed(o.tool.feed)
+                        );
+                        k += e - 1;
+                        at = end;
+                        continue;
+                    }
+                }
                 if m.rapid {
                     let _ = writeln!(g, "G0 X{:.4} Y{:.4} Z{:.4}", u(q[0]), u(q[1]), u(q[2]));
                 } else {
@@ -1488,4 +1521,85 @@ pub fn with_direction_ticks(pass: &Pass, spacing: f64, size: f64, budget: &mut u
         out.push(b);
     }
     out
+}
+
+// ------------------------------------------------------------- arc fitting ----
+
+/// The longest arc starting at `pts[0]`: how many points it covers after the start, its centre
+/// (XY) and whether it turns counter-clockwise. Every point of a run lies within `tol` mm of one
+/// circle, turning one way by less than half a turn a step, with a depth that is the start's or
+/// changes steadily with the angle turned (a helix, as a ramp makes), and each chord
+/// between neighbours bows less than `tol` from the arc, so the arc is the path the points
+/// trace. A run must have at least `min_steps` steps, sweep less than a full turn and have a
+/// radius of at most `max_r`; straight runs and anything else give `None`.
+pub fn fit_arc(pts: &[[f64; 3]], tol: f64, min_steps: usize, max_r: f64) -> Option<(usize, [f64; 2], bool)> {
+    let p0 = *pts.first()?;
+    let mut best = None;
+    let mut e = min_steps;
+    while e < pts.len() {
+        let Some((c, r)) = circle_through(p0, pts[e / 2], pts[e]) else { break };
+        if r > max_r || !run_is_arc(&pts[..=e], c, r, tol) {
+            break;
+        }
+        let ccw = cross_turn(p0, pts[1], pts[2]) > 0.0;
+        best = Some((e, c, ccw));
+        e += 1;
+    }
+    best
+}
+
+/// The circle in XY through three points, or `None` when they are (nearly) in a line.
+fn circle_through(a: [f64; 3], b: [f64; 3], c: [f64; 3]) -> Option<([f64; 2], f64)> {
+    let (bx, by, cx, cy) = (b[0] - a[0], b[1] - a[1], c[0] - a[0], c[1] - a[1]);
+    let d = 2.0 * (bx * cy - by * cx);
+    if d.abs() < 1e-12 {
+        return None;
+    }
+    let (b2, c2) = (bx * bx + by * by, cx * cx + cy * cy);
+    let ux = (cy * b2 - by * c2) / d;
+    let uy = (bx * c2 - cx * b2) / d;
+    let r = (ux * ux + uy * uy).sqrt();
+    r.is_finite().then_some(([a[0] + ux, a[1] + uy], r))
+}
+
+fn cross_turn(a: [f64; 3], b: [f64; 3], c: [f64; 3]) -> f64 {
+    (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])
+}
+
+fn run_is_arc(run: &[[f64; 3]], c: [f64; 2], r: f64, tol: f64) -> bool {
+    let angle = |p: [f64; 3]| (p[1] - c[1]).atan2(p[0] - c[0]);
+    let mut swept = 0.0;
+    let mut sign = 0.0;
+    // The angle turned at each point, to check the depth against.
+    let mut turned = Vec::with_capacity(run.len());
+    turned.push(0.0);
+    for w in run.windows(2) {
+        let (p, q) = (w[0], w[1]);
+        if ((q[0] - c[0]).hypot(q[1] - c[1]) - r).abs() > tol {
+            return false;
+        }
+        let mut d = angle(q) - angle(p);
+        if d > std::f64::consts::PI {
+            d -= std::f64::consts::TAU;
+        } else if d < -std::f64::consts::PI {
+            d += std::f64::consts::TAU;
+        }
+        // Each step turns the same way, by a visible amount.
+        if d.abs() < 1e-9 || (sign != 0.0 && d.signum() != sign) {
+            return false;
+        }
+        sign = d.signum();
+        // The chord's bow from the arc (its sagitta) stays within tolerance.
+        if r * (1.0 - (d.abs() / 2.0).cos()) > tol {
+            return false;
+        }
+        swept += d.abs();
+        turned.push(swept);
+    }
+    if swept >= std::f64::consts::TAU - 1e-3 {
+        return false;
+    }
+    // Depth: level, or changing in step with the angle (a helix); anything else stays lines.
+    let (z0, z1) = (run[0][2], run[run.len() - 1][2]);
+    run.iter().zip(&turned).all(|(p, t)| (p[2] - (z0 + (z1 - z0) * t / swept)).abs() <= 1e-4)
 }
