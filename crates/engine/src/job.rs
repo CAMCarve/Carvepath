@@ -62,6 +62,37 @@ impl Kind {
             Kind::PhotoVcarve(p) => &mut p.tool,
         }
     }
+    /// The toolpath's main tool (V-carve and inlay: the V-bit).
+    pub fn tool(&self) -> &Tool {
+        match self {
+            Kind::Vcarve { v_tool, .. } | Kind::Inlay { v_tool, .. } => v_tool,
+            Kind::Profile(p) => &p.tool,
+            Kind::Pocket(p) => &p.tool,
+            Kind::Drill(p) => &p.tool,
+            Kind::Chamfer(p) => &p.tool,
+            Kind::QuickEngrave(p) => &p.tool,
+            Kind::Fluting(p) => &p.tool,
+            Kind::Prism(p) => &p.tool,
+            Kind::ThreadMill(p) => &p.tool,
+            Kind::Roughing3d(p) => &p.tool,
+            Kind::Finishing3d(p) => &p.tool,
+            Kind::PhotoVcarve(p) => &p.tool,
+        }
+    }
+    /// The depth the toolpath is set to cut, mm, for the kinds that have one setting for it
+    /// (V-carve: its deepest). `None` for those whose depth follows the geometry or a model.
+    pub fn depth(&self) -> Option<f64> {
+        match self {
+            Kind::Vcarve { params, .. } => Some(params.max_depth),
+            Kind::Profile(p) => Some(p.depth),
+            Kind::Pocket(p) => Some(p.depth),
+            Kind::Drill(p) => Some(p.depth),
+            Kind::QuickEngrave(p) => Some(p.depth),
+            Kind::Fluting(p) => Some(p.depth),
+            Kind::PhotoVcarve(p) => Some(p.max_depth),
+            _ => None,
+        }
+    }
     /// The tool types this kind of toolpath can cut with.
     pub fn accepts(&self) -> &'static [ToolKind] {
         use ToolKind::*;

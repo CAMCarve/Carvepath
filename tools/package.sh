@@ -21,6 +21,9 @@ out=target/$target/release
 rm -rf dist && mkdir -p dist/carvepath dist/carvepath-gcode
 wasm-tools component new "$out/carvepath_plugin.wasm" -o dist/carvepath/carvepath.wasm
 wasm-tools component new "$out/carvepath_gcode.wasm" -o dist/carvepath-gcode/carvepath-gcode.wasm
+# The manifest's runtime.ui is the panels file the plugin declares from: they must match.
+python3 -c "import json,sys; sys.exit(json.load(open('packaging/plugin/plugin.json'))['runtime']['ui'] != json.load(open('packaging/plugin/ui.json')))" \
+  || { echo "packaging/plugin/plugin.json runtime.ui differs from packaging/plugin/ui.json" >&2; exit 1; }
 # Packaged manifests are minified: SolidCraft takes at most 64 KiB.
 python3 -c "import json,sys; json.dump(json.load(open(sys.argv[1])), open(sys.argv[2], 'w'), separators=(',', ':'), ensure_ascii=False)" packaging/plugin/plugin.json dist/carvepath/plugin.json
 test "$(wc -c < dist/carvepath/plugin.json)" -le 65536 || { echo "dist/carvepath/plugin.json is over 64 KiB" >&2; exit 1; }

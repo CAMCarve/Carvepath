@@ -1,7 +1,7 @@
 {
   "id": "carvepath",
   "name": "Carvepath",
-  "version": "0.17.5",
+  "version": "0.18.1",
   "description": "Cut your SolidCraft designs on a CNC router: set up the job and tools, add toolpaths, and export G-code.",
   "capabilities": [
     "commands@0.2",
@@ -3771,6 +3771,71 @@
         "effect": "edit",
         "input_schema": {
           "type": "object",
+          "properties": {},
+          "x-solidcraft-icon": "icons/toolpaths.svg",
+          "description": "Show the Toolpaths panel: the design's toolpaths in cutting order, with the setup above them",
+          "additionalProperties": true
+        },
+        "slots": [
+          {
+            "kind": "ribbon",
+            "name": "Toolpaths"
+          },
+          {
+            "kind": "menu",
+            "name": "Toolpaths"
+          }
+        ],
+        "dialog_hook": false
+      },
+      {
+        "name": "toolpath-up",
+        "kind": "command",
+        "effect": "edit",
+        "slots": [],
+        "dialog_hook": false,
+        "input_schema": {
+          "type": "object",
+          "properties": {},
+          "description": "Move the toolpath picked in the Toolpaths list one place earlier",
+          "additionalProperties": true
+        },
+        "model_group": false
+      },
+      {
+        "name": "toolpath-down",
+        "kind": "command",
+        "effect": "edit",
+        "slots": [],
+        "dialog_hook": false,
+        "input_schema": {
+          "type": "object",
+          "properties": {},
+          "description": "Move the toolpath picked in the Toolpaths list one place later",
+          "additionalProperties": true
+        },
+        "model_group": false
+      },
+      {
+        "name": "toolpath-delete",
+        "kind": "command",
+        "effect": "edit",
+        "slots": [],
+        "dialog_hook": false,
+        "input_schema": {
+          "type": "object",
+          "properties": {},
+          "description": "Delete the toolpath picked in the Toolpaths list, and its drawing",
+          "additionalProperties": true
+        },
+        "model_group": false
+      },
+      {
+        "name": "toolpaths-manage",
+        "kind": "command",
+        "effect": "edit",
+        "input_schema": {
+          "type": "object",
           "properties": {
             "action": {
               "type": "string",
@@ -3805,16 +3870,9 @@
           },
           "x-solidcraft-icon": "icons/toolpaths.svg"
         },
-        "slots": [
-          {
-            "kind": "ribbon",
-            "name": "Toolpaths"
-          },
-          {
-            "kind": "menu",
-            "name": "Toolpaths"
-          }
-        ]
+        "slots": [],
+        "model_group": false,
+        "dialog_hook": false
       },
       {
         "name": "tool-database",
@@ -4269,6 +4327,114 @@
                         "on_change": "tool-database"
                       }
                     ]
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "toolpaths",
+          "title": "Toolpaths",
+          "zones": [
+            "bottom",
+            "right",
+            "left"
+          ],
+          "layout": {
+            "root": 0,
+            "nodes": [
+              {
+                "widget": {
+                  "split": {
+                    "vertical": false,
+                    "first": 1,
+                    "second": 4
+                  }
+                }
+              },
+              {
+                "widget": {
+                  "group": [
+                    2,
+                    3
+                  ]
+                }
+              },
+              {
+                "widget": {
+                  "toolbar": [
+                    {
+                      "label": "Move up",
+                      "icon": null,
+                      "entry": "toolpath-up"
+                    },
+                    {
+                      "label": "Move down",
+                      "icon": null,
+                      "entry": "toolpath-down"
+                    },
+                    {
+                      "label": "Delete",
+                      "icon": null,
+                      "entry": "toolpath-delete"
+                    }
+                  ]
+                }
+              },
+              {
+                "widget": {
+                  "table": {
+                    "bind": "/toolpaths",
+                    "row_id": "id",
+                    "columns": [
+                      {
+                        "key": "name",
+                        "label": "Toolpath (cutting order)",
+                        "unit": null
+                      },
+                      {
+                        "key": "type",
+                        "label": "Type",
+                        "unit": null
+                      },
+                      {
+                        "key": "tool",
+                        "label": "Tool",
+                        "unit": null
+                      },
+                      {
+                        "key": "depth",
+                        "label": "Depth",
+                        "unit": null
+                      }
+                    ],
+                    "select": "single",
+                    "on_select": "toolpaths",
+                    "on_edit": null
+                  }
+                }
+              },
+              {
+                "widget": {
+                  "table": {
+                    "bind": "/setup",
+                    "row_id": "id",
+                    "columns": [
+                      {
+                        "key": "setting",
+                        "label": "Setup",
+                        "unit": null
+                      },
+                      {
+                        "key": "value",
+                        "label": "Value",
+                        "unit": null
+                      }
+                    ],
+                    "select": "none",
+                    "on_select": null,
+                    "on_edit": null
                   }
                 }
               }

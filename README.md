@@ -9,6 +9,12 @@ Tangency Labs or by any CAM vendor.
 
 ## Toolpaths
 
+The **Toolpaths** button opens a panel: the design's toolpaths in cutting order (the order File ›
+Export writes them), each with its type, tool and depth, and the Job and Machine Setup beside
+them. Click a toolpath, then **Move up**, **Move down** or **Delete** (which also removes its
+drawing). The panel follows every change to the toolpaths and the setup. Scripts can still list,
+move, remove and clear toolpaths through the `toolpaths-manage` entry.
+
 | From | Toolpath | What it cuts |
 | --- | --- | --- |
 | Sketch | V-carve | Letters and shapes with a V-bit, depth from the shape's width; optional flat-floor clearing with an end mill |
@@ -81,9 +87,6 @@ setup never means redoing them.
 - **Home / start position**: X, Y and the Z gap above the material, and whether to return there.
 - **Post processor**: the G-code's units (mm or inch, whatever the job's units), M0 or T.. M6
   tool changes, and the spindle start: pause for Continue, wait a set time, or go on.
-
-The **Toolpaths** list can start with the material and setup ("Show the material and setup above
-the list").
 
 Every choice in both forms shows a small picture of each option.
 

@@ -15,6 +15,7 @@ use carvepath_engine::image::{self as img, Gray, ImagePlace, ImageRelief, PhotoP
 use carvepath_engine::ops::{self, Direction, Operation, PocketStyle, Side, Tool, ToolKind};
 use carvepath_engine::{parse_sketch, setup, Params};
 
+mod toolpaths_panel;
 mod tooldb;
 mod units_table;
 
@@ -725,7 +726,17 @@ fn save_toolpath(entry: &str, p: &Value) -> Result<Value, PluginError> {
     }))
 }
 
-/// List, remove, reorder or clear the design's toolpaths.
+/// Delete a toolpath's preview sketch ("<name> toolpath"), if there is one.
+fn delete_preview(name: &str) -> Result<(), PluginError> {
+    let preview = format!("{name} toolpath");
+    let doc = run("document.inspect", json!({ "timeline": "summary", "bodies": false }))?;
+    if doc["timeline"].as_array().map_or(false, |t| t.iter().any(|f| f["name"].as_str() == Some(preview.as_str()))) {
+        run("timeline.delete", json!({ "feature": preview }))?;
+    }
+    Ok(())
+}
+
+/// List, remove, reorder or clear the design's toolpaths (scripts: the toolpaths-manage entry).
 fn manage(p: &Value) -> Result<Value, PluginError> {
     let mut job = read_job()?;
     let action = text(p, "action").unwrap_or("list").to_ascii_lowercase();
@@ -739,11 +750,7 @@ fn manage(p: &Value) -> Result<Value, PluginError> {
                 return Err(bad("name", format!("no toolpath called '{n}'")));
             }
             // Its preview goes too, if there is one.
-            let preview = format!("{n} toolpath");
-            let doc = run("document.inspect", json!({ "timeline": "summary", "bodies": false }))?;
-            if doc["timeline"].as_array().map_or(false, |t| t.iter().any(|f| f["name"].as_str() == Some(preview.as_str()))) {
-                run("timeline.delete", json!({ "feature": preview }))?;
-            }
+            delete_preview(n)?;
             write_job(&job)?;
             note = format!("removed {n}");
         }
@@ -1077,7 +1084,11 @@ impl exports::craft::plugin::entry::Guest for Plugin {
             other => other,
         };
         let out = match kind {
-            "toolpaths" => manage(&p)?,
+            "toolpaths-manage" => manage(&p)?,
+            // The ribbon button opens the panel; the panel's own events come back here too.
+            "toolpaths" if p.get("panel").is_some() => toolpaths_panel::on_change(&p)?,
+            "toolpaths" => toolpaths_panel::open()?,
+            "toolpath-up" | "toolpath-down" | "toolpath-delete" => toolpaths_panel::action(kind)?,
             "job-setup" => job_setup(&p)?,
             // The ribbon button opens the panel; the panel's own events come back here too.
             "tool-database" if p.get("panel").is_some() => tooldb::on_change(&p)?,
@@ -1090,6 +1101,13 @@ impl exports::craft::plugin::entry::Guest for Plugin {
             "photo-v-carve" => save_image_toolpath(kind, &p)?,
             other => return Err(PluginError::Unsupported(format!("unknown entry {other}"))),
         };
+        // Whatever changed the toolpaths or the setup shows in the Toolpaths panel.
+        if matches!(
+            kind,
+            "toolpaths-manage" | "job-setup" | "material-setup" | "machine-setup" | "carve" | "profile" | "pocket" | "drill" | "chamfer" | "inlay" | "quick-engrave" | "fluting" | "prism" | "thread-milling" | "3d-roughing" | "3d-finishing" | "photo-v-carve"
+        ) {
+            toolpaths_panel::refresh_quietly();
+        }
         Ok(out.to_string())
     }
 }

@@ -119,7 +119,7 @@
      },
      {
       "widget": {
-       "text": "Tool (\u00bb in the list; sizes and feeds in its Units)"
+       "text": "Tool (» in the list; sizes and feeds in its Units)"
       }
      },
      {
@@ -289,7 +289,7 @@
          },
          {
           "key": "stepover",
-          "label": "Stepover (\u00d7D)",
+          "label": "Stepover (×D)",
           "kind": "text",
           "choices": [],
           "on_change": "tool-database"
@@ -339,6 +339,114 @@
           "on_change": "tool-database"
          }
         ]
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "toolpaths",
+   "title": "Toolpaths",
+   "zones": [
+    "bottom",
+    "right",
+    "left"
+   ],
+   "layout": {
+    "root": 0,
+    "nodes": [
+     {
+      "widget": {
+       "split": {
+        "vertical": false,
+        "first": 1,
+        "second": 4
+       }
+      }
+     },
+     {
+      "widget": {
+       "group": [
+        2,
+        3
+       ]
+      }
+     },
+     {
+      "widget": {
+       "toolbar": [
+        {
+         "label": "Move up",
+         "icon": null,
+         "entry": "toolpath-up"
+        },
+        {
+         "label": "Move down",
+         "icon": null,
+         "entry": "toolpath-down"
+        },
+        {
+         "label": "Delete",
+         "icon": null,
+         "entry": "toolpath-delete"
+        }
+       ]
+      }
+     },
+     {
+      "widget": {
+       "table": {
+        "bind": "/toolpaths",
+        "row_id": "id",
+        "columns": [
+         {
+          "key": "name",
+          "label": "Toolpath (cutting order)",
+          "unit": null
+         },
+         {
+          "key": "type",
+          "label": "Type",
+          "unit": null
+         },
+         {
+          "key": "tool",
+          "label": "Tool",
+          "unit": null
+         },
+         {
+          "key": "depth",
+          "label": "Depth",
+          "unit": null
+         }
+        ],
+        "select": "single",
+        "on_select": "toolpaths",
+        "on_edit": null
+       }
+      }
+     },
+     {
+      "widget": {
+       "table": {
+        "bind": "/setup",
+        "row_id": "id",
+        "columns": [
+         {
+          "key": "setting",
+          "label": "Setup",
+          "unit": null
+         },
+         {
+          "key": "value",
+          "label": "Value",
+          "unit": null
+         }
+        ],
+        "select": "none",
+        "on_select": null,
+        "on_edit": null
        }
       }
      }
