@@ -855,6 +855,7 @@ fn material_setup_from(p: &Value, job: &setup::JobSetup, base: &setup::MachineSe
         units: choice(p, "output_units", &word(base.units), "mm, inch")?,
         tool_change: choice(p, "tool_change", &word(base.tool_change), "pause, m6")?,
         spindle_delay_s: num(p, "spindle_delay_s", base.spindle_delay_s)?,
+        spindle_start: Some(choice(p, "spindle_start", &word(base.spindle_start()), "pause, wait, none")?),
     };
     m.check().map_err(|e| bad("material", e))?;
     Ok((j, m))
@@ -1014,7 +1015,7 @@ impl exports::craft::plugin::dialog_provider::Guest for Plugin {
                     "model_position": d(json!(word(m.model_position))), "model_gap": l(m.model_gap),
                     "safe_z": l(m.safe_z), "plunge_gap": l(m.plunge_gap.unwrap_or(m.safe_z.min(2.0))),
                     "home_x": l(m.home_x), "home_y": l(m.home_y), "home_z": l(m.home_z), "return_home": d(json!(m.return_home)),
-                    "output_units": d(json!(word(m.units))), "tool_change": d(json!(word(m.tool_change))), "spindle_delay_s": d(json!(m.spindle_delay_s)),
+                    "output_units": d(json!(word(m.units))), "tool_change": d(json!(word(m.tool_change))), "spindle_delay_s": d(json!(m.spindle_delay_s)), "spindle_start": d(json!(word(m.spindle_start()))),
                 });
                 // As Vectric shows them: the model's thickness and its modeling plane.
                 let u = word(j.units);

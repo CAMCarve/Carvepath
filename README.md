@@ -29,6 +29,9 @@ Tangency Labs or by any CAM vendor.
 The G-code is for GRBL and LinuxCNC style controllers: millimetres, Z0 at the top of the stock. Curves
 such as rounded profile corners are written as arcs (G2/G3, helical when the tool ramps down), not
 as many short lines.
+After each spindle start the program pauses (M0) with a message until you press Continue, since the
+controller can't tell when the spindle is up to speed; Material Setup › Spindle start can wait a set
+time (G4) instead, or go straight on.
 
 ## Install
 

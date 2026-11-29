@@ -223,6 +223,19 @@ pub enum ToolChange {
     M6,
 }
 
+/// What the program does after starting the spindle, before cutting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpindleStart {
+    /// Pause (M0) with a message: the operator presses Continue once it is up to speed.
+    #[default]
+    Pause,
+    /// Wait `spindle_delay_s` seconds (G4).
+    Wait,
+    /// Go straight on.
+    None,
+}
+
 /// Where a 3D model sits in the material's thickness.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -258,8 +271,19 @@ pub struct MachineSetup {
     pub return_home: bool,
     pub units: Units,
     pub tool_change: ToolChange,
-    /// Wait after starting the spindle, seconds.
+    /// Wait after starting the spindle, seconds (with [`SpindleStart::Wait`]).
     pub spindle_delay_s: f64,
+    /// After starting the spindle: pause, wait or go on. `None` (setups from before it
+    /// existed): wait when a wait was set, else pause.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spindle_start: Option<SpindleStart>,
+}
+
+impl MachineSetup {
+    /// What the program does after starting the spindle.
+    pub fn spindle_start(&self) -> SpindleStart {
+        self.spindle_start.unwrap_or(if self.spindle_delay_s > 0.0 { SpindleStart::Wait } else { SpindleStart::Pause })
+    }
 }
 
 impl Default for MachineSetup {
@@ -277,6 +301,7 @@ impl Default for MachineSetup {
             units: Units::Mm,
             tool_change: ToolChange::Pause,
             spindle_delay_s: 0.0,
+            spindle_start: None,
         }
     }
 }
@@ -416,6 +441,7 @@ pub struct Post {
     pub units: Units,
     pub tool_change: ToolChange,
     pub spindle_delay_s: f64,
+    pub spindle_start: SpindleStart,
     /// What Z0 is, for the program's comments.
     pub z_zero: ZZero,
     /// Machine Z of the material top (0, or the thickness with Z0 on the bed), for depths.
@@ -445,7 +471,7 @@ impl Post {
     }
     /// The program as Carvepath has always written it: mm, Z0 on the material top, no home moves.
     pub fn plain(safe_z: f64) -> Post {
-        Post { safe_z, home: None, return_home: false, units: Units::Mm, tool_change: ToolChange::Pause, spindle_delay_s: 0.0, z_zero: ZZero::Surface, surface_z: 0.0, plunge_z: None, arcs: true }
+        Post { safe_z, home: None, return_home: false, units: Units::Mm, tool_change: ToolChange::Pause, spindle_delay_s: 0.0, spindle_start: SpindleStart::None, z_zero: ZZero::Surface, surface_z: 0.0, plunge_z: None, arcs: true }
     }
     /// From the design's setup; `fallback_safe_z` when there is no Machine Setup.
     pub fn from_setup(setup: &Setup, fallback_safe_z: f64) -> Post {
@@ -453,7 +479,7 @@ impl Post {
         let dz = job.map_or(0.0, |j| j.z_shift());
         let z_zero = job.map_or(ZZero::Surface, |j| j.z_zero);
         match setup.machine {
-            None => Post { safe_z: fallback_safe_z + dz, z_zero, surface_z: dz, ..Post::plain(fallback_safe_z) },
+            None => Post { safe_z: fallback_safe_z + dz, z_zero, surface_z: dz, spindle_start: SpindleStart::Pause, ..Post::plain(fallback_safe_z) },
             Some(m) => Post {
                 safe_z: m.safe_z + dz,
                 home: Some([m.home_x, m.home_y, m.home_z + dz]),
@@ -461,6 +487,7 @@ impl Post {
                 units: m.units,
                 tool_change: m.tool_change,
                 spindle_delay_s: m.spindle_delay_s,
+                spindle_start: m.spindle_start(),
                 z_zero,
                 surface_z: dz,
                 plunge_z: m.plunge_gap.map(|g| g + dz),

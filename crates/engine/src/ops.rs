@@ -1021,8 +1021,18 @@ pub fn job_gcode_post(ops: &[Operation], title: &str, post: &crate::setup::Post,
                 let _ = writeln!(g, "T{number} M6");
             }
             let _ = writeln!(g, "M3 S{:.0}", o.tool.rpm);
-            if post.spindle_delay_s > 0.0 {
-                let _ = writeln!(g, "G4 P{:.1}", post.spindle_delay_s);
+            match post.spindle_start {
+                crate::setup::SpindleStart::Pause => {
+                    let _ = writeln!(
+                        g,
+                        "(MSG, Spindle starting at {:.0} RPM: press Continue once it is up to speed)\nM0",
+                        o.tool.rpm
+                    );
+                }
+                crate::setup::SpindleStart::Wait if post.spindle_delay_s > 0.0 => {
+                    let _ = writeln!(g, "G4 P{:.1}", post.spindle_delay_s);
+                }
+                _ => {}
             }
             current = Some(name);
         }

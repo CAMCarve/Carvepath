@@ -1,7 +1,7 @@
 {
   "id": "carvepath",
   "name": "Carvepath",
-  "version": "0.16.2",
+  "version": "0.16.3",
   "description": "Cut your SolidCraft designs on a CNC router: set up the job and tools, add toolpaths, and export G-code.",
   "capabilities": [
     "commands@0.2",
@@ -503,11 +503,35 @@
               ],
               "description": "How tool changes are written"
             },
+            "spindle_start": {
+              "type": "string",
+              "title": "Spindle start",
+              "default": "pause",
+              "oneOf": [
+                {
+                  "const": "pause",
+                  "title": "Pause until I press Continue (M0)"
+                },
+                {
+                  "const": "wait",
+                  "title": "Wait a set time (G4)"
+                },
+                {
+                  "const": "none",
+                  "title": "Don't wait"
+                }
+              ],
+              "description": "After the spindle starts, before cutting: the controller can't tell when the spindle is up to speed, so pause for you to say so, wait a set time, or go straight on"
+            },
             "spindle_delay_s": {
               "type": "number",
-              "title": "Spindle start wait (s)",
+              "title": "Wait (s)",
               "default": 0,
-              "description": "Wait after starting the spindle, seconds"
+              "description": "Seconds to wait after starting the spindle",
+              "x-solidcraft-visible-when": {
+                "field": "spindle_start",
+                "eq": "wait"
+              }
             }
           }
         },

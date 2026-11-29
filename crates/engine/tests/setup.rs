@@ -34,10 +34,13 @@ fn warns_about_cutting_into_the_bed_and_off_the_material() {
 }
 
 #[test]
-fn without_a_setup_the_program_is_unchanged() {
+fn without_a_setup_the_program_is_unchanged_but_for_the_spindle_pause() {
     let ops = vec![op("A", &[[1.0, 2.0, -1.0], [3.0, 4.0, -1.0]])];
     let post = Post::from_setup(&Setup::default(), 5.0);
-    assert_eq!(job_gcode_post(&ops, "t", &post, None), job_gcode(&ops, "t", 5.0, None));
+    let with_setup = job_gcode_post(&ops, "t", &post, None);
+    let pause = "(MSG, Spindle starting at 18000 RPM: press Continue once it is up to speed)\nM0\n";
+    assert!(with_setup.contains(pause), "{with_setup}");
+    assert_eq!(with_setup.replacen(pause, "", 1), job_gcode(&ops, "t", 5.0, None));
 }
 
 #[test]
@@ -126,4 +129,52 @@ fn plunge_gap_rapids_down_before_feeding_in() {
     assert_eq!(MachineSetup { model_gap: 1.5, ..m }.model_gap_above(20.0, 4.0), 1.5);
     assert_eq!(MachineSetup { model_position: ModelPosition::GapBelow, model_gap: 3.0, ..m }.model_gap_above(20.0, 4.0), 13.0);
     assert_eq!(MachineSetup { model_position: ModelPosition::GapBelow, model_gap: 30.0, ..m }.model_gap_above(20.0, 4.0), 0.0);
+}
+
+#[test]
+fn the_spindle_start_pauses_waits_or_goes_on() {
+    use carvepath_engine::setup::SpindleStart;
+    let two_tools = {
+        let a = op("a", &[[0.0, 0.0, -1.0], [10.0, 0.0, -1.0]]);
+        let mut b = op("b", &[[0.0, 0.0, -1.0], [10.0, 0.0, -1.0]]);
+        b.tool.diameter = 3.0;
+        vec![a, b]
+    };
+    let program = |m: MachineSetup| {
+        let s = Setup { machine: Some(m), ..Setup::default() };
+        job_gcode_post(&two_tools, "t", &Post::from_setup(&s, 5.0), None)
+    };
+    let after_m3 = |g: &str| -> Vec<String> {
+        let lines: Vec<&str> = g.lines().collect();
+        lines.iter().enumerate().filter(|(_, l)| l.starts_with("M3 ")).map(|(i, _)| lines[i + 1..i + 3].join(" | ")).collect()
+    };
+    // New setups pause after each spindle start, with a message, before any move.
+    let paused = program(MachineSetup::default());
+    let after = after_m3(&paused);
+    assert_eq!(after.len(), 2, "{paused}");
+    for a in &after {
+        assert!(a.starts_with("(MSG, Spindle starting at ") && a.ends_with("| M0"), "{a}");
+    }
+    // A design with no Material Setup pauses too.
+    let bare = job_gcode_post(&two_tools, "t", &Post::from_setup(&Setup::default(), 5.0), None);
+    assert_eq!(after_m3(&bare).iter().filter(|a| a.ends_with("| M0")).count(), 2, "{bare}");
+    // A set wait.
+    let waited = program(MachineSetup { spindle_start: Some(SpindleStart::Wait), spindle_delay_s: 6.0, ..MachineSetup::default() });
+    assert!(after_m3(&waited).iter().all(|a| a.starts_with("G4 P6.0")), "{waited}");
+    // Straight on.
+    let on = program(MachineSetup { spindle_start: Some(SpindleStart::None), spindle_delay_s: 6.0, ..MachineSetup::default() });
+    assert!(after_m3(&on).iter().all(|a| !a.contains("M0") && !a.contains("G4")), "{on}");
+}
+
+#[test]
+fn a_setup_saved_before_the_spindle_start_choice_keeps_its_wait() {
+    use carvepath_engine::setup::SpindleStart;
+    let old: MachineSetup = serde_json::from_value(serde_json::json!({
+        "safe_z": 5.0, "model_position": "gap_above", "model_gap": 0.0, "summary": false,
+        "home_x": 0.0, "home_y": 0.0, "home_z": 20.0, "return_home": true, "units": "mm",
+        "tool_change": "pause", "spindle_delay_s": 4.0
+    }))
+    .unwrap();
+    assert_eq!(old.spindle_start(), SpindleStart::Wait, "a wait was set: keep waiting");
+    assert_eq!(MachineSetup { spindle_delay_s: 0.0, ..old }.spindle_start(), SpindleStart::Pause, "no wait was set: pause");
 }
