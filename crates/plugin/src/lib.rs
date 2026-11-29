@@ -1010,7 +1010,10 @@ impl exports::craft::plugin::dialog_provider::Guest for Plugin {
         let out = match entry.as_str() {
             "job-setup" => {
                 let j = s.job.unwrap_or_default();
-                let l = |v: f64| d(json!(length_text(v, j.units)));
+                // Lengths in the units picked in the form, so switching Units converts every
+                // length still showing the setup's value (fields typed in are left as typed).
+                let shown: setup::JobUnits = choice(&values, "units", &word(j.units), "mm, in").unwrap_or(j.units);
+                let l = |v: f64| d(json!(length_text(v, shown)));
                 let mut o = json!({
                     "job_type": d(json!(word(j.job_type))), "units": d(json!(word(j.units))),
                     "width": l(j.width), "height": l(j.height), "thickness": l(j.thickness),
@@ -1025,10 +1028,10 @@ impl exports::craft::plugin::dialog_provider::Guest for Plugin {
                 }
                 let (position, gap) = s.model_placement();
                 o["model_position"] = d(json!(word(position)));
-                o["model_gap"] = d(json!(length_text(gap, j.units)));
+                o["model_gap"] = d(json!(length_text(gap, shown)));
                 // As Vectric shows them: the model's thickness and its modeling plane.
-                let r = |v: f64| (v / j.units.mm() * 10000.0).round() / 10000.0;
-                let u = word(j.units);
+                let r = |v: f64| (v / shown.mm() * 10000.0).round() / 10000.0;
+                let u = word(shown);
                 o["model_gap"]["hint"] = json!(match s.model_thickness {
                     Some(mt) => {
                         let above = s.model_gap_above(mt).unwrap_or(0.0);
