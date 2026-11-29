@@ -1,7 +1,7 @@
 {
   "id": "carvepath",
   "name": "Carvepath",
-  "version": "0.17.2",
+  "version": "0.17.3",
   "description": "Cut your SolidCraft designs on a CNC router: set up the job and tools, add toolpaths, and export G-code.",
   "capabilities": [
     "commands@0.2",
@@ -593,7 +593,7 @@
               "default": 60,
               "description": "V-bit included angle, degrees",
               "title": "V-bit angle (°)",
-              "x-solidcraft-section": "Tool settings: the tool's own, change only to override"
+              "x-solidcraft-section": "Default Tool Settings"
             },
             "feed": {
               "type": "number",
@@ -828,7 +828,7 @@
               "description": "End mill diameter",
               "x-solidcraft-unit-from": "units",
               "title": "Tool diameter",
-              "x-solidcraft-section": "Tool settings: the tool's own, change only to override"
+              "x-solidcraft-section": "Default Tool Settings"
             },
             "pass_depth": {
               "type": "number",
@@ -1091,7 +1091,7 @@
               "description": "End mill diameter",
               "x-solidcraft-unit-from": "units",
               "title": "Tool diameter",
-              "x-solidcraft-section": "Tool settings: the tool's own, change only to override"
+              "x-solidcraft-section": "Default Tool Settings"
             },
             "pass_depth": {
               "type": "number",
@@ -1335,7 +1335,7 @@
               "description": "Drill diameter",
               "x-solidcraft-unit-from": "units",
               "title": "Tool diameter",
-              "x-solidcraft-section": "Tool settings: the tool's own, change only to override"
+              "x-solidcraft-section": "Default Tool Settings"
             },
             "feed": {
               "type": "number",
@@ -1569,7 +1569,7 @@
               "default": 90,
               "description": "V-bit included angle, degrees",
               "title": "V-bit angle (°)",
-              "x-solidcraft-section": "Tool settings: the tool's own, change only to override"
+              "x-solidcraft-section": "Default Tool Settings"
             },
             "tip_diameter": {
               "type": "number",
@@ -1804,7 +1804,7 @@
               "default": 60,
               "description": "V-bit included angle, degrees",
               "title": "V-bit angle (°)",
-              "x-solidcraft-section": "Tool settings: the tool's own, change only to override"
+              "x-solidcraft-section": "Default Tool Settings"
             },
             "feed": {
               "type": "number",
@@ -2075,7 +2075,7 @@
               "default": "v_bit",
               "description": "Engraving tool: a V-bit (or engraving cutter) or an end mill",
               "title": "Tool",
-              "x-solidcraft-section": "Tool settings: the tool's own, change only to override"
+              "x-solidcraft-section": "Default Tool Settings"
             },
             "tool_diameter": {
               "type": "number",
@@ -2324,7 +2324,7 @@
               "default": "ball_nose",
               "description": "Fluting tool",
               "title": "Tool",
-              "x-solidcraft-section": "Tool settings: the tool's own, change only to override"
+              "x-solidcraft-section": "Default Tool Settings"
             },
             "tool_diameter": {
               "type": "number",
@@ -2570,7 +2570,7 @@
               "default": 90,
               "description": "V-bit included angle, degrees: sets the bevel",
               "title": "V-bit angle (°)",
-              "x-solidcraft-section": "Tool settings: the tool's own, change only to override"
+              "x-solidcraft-section": "Default Tool Settings"
             },
             "tip_diameter": {
               "type": "number",
@@ -2796,7 +2796,7 @@
               "description": "Thread mill cutting diameter",
               "x-solidcraft-unit-from": "units",
               "title": "Tool diameter",
-              "x-solidcraft-section": "Tool settings: the tool's own, change only to override"
+              "x-solidcraft-section": "Default Tool Settings"
             },
             "feed": {
               "type": "number",
@@ -3065,7 +3065,7 @@
               "default": "end_mill",
               "description": "Roughing tool (bull nose and tapered ball nose come from the Tool Database)",
               "title": "Tool",
-              "x-solidcraft-section": "Tool settings: the tool's own, change only to override"
+              "x-solidcraft-section": "Default Tool Settings"
             },
             "tool_diameter": {
               "type": "number",
@@ -3362,7 +3362,7 @@
               "default": "ball_nose",
               "description": "Finishing tool (bull nose and tapered ball nose come from the Tool Database)",
               "title": "Tool",
-              "x-solidcraft-section": "Tool settings: the tool's own, change only to override"
+              "x-solidcraft-section": "Default Tool Settings"
             },
             "tool_diameter": {
               "type": "number",
@@ -3643,7 +3643,7 @@
               "default": 60,
               "description": "V-bit included angle, degrees",
               "title": "V-bit angle (°)",
-              "x-solidcraft-section": "Tool settings: the tool's own, change only to override"
+              "x-solidcraft-section": "Default Tool Settings"
             },
             "feed": {
               "type": "number",

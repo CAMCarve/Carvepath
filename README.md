@@ -120,7 +120,7 @@ Every toolpath form is laid out the same way:
    sketch.
 2. **Tool**: a dropdown of tool numbers, only the Tool Database's tools this toolpath can use,
    starting with the tool picked in the Tool Database panel. Its hint names the tool.
-3. **Tool settings**: the tool's sizes, speeds and feeds, filled from the library; change one to
+3. **Default Tool Settings**: the tool's sizes, speeds and feeds, filled from the library; change one to
    override it for this toolpath. The heading folds away.
 4. The toolpath's own settings, then its name.
 
