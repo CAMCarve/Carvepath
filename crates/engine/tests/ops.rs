@@ -336,9 +336,26 @@ fn job_groups_tools_and_starts_the_spindle() {
     for line in g.lines().filter(|l| l.starts_with("G1")) {
         if let Some(z) = line.split_whitespace().find_map(|w| w.strip_prefix('Z')) {
             let z: f64 = z.parse().unwrap();
-            assert!(z <= 1e-9 && z >= -6.0 - 1e-9, "{line}");
+            assert!((-6.0 - 1e-9..=1e-9).contains(&z), "{line}");
         }
     }
+}
+
+#[test]
+fn same_tool_at_another_speed_sets_the_new_speed() {
+    let fast = Tool { rpm: 18000.0, ..end_mill(6.0) };
+    let slow = Tool { rpm: 12000.0, ..end_mill(6.0) };
+    let pr = profile(&rect_region(), &ProfileParams { tool: fast.clone(), depth: 2.0, ..ProfileParams::default() }).unwrap();
+    let pk = pocket(&plate_with_hole(), &PocketParams { tool: slow, depth: 2.0, ..PocketParams::default() }).unwrap();
+    let again = profile(&rect_region(), &ProfileParams { tool: fast, depth: 2.0, ..ProfileParams::default() }).unwrap();
+    let g = job_gcode(&[pr, pk, again], "job", 5.0, None);
+    let speeds: Vec<&str> = g.lines().filter(|l| l.starts_with("M3 ")).collect();
+    assert_eq!(speeds, vec!["M3 S18000", "M3 S12000", "M3 S18000"]);
+    assert!(!g.contains("\nM0"), "one tool: no tool change");
+    // Each new speed is set at safe Z, before the next operation starts.
+    let at = g.find("M3 S12000").unwrap();
+    assert!(g[..at].trim_end().ends_with("G0 Z5.000"), "{}", &g[..at]);
+    assert!(at < g.find("-- Pocket --").unwrap());
 }
 
 #[test]
