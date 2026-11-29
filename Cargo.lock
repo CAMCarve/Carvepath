@@ -76,6 +76,7 @@ name = "carvepath-gcode"
 version = "0.1.0"
 dependencies = [
  "carvepath-engine",
+ "crc32fast",
  "serde_json",
  "wit-bindgen",
 ]

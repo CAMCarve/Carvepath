@@ -1,8 +1,8 @@
 {
   "id": "carvepath-gcode",
   "name": "Carvepath G-code",
-  "version": "0.14.2",
-  "description": "Write this design's Carvepath toolpaths as G-code for your CNC router.",
+  "version": "0.15.0",
+  "description": "Write this design's Carvepath toolpaths as G-code for your CNC router: one file, or a file per tool.",
   "capabilities": [
     "formats@0.2",
     "commands@0.2"
@@ -75,6 +75,32 @@
         },
         "slots": [],
         "job": true
+      },
+      {
+        "name": "gcode-files",
+        "kind": "exporter",
+        "effect": "read",
+        "label": "Carvepath G-code, a file per tool",
+        "extensions": [
+          "nc",
+          "gcode"
+        ],
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "toolpaths": {
+              "type": "string",
+              "title": "Toolpaths",
+              "default": "",
+              "description": "Which toolpaths, by name, comma-separated; empty: all of them. Writes one file for each run of a tool in cutting order, and for a double-sided job a set for each side"
+            }
+          },
+          "x-solidcraft-icon": "icons/gcode.svg",
+          "x-solidcraft-field-order": "declared"
+        },
+        "slots": [],
+        "job": true,
+        "output": "files"
       }
     ]
   }

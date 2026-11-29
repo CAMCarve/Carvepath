@@ -10,3 +10,4 @@ crate-type = ["cdylib"]
 wit-bindgen = "0.63"
 carvepath-engine = { path = "../engine" }
 serde_json = "1"
+crc32fast = "1"

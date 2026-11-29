@@ -58,6 +58,13 @@ such as 2 or T2, for a file per tool) and **Side** (double-sided jobs). Clearanc
 post come from the Job and Machine Setup and each toolpath; a design with no toolpaths can't
 be exported.
 
+For a machine without a tool changer, **File › Export › Carvepath G-code, a file per tool** (SolidCraft
+0.52 or later) writes one complete program for each run of a tool in cutting order, into a folder or a
+.zip: `1 T2 1-4 in end mill.nc`, `2 T1 1-8 in end mill.nc`, and so on (a tool used again after another
+gets a file of its own, so the order in the Toolpaths list is kept). A double-sided job gets a set for
+each side (`side 1 - 1 ...`, `side 2 - 1 ...`). Each file starts the spindle and pauses for you to
+confirm, as a single file does.
+
 ## Job and machine setup
 
 The **Setup** family holds what every toolpath shares, in two forms with no setting in both:
