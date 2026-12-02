@@ -1000,8 +1000,8 @@ fn same(a: &Value, b: &Value) -> bool {
 /// Apply in the Edit Tool dialog: save the fields that differ from what it showed, so a size left
 /// alone keeps its exact value even when shown rounded in other units.
 pub fn apply_edit(p: &Value) -> Result<Value, PluginError> {
-    // A tool's settings change the library, not the design, so there is nothing to preview: the
-    // dialog has no Preview box (`x-solidcraft-preview: false`), but a script can still ask for a
+    // A tool's settings change the library, not the design, so there is nothing to preview. No
+    // dialog has a Preview box (`x-solidcraft-preview: false`), but a script can still ask for a
     // preview, which runs without folder grants.
     if crate::in_preview() {
         return Ok(json!({ "note": "a tool's settings change the Tool Database, not the design: Apply saves them" }));
@@ -1187,11 +1187,12 @@ mod tests {
     }
 
     #[test]
-    fn panel_commands_have_no_preview_and_panels_start_hidden() {
+    fn no_dialog_has_a_preview_and_panels_start_hidden() {
         let manifest: Value = serde_json::from_str(include_str!("../../../packaging/plugin/plugin.json")).unwrap_or(Value::Null);
-        for name in [LOAD_FORM, EDIT_FORM, "toolpaths"] {
-            let entry = manifest["runtime"]["entries"].as_array().and_then(|a| a.iter().find(|e| e["name"] == name)).cloned().unwrap_or(Value::Null);
-            assert_eq!(entry["input_schema"]["x-solidcraft-preview"], json!(false), "{name} changes no design: no Preview box");
+        let entries = manifest["runtime"]["entries"].as_array().cloned().unwrap_or_default();
+        assert!(!entries.is_empty());
+        for entry in entries {
+            assert_eq!(entry["input_schema"]["x-solidcraft-preview"], json!(false), "{}: no dialog has a Preview box", entry["name"]);
         }
         for id in [PANEL, "toolpaths"] {
             let panel = manifest["runtime"]["ui"]["panels"].as_array().and_then(|a| a.iter().find(|p| p["id"] == id)).cloned().unwrap_or(Value::Null);

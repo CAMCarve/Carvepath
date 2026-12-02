@@ -1,7 +1,7 @@
 {
   "id": "carvepath",
   "name": "Carvepath",
-  "version": "0.26.1",
+  "version": "0.27.0",
   "description": "Cut your SolidCraft designs on a CNC router: set up the job and tools, add toolpaths, and export G-code.",
   "capabilities": [
     "commands@0.2",
@@ -58,6 +58,7 @@
         "effect": "edit",
         "dialog_hook": true,
         "input_schema": {
+          "x-solidcraft-preview": false,
           "type": "object",
           "description": "Set the material size, units, where X, Y and Z zero are, and the sides of a double-sided job.",
           "x-solidcraft-field-order": "declared",
@@ -314,6 +315,7 @@
         "effect": "edit",
         "dialog_hook": true,
         "input_schema": {
+          "x-solidcraft-preview": false,
           "type": "object",
           "description": "Set the safe heights, the home position, G-code units and how the spindle starts and tools are changed.",
           "x-solidcraft-field-order": "declared",
@@ -458,6 +460,7 @@
         "kind": "command",
         "effect": "edit",
         "input_schema": {
+          "x-solidcraft-preview": false,
           "type": "object",
           "description": "Carve the picked outlines with a V-bit, as deep as each shape is wide, clearing wide areas with a flat tool.",
           "properties": {
@@ -540,6 +543,7 @@
         "kind": "command",
         "effect": "edit",
         "input_schema": {
+          "x-solidcraft-preview": false,
           "type": "object",
           "description": "Cut along, inside or outside the picked outlines, in passes, with tabs to hold parts in place.",
           "properties": {
@@ -646,6 +650,7 @@
         "kind": "command",
         "effect": "edit",
         "input_schema": {
+          "x-solidcraft-preview": false,
           "type": "object",
           "description": "Clear the area inside the picked outlines down to a depth, leaving islands standing.",
           "properties": {
@@ -742,6 +747,7 @@
         "kind": "command",
         "effect": "edit",
         "input_schema": {
+          "x-solidcraft-preview": false,
           "type": "object",
           "description": "Drill the picked circles, with pecking and a dwell at the bottom.",
           "properties": {
@@ -835,6 +841,7 @@
         "kind": "command",
         "effect": "edit",
         "input_schema": {
+          "x-solidcraft-preview": false,
           "type": "object",
           "description": "Bevel the edges of the picked outlines with a V-bit.",
           "properties": {
@@ -917,6 +924,7 @@
         "kind": "command",
         "effect": "edit",
         "input_schema": {
+          "x-solidcraft-preview": false,
           "type": "object",
           "description": "Make the pocket and the matching plug of a V-carved inlay from the picked outlines.",
           "properties": {
@@ -1032,6 +1040,7 @@
         "kind": "command",
         "effect": "edit",
         "input_schema": {
+          "x-solidcraft-preview": false,
           "type": "object",
           "description": "Engrave the picked shapes and lines at one depth, or fill the shapes.",
           "properties": {
@@ -1146,6 +1155,7 @@
         "kind": "command",
         "effect": "edit",
         "input_schema": {
+          "x-solidcraft-preview": false,
           "type": "object",
           "description": "Cut grooves along the picked lines, with ramped, tapered ends.",
           "properties": {
@@ -1253,6 +1263,7 @@
         "kind": "command",
         "effect": "edit",
         "input_schema": {
+          "x-solidcraft-preview": false,
           "type": "object",
           "description": "Carve each picked outline into a raised, bevelled prism with a V-bit.",
           "properties": {
@@ -1328,6 +1339,7 @@
         "kind": "command",
         "effect": "edit",
         "input_schema": {
+          "x-solidcraft-preview": false,
           "type": "object",
           "description": "Mill an inside or outside thread at each picked circle.",
           "properties": {
@@ -1452,6 +1464,7 @@
         "effect": "edit",
         "job": true,
         "input_schema": {
+          "x-solidcraft-preview": false,
           "type": "object",
           "description": "Remove most of the material around a body or a height image in level passes, leaving an allowance for finishing.",
           "properties": {
@@ -1566,6 +1579,7 @@
         "effect": "edit",
         "job": true,
         "input_schema": {
+          "x-solidcraft-preview": false,
           "type": "object",
           "description": "Finish the surface of a body or a height image in close parallel passes.",
           "properties": {
@@ -1687,6 +1701,7 @@
         "effect": "edit",
         "job": true,
         "input_schema": {
+          "x-solidcraft-preview": false,
           "type": "object",
           "description": "Carve a photo as V-bit lines whose depth follows how dark the picture is.",
           "properties": {
@@ -1822,6 +1837,7 @@
         "slots": [],
         "dialog_hook": false,
         "input_schema": {
+          "x-solidcraft-preview": false,
           "type": "object",
           "properties": {},
           "description": "Edit the toolpath picked (or double-clicked) in the Toolpaths list: reopen its form filled in",
@@ -1836,6 +1852,7 @@
         "slots": [],
         "dialog_hook": false,
         "input_schema": {
+          "x-solidcraft-preview": false,
           "type": "object",
           "properties": {},
           "description": "Move the toolpath picked in the Toolpaths list one place earlier",
@@ -1850,6 +1867,7 @@
         "slots": [],
         "dialog_hook": false,
         "input_schema": {
+          "x-solidcraft-preview": false,
           "type": "object",
           "properties": {},
           "description": "Move the toolpath picked in the Toolpaths list one place later",
@@ -1864,6 +1882,7 @@
         "slots": [],
         "dialog_hook": false,
         "input_schema": {
+          "x-solidcraft-preview": false,
           "type": "object",
           "properties": {},
           "description": "Delete the toolpath picked in the Toolpaths list, and its drawing",
@@ -1876,6 +1895,7 @@
         "kind": "command",
         "effect": "edit",
         "input_schema": {
+          "x-solidcraft-preview": false,
           "type": "object",
           "description": "List, remove, reorder or clear the design's toolpaths.",
           "properties": {
@@ -1983,6 +2003,7 @@
         "kind": "command",
         "effect": "edit",
         "input_schema": {
+          "x-solidcraft-preview": false,
           "type": "object",
           "properties": {},
           "description": "Show the Tool Database panel with this design's tool database",
@@ -2000,6 +2021,7 @@
         "slots": [],
         "dialog_hook": false,
         "input_schema": {
+          "x-solidcraft-preview": false,
           "type": "object",
           "properties": {},
           "description": "Add a tool to the Tool Database, in the group of the tool being edited",
@@ -2015,6 +2037,7 @@
         "slots": [],
         "dialog_hook": false,
         "input_schema": {
+          "x-solidcraft-preview": false,
           "type": "object",
           "properties": {},
           "description": "Copy the tool being edited in the Tool Database",
@@ -2030,6 +2053,7 @@
         "slots": [],
         "dialog_hook": false,
         "input_schema": {
+          "x-solidcraft-preview": false,
           "type": "object",
           "properties": {},
           "description": "Move the tool being edited to Deleted tools; deleting it there removes it for good",
@@ -2045,6 +2069,7 @@
         "slots": [],
         "dialog_hook": false,
         "input_schema": {
+          "x-solidcraft-preview": false,
           "type": "object",
           "properties": {},
           "description": "Edit the tool picked (or double-clicked) in the Tool Database list, in a dialog",
