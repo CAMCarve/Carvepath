@@ -853,8 +853,8 @@ impl exports::craft::plugin::entry::Guest for Plugin {
             toolpaths_panel::refresh_quietly();
         }
         // The Tool Database panel shows the design's own database, and only once one is loaded
-        // for it: other commands bring it up to date, or hide it. (The app shows every declared
-        // panel from the start; a plugin can't keep one hidden until it runs.)
+        // for it: other commands bring it up to date, or hide it. (It starts hidden, declared
+        // `initially_visible: false`, but stays open when the user moves to a design without one.)
         let tool_db = matches!(entry.as_str(), "tool-database" | tooldb::LOAD_FORM | tooldb::EDIT_FORM | "tool-new" | "tool-copy" | "tool-delete" | "tool-edit");
         if !tool_db && !in_preview() {
             tooldb::sync_panel_quietly();

@@ -4,6 +4,7 @@
   {
    "id": "tool-database",
    "title": "Tool Database",
+   "initially_visible": false,
    "zones": [
     "bottom",
     "right",

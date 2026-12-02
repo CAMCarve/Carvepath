@@ -1000,8 +1000,9 @@ fn same(a: &Value, b: &Value) -> bool {
 /// Apply in the Edit Tool dialog: save the fields that differ from what it showed, so a size left
 /// alone keeps its exact value even when shown rounded in other units.
 pub fn apply_edit(p: &Value) -> Result<Value, PluginError> {
-    // The dialog's Preview runs this without folder grants, on a copy of the design. A tool's
-    // settings change the library, not the design, so there is nothing to preview.
+    // A tool's settings change the library, not the design, so there is nothing to preview: the
+    // dialog has no Preview box (`x-solidcraft-preview: false`), but a script can still ask for a
+    // preview, which runs without folder grants.
     if crate::in_preview() {
         return Ok(json!({ "note": "a tool's settings change the Tool Database, not the design: Apply saves them" }));
     }
@@ -1183,6 +1184,17 @@ mod tests {
         }
         let open = load_fields(&setup::Setup { library: Some("shop".into()), ..setup::Setup::default() }, &json!({ "action": "open" }), &[], None);
         assert_eq!(open["name"]["default"], json!("shop"), "the design's own database");
+    }
+
+    #[test]
+    fn tool_database_dialogs_have_no_preview_and_its_panel_starts_hidden() {
+        let manifest: Value = serde_json::from_str(include_str!("../../../packaging/plugin/plugin.json")).unwrap_or(Value::Null);
+        for name in [LOAD_FORM, EDIT_FORM] {
+            let entry = manifest["runtime"]["entries"].as_array().and_then(|a| a.iter().find(|e| e["name"] == name)).cloned().unwrap_or(Value::Null);
+            assert_eq!(entry["input_schema"]["x-solidcraft-preview"], json!(false), "{name} changes no design: no Preview box");
+        }
+        let panel = manifest["runtime"]["ui"]["panels"].as_array().and_then(|a| a.iter().find(|p| p["id"] == PANEL)).cloned().unwrap_or(Value::Null);
+        assert_eq!(panel["initially_visible"], json!(false), "hidden until a database is loaded");
     }
 
     #[test]
