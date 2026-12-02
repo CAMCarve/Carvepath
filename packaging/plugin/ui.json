@@ -14,62 +14,9 @@
     "nodes": [
      {
       "widget": {
-       "split": {
-        "vertical": false,
-        "first": 1,
-        "second": 2
-       }
-      }
-     },
-     {
-      "widget": {
-       "split": {
-        "vertical": false,
-        "first": 3,
-        "second": 4
-       }
-      }
-     },
-     {
-      "widget": {
-       "split": {
-        "vertical": false,
-        "first": 5,
-        "second": 6
-       }
-      }
-     },
-     {
-      "widget": {
        "group": [
-        7,
-        16,
-        8
-       ]
-      }
-     },
-     {
-      "widget": {
-       "group": [
-        9,
-        10
-       ]
-      }
-     },
-     {
-      "widget": {
-       "group": [
-        11,
-        12
-       ]
-      }
-     },
-     {
-      "widget": {
-       "group": [
-        13,
-        14,
-        15
+        1,
+        2
        ]
       }
      },
@@ -92,6 +39,126 @@
          "entry": "tool-delete"
         }
        ]
+      }
+     },
+     {
+      "widget": {
+       "tabs": [
+        {
+         "label": "Tools",
+         "child": 3
+        },
+        {
+         "label": "Detail",
+         "child": 4
+        },
+        {
+         "label": "Geometry",
+         "child": 5
+        },
+        {
+         "label": "Cutting data",
+         "child": 6
+        }
+       ]
+      }
+     },
+     {
+      "widget": {
+       "group": [
+        7,
+        8
+       ]
+      }
+     },
+     {
+      "widget": {
+       "group": [
+        9,
+        10
+       ]
+      }
+     },
+     {
+      "widget": {
+       "form": {
+        "bind": "/tool",
+        "fields": [
+         {
+          "key": "diameter",
+          "label": "Diameter",
+          "kind": "text",
+          "choices": [],
+          "on_change": "tool-database"
+         },
+         {
+          "key": "angle",
+          "label": "Angle",
+          "kind": "text",
+          "choices": [],
+          "on_change": "tool-database"
+         },
+         {
+          "key": "tip_diameter",
+          "label": "Tip diameter",
+          "kind": "text",
+          "choices": [],
+          "on_change": "tool-database"
+         },
+         {
+          "key": "tip_radius",
+          "label": "Tip radius",
+          "kind": "text",
+          "choices": [],
+          "on_change": "tool-database"
+         },
+         {
+          "key": "corner_radius",
+          "label": "Corner radius",
+          "kind": "text",
+          "choices": [],
+          "on_change": "tool-database"
+         },
+         {
+          "key": "flutes",
+          "label": "Flutes",
+          "kind": "text",
+          "choices": [],
+          "on_change": "tool-database"
+         },
+         {
+          "key": "flute_length",
+          "label": "Flute length",
+          "kind": "text",
+          "choices": [],
+          "on_change": "tool-database"
+         }
+        ]
+       }
+      }
+     },
+     {
+      "widget": {
+       "group": [
+        11,
+        12
+       ]
+      }
+     },
+     {
+      "widget": {
+       "form": {
+        "bind": "/find",
+        "fields": [
+         {
+          "key": "text",
+          "label": "Find",
+          "kind": "text",
+          "choices": [],
+          "on_change": "tool-database"
+         }
+        ]
+       }
       }
      },
      {
@@ -186,74 +253,6 @@
      },
      {
       "widget": {
-       "text": "Geometry"
-      }
-     },
-     {
-      "widget": {
-       "form": {
-        "bind": "/tool",
-        "fields": [
-         {
-          "key": "diameter",
-          "label": "Diameter",
-          "kind": "text",
-          "choices": [],
-          "on_change": "tool-database"
-         },
-         {
-          "key": "angle",
-          "label": "Angle",
-          "kind": "text",
-          "choices": [],
-          "on_change": "tool-database"
-         },
-         {
-          "key": "tip_diameter",
-          "label": "Tip diameter",
-          "kind": "text",
-          "choices": [],
-          "on_change": "tool-database"
-         },
-         {
-          "key": "tip_radius",
-          "label": "Tip radius",
-          "kind": "text",
-          "choices": [],
-          "on_change": "tool-database"
-         },
-         {
-          "key": "corner_radius",
-          "label": "Corner radius",
-          "kind": "text",
-          "choices": [],
-          "on_change": "tool-database"
-         },
-         {
-          "key": "flutes",
-          "label": "Flutes",
-          "kind": "text",
-          "choices": [],
-          "on_change": "tool-database"
-         },
-         {
-          "key": "flute_length",
-          "label": "Flute length",
-          "kind": "text",
-          "choices": [],
-          "on_change": "tool-database"
-         }
-        ]
-       }
-      }
-     },
-     {
-      "widget": {
-       "text": "Cutting data for"
-      }
-     },
-     {
-      "widget": {
        "form": {
         "bind": "/context",
         "fields": [
@@ -321,22 +320,6 @@
           "kind": "number",
           "choices": [],
           "on_change": null
-         }
-        ]
-       }
-      }
-     },
-     {
-      "widget": {
-       "form": {
-        "bind": "/find",
-        "fields": [
-         {
-          "key": "text",
-          "label": "Find",
-          "kind": "text",
-          "choices": [],
-          "on_change": "tool-database"
          }
         ]
        }
