@@ -1,7 +1,7 @@
 {
   "id": "carvepath",
   "name": "Carvepath",
-  "version": "0.20.0",
+  "version": "0.21.0",
   "description": "Cut your SolidCraft designs on a CNC router: set up the job and tools, add toolpaths, and export G-code.",
   "capabilities": [
     "commands@0.2",
@@ -58,6 +58,7 @@
         "dialog_hook": true,
         "input_schema": {
           "type": "object",
+          "description": "Set the material size, units, where X, Y and Z zero are, and the sides of a double-sided job.",
           "x-solidcraft-field-order": "declared",
           "properties": {
             "job_type": {
@@ -316,6 +317,7 @@
         "dialog_hook": true,
         "input_schema": {
           "type": "object",
+          "description": "Set the safe heights, the home position, G-code units and how the spindle starts and tools are changed.",
           "x-solidcraft-field-order": "declared",
           "x-solidcraft-icon": "icons/material-setup.svg",
           "properties": {
@@ -460,6 +462,7 @@
         "effect": "edit",
         "input_schema": {
           "type": "object",
+          "description": "Carve the picked outlines with a V-bit, as deep as each shape is wide, clearing wide areas with a flat tool.",
           "properties": {
             "units": {
               "type": "string",
@@ -694,6 +697,7 @@
         "effect": "edit",
         "input_schema": {
           "type": "object",
+          "description": "Cut along, inside or outside the picked outlines, in passes, with tabs to hold parts in place.",
           "properties": {
             "units": {
               "type": "string",
@@ -957,6 +961,7 @@
         "effect": "edit",
         "input_schema": {
           "type": "object",
+          "description": "Clear the area inside the picked outlines down to a depth, leaving islands standing.",
           "properties": {
             "units": {
               "type": "string",
@@ -1201,6 +1206,7 @@
         "effect": "edit",
         "input_schema": {
           "type": "object",
+          "description": "Drill the picked circles, with pecking and a dwell at the bottom.",
           "properties": {
             "units": {
               "type": "string",
@@ -1436,6 +1442,7 @@
         "effect": "edit",
         "input_schema": {
           "type": "object",
+          "description": "Bevel the edges of the picked outlines with a V-bit.",
           "properties": {
             "units": {
               "type": "string",
@@ -1671,6 +1678,7 @@
         "effect": "edit",
         "input_schema": {
           "type": "object",
+          "description": "Make the pocket and the matching plug of a V-carved inlay from the picked outlines.",
           "properties": {
             "units": {
               "type": "string",
@@ -1937,6 +1945,7 @@
         "effect": "edit",
         "input_schema": {
           "type": "object",
+          "description": "Engrave the picked shapes and lines at one depth, or fill the shapes.",
           "properties": {
             "units": {
               "type": "string",
@@ -2186,6 +2195,7 @@
         "effect": "edit",
         "input_schema": {
           "type": "object",
+          "description": "Cut grooves along the picked lines, with ramped, tapered ends.",
           "properties": {
             "units": {
               "type": "string",
@@ -2437,6 +2447,7 @@
         "effect": "edit",
         "input_schema": {
           "type": "object",
+          "description": "Carve each picked outline into a raised, bevelled prism with a V-bit.",
           "properties": {
             "units": {
               "type": "string",
@@ -2662,6 +2673,7 @@
         "effect": "edit",
         "input_schema": {
           "type": "object",
+          "description": "Mill an inside or outside thread at each picked circle.",
           "properties": {
             "units": {
               "type": "string",
@@ -2926,6 +2938,7 @@
         "job": true,
         "input_schema": {
           "type": "object",
+          "description": "Remove most of the material around a body or a height image in level passes, leaving an allowance for finishing.",
           "properties": {
             "units": {
               "type": "string",
@@ -3223,6 +3236,7 @@
         "job": true,
         "input_schema": {
           "type": "object",
+          "description": "Finish the surface of a body or a height image in close parallel passes.",
           "properties": {
             "units": {
               "type": "string",
@@ -3525,6 +3539,7 @@
         "job": true,
         "input_schema": {
           "type": "object",
+          "description": "Carve a photo as V-bit lines whose depth follows how dark the picture is.",
           "properties": {
             "units": {
               "type": "string",
@@ -3851,6 +3866,7 @@
         "effect": "edit",
         "input_schema": {
           "type": "object",
+          "description": "List, remove, reorder or clear the design's toolpaths.",
           "properties": {
             "action": {
               "type": "string",
