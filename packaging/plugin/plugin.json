@@ -1,11 +1,12 @@
 {
   "id": "carvepath",
   "name": "Carvepath",
-  "version": "0.24.1",
+  "version": "0.25.0",
   "description": "Cut your SolidCraft designs on a CNC router: set up the job and tools, add toolpaths, and export G-code.",
   "capabilities": [
     "commands@0.2",
     "dialog@0.1",
+    "folders@0.1",
     "forms@0.1",
     "ui@0.1",
     "user-storage@0.1"
@@ -1930,7 +1931,7 @@
         "input_schema": {
           "type": "object",
           "title": "Tool Database",
-          "description": "Load a tool database for this design: open one in the tool library folder, or start a new one.",
+          "description": "Load a tool database for this design: open one in the tool library folder, start a new one, or import one from another folder.",
           "x-solidcraft-icon": "icons/tool-database.svg",
           "x-solidcraft-field-order": "declared",
           "properties": {
@@ -1946,14 +1947,31 @@
                 {
                   "const": "new",
                   "title": "New, from the starter set"
+                },
+                {
+                  "const": "import",
+                  "title": "Import one from another folder"
                 }
               ]
+            },
+            "folder": {
+              "type": "string",
+              "title": "From folder",
+              "format": "directory",
+              "x-solidcraft-grant": "read",
+              "description": "The folder that holds the database's file. Carvepath copies the file into the tool library folder",
+              "x-solidcraft-visible-when": {
+                "field": "action",
+                "in": [
+                  "import"
+                ]
+              }
             },
             "name": {
               "type": "string",
               "title": "Database",
               "default": "",
-              "description": "Its name in the tool library folder: the file, without .json. To use a database from elsewhere, copy its file into that folder first"
+              "description": "Its name: the file, without .json"
             }
           }
         }
@@ -2269,7 +2287,7 @@
       "workspaces": []
     }
   },
-  "min_host_version": "0.52.0",
+  "min_host_version": "0.54.0",
   "$defs": {
     "units": {
       "type": "string",

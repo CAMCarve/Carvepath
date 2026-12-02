@@ -445,6 +445,7 @@ world carvepath {
     import commands;
     import forms;
     import files;
+    import folders;
     import user-storage;
     import ui;
     export entry;

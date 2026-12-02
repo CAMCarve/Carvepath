@@ -2,7 +2,7 @@
 //! and the Tool Database panel.
 
 use crate::craft::plugin::types::{PluginError, Value as UiValue};
-use crate::craft::plugin::{files, forms, ui};
+use crate::craft::plugin::{files, folders, forms, ui};
 use crate::panel::{datum as d, next_rev, row_key, store, stored};
 use carvepath_engine::library::{self, Cutting, Geometry, Group, LibTool, Library, Number};
 use carvepath_engine::ops::{Tool, ToolKind};
@@ -586,9 +586,42 @@ fn show(lib: &Library, st: &setup::Setup, name: &str) -> Result<Value, PluginErr
 /// The Tool Database dialog's entry (Setup › Tool Database).
 pub const LOAD_FORM: &str = "tool-library";
 
+/// The Tool Database dialog's folder field: a folder the user picks (Browse…), read for this run only.
+const IMPORT_GRANT: &str = "folder";
+/// The largest tool database file an import reads. The starter set is about 20 KB.
+const IMPORT_LIMIT: u64 = 8 << 20;
+
+/// Read `<name>.json` from the folder picked in the Tool Database dialog.
+fn read_import(name: &str) -> Result<Library, PluginError> {
+    let file = file_name(name);
+    let refused = |e: PluginError| match e {
+        PluginError::PermissionDenied(_) | PluginError::InvalidInput(_) => {
+            bad("folder", "Carvepath can't read that folder: pick it with Browse… (a script can only import from a folder approved for the plugin)")
+        }
+        e => e,
+    };
+    // The file as spelled in the folder, matching case-insensitively.
+    let found = folders::resolve(IMPORT_GRANT, &file).map_err(refused)?;
+    let path = found.ok_or_else(|| bad("name", format!("the folder has no {file}")))?;
+    let size = folders::size(IMPORT_GRANT, &path).map_err(refused)?.ok_or_else(|| bad("name", format!("{path} isn't a file")))?;
+    if size > IMPORT_LIMIT {
+        return Err(bad("name", format!("{path} is {size} bytes, too big for a tool database")));
+    }
+    let mut bytes = Vec::new();
+    while (bytes.len() as u64) < size {
+        let chunk = folders::read(IMPORT_GRANT, &path, bytes.len() as u64, 1 << 20).map_err(refused)?;
+        if chunk.is_empty() {
+            break;
+        }
+        bytes.extend(chunk);
+    }
+    let text = String::from_utf8(bytes).map_err(|_| bad("name", format!("{path} isn't UTF-8 text")))?;
+    Library::parse(&text).map_err(|e| bad("name", format!("{path} isn't a Carvepath tool database: {e}")))
+}
+
 /// Setup › Tool Database: load a tool database for this design and show it in the panel: open one
-/// in the tool library folder, or make a new one there from the starter set. (Importing from another
-/// folder needs `folders@0.1`, which the app doesn't link for plugins with panels.)
+/// in the tool library folder, make a new one there from the starter set, or import one from a
+/// folder picked in the dialog by copying it into the tool library folder.
 pub fn load(p: &Value) -> Result<Value, PluginError> {
     if crate::in_preview() {
         return Ok(json!({ "note": "loads a tool database for this design: Apply loads it" }));
@@ -614,7 +647,22 @@ pub fn load(p: &Value) -> Result<Value, PluginError> {
             write_named(&name, &lib)?;
             (name.clone(), lib, format!("made {name} from the starter set"))
         }
-        other => return Err(bad("action", format!("unknown action {other}: open or new"))),
+        "import" => {
+            let name = library_name(typed.ok_or_else(|| bad("name", "name the database to import: its file in the folder, without .json"))?)?;
+            if crate::form::text(p, IMPORT_GRANT).is_none() {
+                return Err(bad("folder", "pick the folder that holds the database with Browse…"));
+            }
+            let lib = read_import(&name)?;
+            match on_file(&name)? {
+                Some(have) if have.to_text() == lib.to_text() => {}
+                Some(_) => {
+                    return Err(bad("name", format!("the tool library folder already has a different {name}: rename one of the two files, then import or open it")));
+                }
+                None => write_named(&name, &lib)?,
+            }
+            (name.clone(), lib, format!("imported {name} into the tool library folder"))
+        }
+        other => return Err(bad("action", format!("unknown action {other}: open, new or import"))),
     };
     st.library = Some(name.clone());
     crate::write_setup(&st)?;
@@ -642,7 +690,7 @@ fn load_fields(st: &setup::Setup, values: &Value, known: &[String], last: Option
     let mut o = json!({});
     let action = crate::form::text(values, "action").unwrap_or("open");
     let default = match action {
-        "new" => String::new(),
+        "new" | "import" => String::new(),
         _ => st.library.clone().or(last).unwrap_or_else(|| DEFAULT_LIBRARY.into()),
     };
     o["name"] = json!({ "default": default });
@@ -651,7 +699,10 @@ fn load_fields(st: &setup::Setup, values: &Value, known: &[String], last: Option
         None => "This design has no tool database yet.".to_string(),
     };
     let listed = if known.is_empty() { String::new() } else { format!(" Loaded before: {}.", known.join(", ")) };
-    o["name"]["hint"] = json!(format!("{uses}{listed}"));
+    o["name"]["hint"] = json!(match action {
+        "import" => format!("{uses} The file is copied into the tool library folder under this name, and the design uses that copy."),
+        _ => format!("{uses}{listed}"),
+    });
     o
 }
 
@@ -1124,7 +1175,7 @@ mod tests {
         let entry = manifest["runtime"]["entries"].as_array().and_then(|a| a.iter().find(|e| e["name"] == LOAD_FORM)).cloned().unwrap_or(Value::Null);
         let declared: Vec<String> = entry["input_schema"]["properties"].as_object().map(|o| o.keys().cloned().collect()).unwrap_or_default();
         assert!(!declared.is_empty(), "{LOAD_FORM} is in the manifest");
-        for action in ["open", "new"] {
+        for action in ["open", "new", "import"] {
             let out = load_fields(&setup::Setup::default(), &json!({ "action": action, "file": "shop.json" }), &[], None);
             for k in out.as_object().map(|o| o.keys().cloned().collect::<Vec<_>>()).unwrap_or_default() {
                 assert!(declared.contains(&k), "{k} is declared");
