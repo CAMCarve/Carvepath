@@ -1,8 +1,8 @@
 {
   "id": "carvepath-gcode",
   "name": "Carvepath G-code",
-  "version": "0.16.1",
-  "description": "Write this design's Carvepath toolpaths as G-code for your CNC router: one file, or a file per tool.",
+  "version": "0.17.1",
+  "description": "Write this design's Carvepath toolpaths as G-code for your CNC router, into a folder: a file per toolpath, per tool, or one for the whole job.",
   "capabilities": [
     "formats@0.2",
     "commands@0.2"
@@ -41,58 +41,56 @@
         "input_schema": {
           "type": "object",
           "properties": {
+            "files": {
+              "type": "string",
+              "title": "Files",
+              "default": "toolpath",
+              "oneOf": [
+                {
+                  "const": "toolpath",
+                  "title": "One per toolpath"
+                },
+                {
+                  "const": "tool",
+                  "title": "One per tool change"
+                },
+                {
+                  "const": "job",
+                  "title": "One for the whole job"
+                }
+              ],
+              "description": "Each file is named after its toolpaths. A double-sided job gets a set for each side"
+            },
+            "name": {
+              "type": "string",
+              "title": "File name",
+              "default": "",
+              "description": "The whole job's file, which pauses at each tool change; empty: the design's name",
+              "x-solidcraft-visible-when": {
+                "field": "files",
+                "in": [
+                  "job"
+                ]
+              }
+            },
+            "numbered": {
+              "type": "boolean",
+              "title": "Number in cutting order",
+              "default": true,
+              "description": "Start each file's name with its place in the cutting order, so a folder lists them in running order",
+              "x-solidcraft-visible-when": {
+                "field": "files",
+                "in": [
+                  "toolpath",
+                  "tool"
+                ]
+              }
+            },
             "toolpaths": {
               "type": "string",
               "title": "Toolpaths",
               "default": "",
               "description": "Which toolpaths, by name, comma-separated; empty: all of them, in the Toolpaths list's order"
-            },
-            "tool": {
-              "type": "string",
-              "title": "Tool",
-              "default": "",
-              "description": "Only the toolpaths of one tool, by its number (2 or T2) or name, for a file per tool; empty: all, pausing for each tool change"
-            },
-            "side": {
-              "type": "string",
-              "default": "1",
-              "oneOf": [
-                {
-                  "const": "1",
-                  "title": "Side 1"
-                },
-                {
-                  "const": "2",
-                  "title": "Side 2 (turned over)"
-                }
-              ],
-              "description": "Double-sided jobs only: which side to write (one file per side)",
-              "title": "Side"
-            }
-          },
-          "x-solidcraft-icon": "icons/gcode.svg",
-          "x-solidcraft-field-order": "declared"
-        },
-        "slots": [],
-        "job": true
-      },
-      {
-        "name": "gcode-files",
-        "kind": "exporter",
-        "effect": "read",
-        "label": "Carvepath G-code, a file per tool",
-        "extensions": [
-          "nc",
-          "gcode"
-        ],
-        "input_schema": {
-          "type": "object",
-          "properties": {
-            "toolpaths": {
-              "type": "string",
-              "title": "Toolpaths",
-              "default": "",
-              "description": "Which toolpaths, by name, comma-separated; empty: all of them. Writes one file for each run of a tool in cutting order, and for a double-sided job a set for each side"
             }
           },
           "x-solidcraft-icon": "icons/gcode.svg",

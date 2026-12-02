@@ -66,6 +66,26 @@ pub fn tools_for(entry: &str) -> Option<&'static [ToolKind]> {
     toolpath_kind_from_form(t, &sample, 1.0).ok().map(|k| k.accepts())
 }
 
+/// The word a new toolpath of this entry is named with: "Profile" for "Profile 2".
+pub fn label_for(entry: &str) -> Option<&'static str> {
+    let t = toolpath(entry)?;
+    let sample = json!({ "image": "sample.png" });
+    toolpath_kind_from_form(t, &sample, 1.0).ok().map(|k| k.label())
+}
+
+/// The Name a toolpath form shows: a name that already belongs to a toolpath as it is (Edit
+/// reopens the form with it), else the next free one for the entry, such as "Profile 2". So the
+/// field always holds the name the toolpath and its G-code file will have.
+pub fn shown_name(entry: &str, values: &Value, existing: &[&str]) -> Option<String> {
+    match text(values, "name") {
+        Some(n) if existing.contains(&n) => Some(n.to_string()),
+        _ => {
+            let base = label_for(entry)?;
+            (1usize..).map(|i| format!("{base} {i}")).find(|n| !existing.contains(&n.as_str()))
+        }
+    }
+}
+
 // -------------------------------------------------------------- form values ----
 
 pub fn num(p: &Value, key: &str, default: f64) -> Result<f64, PluginError> {
@@ -482,6 +502,20 @@ pub fn machine_setup_from_form(p: &Value, job: &setup::JobSetup, base: &setup::M
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn the_name_field_always_shows_the_toolpath_s_name() {
+        let existing = ["Profile 1", "Profile 2", "Pocket 1"];
+        assert_eq!(shown_name("profile", &json!({}), &existing).as_deref(), Some("Profile 3"));
+        assert_eq!(shown_name("pocket", &json!({ "name": "" }), &existing).as_deref(), Some("Pocket 2"));
+        // Edit reopens a toolpath's form with its own name: kept, so Apply replaces it.
+        assert_eq!(shown_name("profile", &json!({ "name": "Profile 1" }), &existing).as_deref(), Some("Profile 1"));
+        // A name typed for a new toolpath is the user's: the shown default is the next free one.
+        assert_eq!(shown_name("profile", &json!({ "name": "Outline" }), &existing).as_deref(), Some("Profile 3"));
+        for t in TOOLPATHS {
+            assert!(label_for(t.entry).is_some(), "{}", t.entry);
+        }
+    }
     use super::*;
     use JobUnits::{In, Mm};
 

@@ -1,7 +1,7 @@
 {
   "id": "carvepath",
   "name": "Carvepath",
-  "version": "0.27.0",
+  "version": "0.28.0",
   "description": "Cut your SolidCraft designs on a CNC router: set up the job and tools, add toolpaths, and export G-code.",
   "capabilities": [
     "commands@0.2",
@@ -1472,8 +1472,7 @@
               "$ref": "#/$defs/units"
             },
             "name": {
-              "$ref": "#/$defs/name",
-              "description": "Toolpath name (empty: a new one, e.g. '3D Roughing 2'; an existing name replaces that toolpath)"
+              "$ref": "#/$defs/name"
             },
             "body": {
               "$ref": "#/$defs/body"
@@ -1587,8 +1586,7 @@
               "$ref": "#/$defs/units"
             },
             "name": {
-              "$ref": "#/$defs/name",
-              "description": "Toolpath name (empty: a new one, e.g. '3D Roughing 2'; an existing name replaces that toolpath)"
+              "$ref": "#/$defs/name"
             },
             "body": {
               "$ref": "#/$defs/body"
@@ -1709,8 +1707,7 @@
               "$ref": "#/$defs/units"
             },
             "name": {
-              "$ref": "#/$defs/name",
-              "description": "Toolpath name (empty: a new one, e.g. 'Photo V-carve 2'; an existing name replaces that toolpath)"
+              "$ref": "#/$defs/name"
             },
             "tool": {
               "$ref": "#/$defs/tool"
@@ -2358,7 +2355,7 @@
     "name": {
       "type": "string",
       "default": "",
-      "description": "Toolpath name (empty: a new one, e.g. 'Profile 2'; an existing name replaces that toolpath)",
+      "description": "The toolpath's name, and its G-code file's. An existing toolpath's name replaces that toolpath",
       "title": "Name"
     },
     "profiles": {

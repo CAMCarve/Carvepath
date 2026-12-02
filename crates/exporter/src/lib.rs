@@ -1,6 +1,7 @@
-//! SolidCraft exporter: "Carvepath G-code" (.nc / .gcode).
+//! SolidCraft exporter: "Carvepath G-code", into a folder or a .zip.
 //! Writes the design's Carvepath toolpaths, recomputed from their sketches and models as they are
-//! now, as GRBL-style G-code in the machine's coordinates (from the Job and Machine Setup).
+//! now, as GRBL-style G-code in the machine's coordinates (from the Job and Machine Setup): a file
+//! per toolpath, per run of a tool, or one for the whole job, each named after its toolpaths.
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo))]
 
 wit_bindgen::generate!({ world: "carvepath-gcode", path: "../../wit" });
@@ -32,6 +33,8 @@ struct Stored {
     job: Job,
     meta: Value,
     setup: Setup,
+    /// The design's name, for a whole job's file.
+    design: String,
 }
 
 /// The design's toolpath list, if it has one with entries.
@@ -46,7 +49,8 @@ fn stored_job() -> Result<Option<Stored>, PluginError> {
     // A toolpath whose drawing was deleted is deleted.
     job.drop_undrawn(&carvepath_engine::job::sketch_names(&doc));
     let meta = doc["metadata"].take();
-    Ok((!job.toolpaths.is_empty()).then_some(Stored { job, meta, setup }))
+    let design = doc["name"].as_str().unwrap_or_default().to_string();
+    Ok((!job.toolpaths.is_empty()).then_some(Stored { job, meta, setup, design }))
 }
 
 /// Operations, each with the side it cuts and its toolpath's name.
@@ -56,7 +60,7 @@ type SideOps = Vec<(Operation, Side, String)>;
 /// they are now, each with the side it cuts and its toolpath's name, turned to the machine's
 /// axes; and the toolpath names asked for.
 fn job_ops(st: &Stored, options: &Value) -> Result<(SideOps, Vec<String>), PluginError> {
-    let Stored { job, meta, setup } = st;
+    let Stored { job, meta, setup, .. } = st;
     use carvepath_engine::job::{compute, to_machine};
     let wanted: Vec<String> = options
         .get("toolpaths")
@@ -123,26 +127,22 @@ fn job_ops(st: &Stored, options: &Value) -> Result<(SideOps, Vec<String>), Plugi
     Ok((ops, wanted))
 }
 
-/// One side's operations in the machine's coordinates (from the Job Setup), with the warnings
-/// against the tools and the material. A single-sided job's side is all of them.
-fn side_ops(all: &[(Operation, Side, String)], side: Side, setup: &Setup) -> (Vec<Operation>, Vec<String>) {
+/// One side's operations in the machine's coordinates (from the Job Setup), each with its
+/// toolpath's name, and the warnings against the tools and the material. A single-sided job's
+/// side is all of them.
+fn side_ops(all: &[(Operation, Side, String)], side: Side, setup: &Setup) -> (Vec<Operation>, Vec<String>, Vec<String>) {
     let double = setup.job.is_some_and(|j| j.double_sided());
-    let mut ops: Vec<Operation> = all.iter().filter(|(_, s, _)| !double || *s == side).map(|(o, _, _)| o.clone()).collect();
+    let mine: Vec<&(Operation, Side, String)> = all.iter().filter(|(_, s, _)| !double || *s == side).collect();
+    let names: Vec<String> = mine.iter().map(|(_, _, n)| n.clone()).collect();
+    let mut ops: Vec<Operation> = mine.into_iter().map(|(o, _, _)| o.clone()).collect();
     let mut warnings = carvepath_engine::setup::check_tools(&ops);
     if let Some(j) = &setup.job {
         warnings.extend(carvepath_engine::setup::check_against(&ops, j));
         carvepath_engine::setup::place_side(&mut ops, j, side);
     }
-    (ops, warnings)
+    (ops, names, warnings)
 }
 
-fn title_for(wanted: &[String], double: bool, side: Side) -> String {
-    let mut title = if wanted.is_empty() { "Carvepath job".to_string() } else { format!("Carvepath job: {}", wanted.join(", ")) };
-    if double {
-        title.push_str(if side == Side::Two { ", side 2 (turned over)" } else { ", side 1" });
-    }
-    title
-}
 
 /// A G-code program: the warnings as comments, then the operations.
 fn program(ops: &[Operation], warnings: &[String], title: &str, setup: &Setup, side: Side, only: Option<&str>) -> String {
@@ -157,68 +157,117 @@ fn program(ops: &[Operation], warnings: &[String], title: &str, setup: &Setup, s
     out
 }
 
-/// The design's toolpaths as one G-code file: one side, all tools or one.
-fn export_job(st: &Stored, options: &Value) -> Result<String, PluginError> {
-    let setup = &st.setup;
-    let (all, wanted) = job_ops(st, options)?;
-    // Which side to write: double-sided jobs write one side per file.
-    let double = setup.job.is_some_and(|j| j.double_sided());
-    let side = match options.get("side").and_then(Value::as_str).map(str::trim) {
-        Some("2") if double => Side::Two,
-        _ => Side::One,
-    };
-    let (ops, warnings) = side_ops(&all, side, setup);
-    if ops.is_empty() {
-        return Err(bad("side", format!("no toolpaths cut side {}", if side == Side::Two { 2 } else { 1 })));
-    }
-    // Which tool: all, or one by its library number (2 or T2, as the G-code numbers it) or name.
-    let tools = carvepath_engine::ops::job_tools(&ops);
-    let numbered = |k: u32| ops.iter().find(|o| o.tool.number == Some(k)).map(|o| o.tool.name());
-    let listing = || ops.iter().map(|o| match o.tool.number { Some(n) => format!("T{n} {}", o.tool.name()), None => o.tool.name() }).collect::<std::collections::BTreeSet<_>>().into_iter().collect::<Vec<_>>().join(", ");
-    let only: Option<String> = match options.get("tool").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("all")) {
-        None => None,
-        Some(t) => match t.trim_start_matches(['T', 't']).parse::<u32>() {
-            Ok(k) => Some(numbered(k).ok_or_else(|| bad("tool", format!("no T{k} in these toolpaths: {}", listing())))?),
-            Err(_) if tools.iter().any(|x| x == t) => Some(t.to_string()),
-            Err(_) => return Err(bad("tool", format!("no tool '{t}' in these toolpaths: {}", listing()))),
-        },
-    };
-    Ok(program(&ops, &warnings, &title_for(&wanted, double, side), setup, side, only.as_deref()))
+/// How an export splits the toolpaths into files.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Split {
+    /// A file for each toolpath, named after it.
+    Toolpath,
+    /// A file for each run of one tool in cutting order, named after the toolpaths in it.
+    Tool,
+    /// One file for the whole job (pausing at each tool change), named as the export says.
+    Job,
 }
-/// The design's toolpaths as several G-code files, for a machine without a tool changer: one per
-/// run of a tool in cutting order (a tool used again after another gets a second file), and for a
-/// double-sided job a set per side. Named to sort in running order: "1 T2 1-4 in end mill.nc",
-/// "side 2 - 1 T2 ...". Returned as (name, text) pairs.
-fn export_job_files(st: &Stored, options: &Value) -> Result<Vec<(String, String)>, PluginError> {
+
+fn split_of(options: &Value) -> Result<Split, PluginError> {
+    match options.get("files").and_then(Value::as_str).map(str::trim).unwrap_or("toolpath") {
+        "toolpath" | "" => Ok(Split::Toolpath),
+        "tool" => Ok(Split::Tool),
+        "job" => Ok(Split::Job),
+        other => Err(bad("files", format!("unknown choice {other}: toolpath, tool or job"))),
+    }
+}
+
+/// One side's files: each file's name, what it holds (its toolpaths' names, or the job's) and the
+/// operations in it, by index. `ops` holds each
+/// operation's toolpath and tool, in cutting order. Names sort in running order when `numbered`
+/// (and a side has more than one file), start "side 2 - " on a double-sided job's second side,
+/// and repeat only with " (2)" after them (a toolpath can use two tools).
+fn file_plan(ops: &[(&str, String)], split: Split, job_name: &str, numbered: bool, side: Option<Side>) -> Vec<(String, String, Vec<usize>)> {
+    // Runs of operations that share a file, in cutting order.
+    let mut runs: Vec<Vec<usize>> = Vec::new();
+    for (i, (toolpath, tool)) in ops.iter().enumerate() {
+        let same = |j: usize| match split {
+            Split::Toolpath => ops.get(j).is_some_and(|o| o.0 == *toolpath),
+            Split::Tool => ops.get(j).is_some_and(|o| o.1 == *tool),
+            Split::Job => true,
+        };
+        match runs.last_mut() {
+            Some(r) if r.last().is_some_and(|&j| same(j)) => r.push(i),
+            _ => runs.push(vec![i]),
+        }
+    }
+    let width = runs.len().to_string().len();
+    let numbered = numbered && runs.len() > 1;
+    let prefix = match side {
+        Some(Side::Two) => "side 2 - ",
+        Some(Side::One) => "side 1 - ",
+        None => "",
+    };
+    let mut taken: Vec<String> = Vec::new();
+    let mut files = Vec::new();
+    for (k, run) in runs.into_iter().enumerate() {
+        let base = match split {
+            Split::Job => job_name.to_string(),
+            _ => {
+                let mut names: Vec<&str> = Vec::new();
+                for &i in &run {
+                    if let Some((n, _)) = ops.get(i)
+                        && !names.contains(n)
+                    {
+                        names.push(n);
+                    }
+                }
+                names.join(" + ")
+            }
+        };
+        let number = if numbered { format!("{:0width$} ", k + 1) } else { String::new() };
+        let stem = format!("{prefix}{number}{}", file_safe(&base));
+        let mut name = format!("{stem}.nc");
+        let mut again = 2;
+        while taken.iter().any(|t| t.eq_ignore_ascii_case(&name)) {
+            name = format!("{stem} ({again}).nc");
+            again += 1;
+        }
+        taken.push(name.clone());
+        files.push((name, base, run));
+    }
+    files
+}
+
+/// The design's toolpaths as G-code files, a set for each side of a double-sided job. Returned as
+/// (name, text) pairs.
+fn export_files(st: &Stored, options: &Value) -> Result<Vec<(String, String)>, PluginError> {
     let setup = &st.setup;
-    let (all, wanted) = job_ops(st, options)?;
+    let split = split_of(options)?;
+    let numbered = options.get("numbered").and_then(Value::as_bool).unwrap_or(true);
+    let job_name = options
+        .get("name")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+        .unwrap_or_else(|| if st.design.trim().is_empty() { "Carvepath job".into() } else { st.design.trim().to_string() });
+    let (all, _) = job_ops(st, options)?;
     let double = setup.job.is_some_and(|j| j.double_sided());
     let sides: &[Side] = if double { &[Side::One, Side::Two] } else { &[Side::One] };
     let mut files = Vec::new();
     for &side in sides {
-        let (ops, warnings) = side_ops(&all, side, setup);
-        // Runs of one tool, in cutting order.
-        let mut runs: Vec<Vec<Operation>> = Vec::new();
-        for o in ops {
-            match runs.last_mut() {
-                Some(r) if r.last().is_some_and(|l| l.tool.name() == o.tool.name()) => r.push(o),
-                _ => runs.push(vec![o]),
+        let (ops, names, warnings) = side_ops(&all, side, setup);
+        let keyed: Vec<(&str, String)> = ops.iter().zip(&names).map(|(o, n)| (n.as_str(), o.tool.name())).collect();
+        let plan = file_plan(&keyed, split, &job_name, numbered && split != Split::Job, double.then_some(side));
+        let count = plan.len();
+        for (k, (name, holds, run)) in plan.into_iter().enumerate() {
+            let part: Vec<Operation> = run.iter().filter_map(|&i| ops.get(i).cloned()).collect();
+            let mut title = format!("Carvepath: {holds}");
+            if double {
+                title.push_str(if side == Side::Two { ", side 2 (turned over)" } else { ", side 1" });
             }
-        }
-        let width = runs.len().to_string().len();
-        for (i, run) in runs.iter().enumerate() {
-            let Some(first) = run.first() else { continue };
-            let tool = match first.tool.number {
-                Some(n) => format!("T{n} {}", first.tool.name()),
-                None => first.tool.name(),
-            };
-            let prefix = if double { format!("side {} - ", if side == Side::Two { 2 } else { 1 }) } else { String::new() };
-            let name = format!("{prefix}{:0width$} {}.nc", i + 1, file_safe(&tool));
-            let mut title = title_for(&wanted, double, side);
-            title.push_str(&format!(", file {} of {}: {tool}", i + 1, runs.len()));
+            if count > 1 {
+                title.push_str(&format!(", file {} of {count}", k + 1));
+            }
             // The side's warnings go in its first file.
-            let w: &[String] = if i == 0 { &warnings } else { &[] };
-            files.push((name, program(run, w, &title, setup, side, None)));
+            let w: &[String] = if k == 0 { &warnings } else { &[] };
+            files.push((name, program(&part, w, &title, setup, side, None)));
         }
     }
     if files.is_empty() {
@@ -232,7 +281,7 @@ fn export_job_files(st: &Stored, options: &Value) -> Result<Vec<(String, String)
 fn file_safe(s: &str) -> String {
     let t: String = s.chars().map(|c| if c.is_alphanumeric() || " .,_-+()".contains(c) { c } else { '-' }).collect();
     let t = t.trim().trim_matches('.').trim().to_string();
-    if t.is_empty() { "tool".into() } else { t.chars().take(80).collect() }
+    if t.is_empty() { "toolpath".into() } else { t.chars().take(120).collect() }
 }
 
 /// A zip archive of the files, stored without compression (G-code is small, and SolidCraft
@@ -302,7 +351,45 @@ mod tests {
     fn names_are_safe_for_files() {
         assert_eq!(file_safe("T2 1/4 in end mill"), "T2 1-4 in end mill");
         assert_eq!(file_safe("../.."), "-");
-        assert_eq!(file_safe("  "), "tool");
+        assert_eq!(file_safe("  "), "toolpath");
+    }
+
+    fn plan(ops: &[(&str, &str)], split: Split, numbered: bool, side: Option<Side>) -> Vec<(String, String, Vec<usize>)> {
+        let keyed: Vec<(&str, String)> = ops.iter().map(|(n, t)| (*n, t.to_string())).collect();
+        file_plan(&keyed, split, "Sign", numbered, side)
+    }
+    fn names(p: &[(String, String, Vec<usize>)]) -> Vec<&str> {
+        p.iter().map(|(n, _, _)| n.as_str()).collect()
+    }
+    // Profile 1 and Pocket 1 with the end mill, then V-carve 1 with a clearance end mill and a V-bit.
+    const JOB: &[(&str, &str)] = &[("Profile 1", "T2"), ("Pocket 1", "T2"), ("V-carve 1", "T2"), ("V-carve 1", "T5")];
+
+    #[test]
+    fn a_file_for_each_toolpath_is_named_after_it() {
+        let p = plan(JOB, Split::Toolpath, true, None);
+        assert_eq!(names(&p), ["1 Profile 1.nc", "2 Pocket 1.nc", "3 V-carve 1.nc"]);
+        assert_eq!(p[2].2, [2, 3], "a toolpath's two tools stay in its file");
+        assert_eq!(names(&plan(JOB, Split::Toolpath, false, None)), ["Profile 1.nc", "Pocket 1.nc", "V-carve 1.nc"]);
+        assert_eq!(names(&plan(&JOB[..1], Split::Toolpath, true, None)), ["Profile 1.nc"], "one file: no number");
+    }
+
+    #[test]
+    fn a_file_for_each_tool_is_named_after_its_toolpaths() {
+        let p = plan(JOB, Split::Tool, true, None);
+        assert_eq!(names(&p), ["1 Profile 1 + Pocket 1 + V-carve 1.nc", "2 V-carve 1.nc"]);
+        assert_eq!(p[0].1, "Profile 1 + Pocket 1 + V-carve 1", "the file's title names its toolpaths, unnumbered");
+        assert_eq!(p[0].2, [0, 1, 2]);
+        // Unnumbered, the repeated name gets a mark.
+        assert_eq!(names(&plan(&JOB[2..], Split::Tool, false, None)), ["V-carve 1.nc", "V-carve 1 (2).nc"]);
+    }
+
+    #[test]
+    fn one_file_for_the_job_and_a_set_per_side() {
+        let p = plan(JOB, Split::Job, true, None);
+        assert_eq!(names(&p), ["Sign.nc"]);
+        assert_eq!(p[0].2, [0, 1, 2, 3]);
+        assert_eq!(names(&plan(JOB, Split::Toolpath, true, Some(Side::Two)))[0], "side 2 - 1 Profile 1.nc");
+        assert!(plan(&[], Split::Toolpath, true, None).is_empty());
     }
 
     #[test]
@@ -332,12 +419,11 @@ impl exports::craft::plugin::formats_provider::Guest for Exporter {
         let Some(st) = stored_job()? else {
             return Err(bad("toolpaths", "this design has no toolpaths yet: add one from Cut, Carve or Relief, then export"));
         };
-        // "gcode-files" returns a zip of several files (the slot's output is "files").
-        if entry == "gcode-files" {
-            return zip(&export_job_files(&st, &o)?);
+        if entry != "gcode" {
+            return Err(PluginError::Unsupported(format!("unknown format {entry}")));
         }
-        let text = export_job(&st, &o)?;
-        Ok(text.into_bytes())
+        // The slot's output is "files": a zip, which the app writes into a folder or keeps as is.
+        zip(&export_files(&st, &o)?)
     }
 }
 export!(Exporter);

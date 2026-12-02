@@ -768,6 +768,13 @@ fn toolpath_fields(t: &Toolpath, s: &setup::Setup, values: &Value) -> Value {
         }
     }
     tooldb::form_defaults(t.entry, values, u, &mut o);
+    // The Name field always shows the name the toolpath (and its G-code file) will have.
+    if let Ok(job) = read_job() {
+        let existing: Vec<&str> = job.toolpaths.iter().map(|t| t.name.as_str()).collect();
+        if let Some(n) = form::shown_name(t.entry, values, &existing) {
+            o["name"] = json!({ "default": n });
+        }
+    }
     o
 }
 
