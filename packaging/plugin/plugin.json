@@ -1,7 +1,7 @@
 {
   "id": "carvepath",
   "name": "Carvepath",
-  "version": "0.22.0",
+  "version": "0.23.2",
   "description": "Cut your SolidCraft designs on a CNC router: set up the job and tools, add toolpaths, and export G-code.",
   "capabilities": [
     "commands@0.2",
@@ -1978,6 +1978,183 @@
           "description": "Move the tool being edited to Deleted tools; deleting it there removes it for good",
           "x-solidcraft-icon": "icons/tool-delete.svg",
           "additionalProperties": true
+        },
+        "model_group": false
+      },
+      {
+        "name": "tool-edit",
+        "kind": "command",
+        "effect": "edit",
+        "slots": [],
+        "dialog_hook": false,
+        "input_schema": {
+          "type": "object",
+          "properties": {},
+          "description": "Edit the tool picked (or double-clicked) in the Tool Database list, in a dialog",
+          "x-solidcraft-icon": "icons/tool-edit.svg",
+          "additionalProperties": true
+        },
+        "model_group": false
+      },
+      {
+        "name": "tool-settings",
+        "kind": "command",
+        "effect": "edit",
+        "slots": [],
+        "dialog_hook": true,
+        "input_schema": {
+          "type": "object",
+          "title": "Edit Tool",
+          "description": "A tool's sizes, and its speeds and feeds for the job's material and machine.",
+          "x-solidcraft-icon": "icons/tool-edit.svg",
+          "x-solidcraft-field-order": "declared",
+          "x-solidcraft-sections": "collapsible",
+          "properties": {
+            "name": {
+              "type": "string",
+              "title": "Name",
+              "default": "",
+              "x-solidcraft-section": "Tool"
+            },
+            "type": {
+              "type": "string",
+              "title": "Type",
+              "enum": [
+                "End mill",
+                "Ball nose",
+                "Bull nose",
+                "Tapered ball nose",
+                "V-bit",
+                "Drill",
+                "Thread mill"
+              ],
+              "default": "End mill"
+            },
+            "units": {
+              "$ref": "#/$defs/units",
+              "title": "Units",
+              "description": "Units for this tool's sizes and feeds"
+            },
+            "group": {
+              "type": "string",
+              "title": "Group",
+              "default": "",
+              "description": "The Tool Database group it's listed in (a new name makes a new group)"
+            },
+            "number": {
+              "type": "integer",
+              "title": "Tool number",
+              "default": 0,
+              "minimum": 0,
+              "description": "Its number on this machine, as toolpath forms pick it (T1, T2...)"
+            },
+            "notes": {
+              "type": "string",
+              "title": "Notes",
+              "default": ""
+            },
+            "diameter": {
+              "type": "string",
+              "title": "Diameter",
+              "default": "",
+              "description": "Cutting diameter (V-bit: widest; tapered ball nose: where the taper ends): a number in the tool's units, a fraction (1/4, 1 1/2) or with its unit (6 mm, 1/4 in)",
+              "x-solidcraft-section": "Geometry"
+            },
+            "angle": {
+              "type": "number",
+              "title": "Angle (°)",
+              "default": 90,
+              "description": "Included angle, degrees",
+              "x-solidcraft-visible-when": {
+                "field": "type",
+                "in": [
+                  "V-bit",
+                  "Tapered ball nose"
+                ]
+              }
+            },
+            "tip_diameter": {
+              "type": "string",
+              "title": "Tip diameter",
+              "default": "",
+              "description": "Flat tip diameter",
+              "x-solidcraft-visible-when": {
+                "field": "type",
+                "in": [
+                  "V-bit"
+                ]
+              }
+            },
+            "tip_radius": {
+              "type": "string",
+              "title": "Tip radius",
+              "default": "",
+              "description": "Ball tip radius",
+              "x-solidcraft-visible-when": {
+                "field": "type",
+                "in": [
+                  "Tapered ball nose"
+                ]
+              }
+            },
+            "corner_radius": {
+              "type": "string",
+              "title": "Corner radius",
+              "default": "",
+              "x-solidcraft-visible-when": {
+                "field": "type",
+                "in": [
+                  "Bull nose"
+                ]
+              }
+            },
+            "flutes": {
+              "type": "integer",
+              "title": "Flutes",
+              "default": 2,
+              "minimum": 1
+            },
+            "flute_length": {
+              "type": "string",
+              "title": "Flute length",
+              "default": "",
+              "description": "Cutting length (0: not known)"
+            },
+            "pass_depth": {
+              "type": "string",
+              "title": "Pass depth",
+              "default": "",
+              "description": "Deepest cut per pass",
+              "x-solidcraft-section": "Cutting data"
+            },
+            "stepover": {
+              "type": "number",
+              "title": "Stepover (×D)",
+              "default": 0.4,
+              "minimum": 0,
+              "description": "Step-over, fraction of the diameter"
+            },
+            "rpm": {
+              "type": "number",
+              "title": "Spindle rpm",
+              "default": 18000,
+              "minimum": 0
+            },
+            "feed": {
+              "type": "number",
+              "title": "Feed rate",
+              "default": 1000,
+              "minimum": 0,
+              "description": "Cutting feed, per minute in the tool's units"
+            },
+            "plunge_feed": {
+              "type": "number",
+              "title": "Plunge rate",
+              "default": 300,
+              "minimum": 0,
+              "description": "Plunge feed, per minute in the tool's units"
+            }
+          }
         },
         "model_group": false
       }

@@ -579,6 +579,24 @@ def tool_copy():
     return ic
 
 
+def tool_edit():
+    """An end mill with a pencil across the lower right: its settings being edited."""
+    ic = Icon("Edit tool")
+    _end_mill(ic, 24, 50, 6, 18)
+    d, n = (1 / math.sqrt(2), -1 / math.sqrt(2)), (1 / math.sqrt(2), 1 / math.sqrt(2))
+    at = lambda p, a, b=0.0: (p[0] + d[0] * a + n[0] * b, p[1] + d[1] * a + n[1] * b)
+    tip, w = (33, 59), 4.2
+    body = [at(tip, 8, -w), at(tip, 25, -w), at(tip, 25, w), at(tip, 8, w)]
+    ic.fill(body, A2)
+    ic.fill([at(tip, 25, -w), at(tip, 30, -w), at(tip, 30, w), at(tip, 25, w)], P2)
+    ic.fill([tip, at(tip, 8, -w), at(tip, 8, w)], P1)
+    ic.fill([tip, at(tip, 3, -w * 3 / 8), at(tip, 3, w * 3 / 8)], INK)
+    ic.line([tip, at(tip, 8, -w), at(tip, 30, -w), at(tip, 30, w), at(tip, 8, w)], INK, 2, close=True)
+    ic.line([at(tip, 8, -w), at(tip, 8, w)], INK, 1.6)
+    ic.line([at(tip, 25, -w), at(tip, 25, w)], INK, 1.6)
+    return ic
+
+
 def tool_delete():
     """An end mill with an x badge."""
     ic = Icon("Delete tool")
@@ -739,7 +757,7 @@ ICONS = {
     "chamfer": chamfer, "v-carve-inlay": inlay, "quick-engrave": quick_engrave, "fluting": fluting,
     "prism": prism, "thread-milling": thread_milling, "3d-roughing": roughing_3d,
     "3d-finishing": finishing_3d, "photo-v-carve": photo_v_carve, "toolpaths": toolpaths,
-    "job-setup": job_setup, "tool-database": tool_database, "tool-new": tool_new, "tool-copy": tool_copy, "tool-delete": tool_delete, "material-setup": machine_setup, "family-setup": fam_setup,
+    "job-setup": job_setup, "tool-database": tool_database, "tool-new": tool_new, "tool-copy": tool_copy, "tool-edit": tool_edit, "tool-delete": tool_delete, "material-setup": machine_setup, "family-setup": fam_setup,
     "family-cut": fam_cut, "family-carve": fam_carve, "family-relief": fam_relief,
 }
 

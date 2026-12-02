@@ -2,12 +2,12 @@
 //! and the Tool Database panel.
 
 use crate::craft::plugin::types::{PluginError, Value as UiValue};
-use crate::craft::plugin::{files, ui};
+use crate::craft::plugin::{files, forms, ui};
 use crate::panel::{datum as d, next_rev, row_key, store, stored};
 use carvepath_engine::library::{self, Cutting, Geometry, Group, LibTool, Library, Number};
 use carvepath_engine::ops::{Tool, ToolKind};
 use carvepath_engine::setup;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 /// The folder grant the library file lives in.
@@ -450,37 +450,6 @@ fn refresh(lib: &Library, st: &setup::Setup, sel: Option<&str>) -> Result<(), Pl
         ui::clear_data(PANEL)?;
     }
     store(ROWS_KEY, &i)?;
-    if let Some((g, t)) = sel.and_then(|id| lib.tools().find(|(_, t)| t.id == id)) {
-        let c = t.cutting_for(&material, &machine);
-        let geo = &t.geometry;
-        let f = |k: &str| format!("/tool/{k}");
-        // Sizes and feeds in the tool's own units (the library keeps mm).
-        let u = t.units();
-        let len = |v: f64| UiValue::Text(num_text(shown(v, u, false)));
-        let feed = |v: f64| UiValue::Text(num_text(shown(v, u, true)));
-        let plain = |v: f64| UiValue::Text(num_text(v));
-        data.extend([
-            d(f("name"), UiValue::Text(t.name.clone())),
-            d(f("notes"), UiValue::Text(t.notes.clone())),
-            d(f("group"), UiValue::Text(g.name.clone())),
-            d(f("type"), UiValue::Text(kind_label(geo.kind).into())),
-            d(f("units"), UiValue::Text(units_label(u).into())),
-            d(f("diameter"), len(geo.diameter)),
-            d(f("angle"), plain(geo.angle_deg)),
-            d(f("tip_diameter"), len(geo.tip_diameter)),
-            d(f("tip_radius"), len(geo.tip_radius)),
-            d(f("corner_radius"), len(geo.corner_radius)),
-            d(f("flutes"), plain(geo.flutes as f64)),
-            d(f("flute_length"), len(geo.flute_length)),
-            d(f("pass_depth"), len(c.pass_depth)),
-            d(f("stepover"), plain(c.stepover)),
-            d(f("rpm"), plain(c.rpm)),
-            d(f("feed"), feed(c.feed)),
-            d(f("plunge_feed"), feed(c.plunge_feed)),
-            d(f("chip_load"), UiValue::Number(shown_chip(t.tool_for(&material, &machine).chip_load().unwrap_or(0.0), u))),
-            d(f("number"), UiValue::Text(t.number_on(&machine).map(|n| n.to_string()).unwrap_or_default())),
-        ]);
-    }
     ui::set_data(PANEL, &data)?;
     Ok(())
 }
@@ -496,11 +465,6 @@ fn shown(mm: f64, u: setup::JobUnits, feed: bool) -> f64 {
         (setup::JobUnits::Mm, true) => 1.0,
     };
     (v * k).round() / k
-}
-
-/// A number as the panel shows it: no trailing zeros (6.35, 0.25, 18000).
-fn num_text(v: f64) -> String {
-    format!("{v}")
 }
 
 /// A typed amount: a decimal (0.25, 0,25) or a fraction (1/4, 1 1/4), optionally followed by a
@@ -531,12 +495,6 @@ pub fn parse_amount(text: &str) -> Option<(f64, Option<setup::JobUnits>)> {
         any = true;
     }
     (any && total.is_finite()).then_some((total, unit))
-}
-
-/// Chip load per tooth in `u`: 4 places in inches, 3 in mm.
-fn shown_chip(mm: f64, u: setup::JobUnits) -> f64 {
-    let k = if u == setup::JobUnits::In { 10_000.0 } else { 1000.0 };
-    (mm / u.mm() * k).round() / k
 }
 
 /// A diameter for the tool list: "0.250 in" or "6.000 mm".
@@ -637,19 +595,6 @@ pub fn on_change(p: &Value) -> Result<Value, PluginError> {
             crate::write_setup(&st)?;
             remember_for_forms(&lib, &st)?;
         }
-        (_, field) if field.starts_with("/tool/") => {
-            let id = sel.clone().ok_or_else(|| bad("tool", "the library has no tools yet: use New tool"))?;
-            // The panel sends every keystroke. A value not valid yet (0 on the way to 0.25) is not
-            // saved, and the field keeps what is being typed; leaving the field shows the saved value.
-            let ok = edit_field(&mut lib, &st, &id, &field["/tool/".len()..], value.unwrap_or(Value::Null)).is_ok() && {
-                prune(&mut lib);
-                lib.check().is_ok()
-            };
-            if !ok {
-                return Ok(json!({ "editing": sel, "kept": "not saved until it is a valid value" }));
-            }
-            write(&lib)?;
-        }
         _ => {}
     }
     refresh(&lib, &st, sel.as_deref())?;
@@ -747,8 +692,169 @@ fn take(lib: &mut Library, id: &str) -> Option<LibTool> {
     None
 }
 
+// ------------------------------------------------------------ Edit Tool ----
+
+/// The Edit Tool dialog's entry.
+pub const EDIT_FORM: &str = "tool-settings";
+/// Per-user: the tool the Edit Tool dialog is editing, as it was when the dialog opened. The
+/// dialog's hook can't read the library file, so it fills the fields in from this; Apply saves
+/// only the fields that differ from it.
+const EDITING_KEY: &str = "editing-tool";
+
+#[derive(Clone, Serialize, Deserialize)]
+struct Editing {
+    tool: LibTool,
+    group: String,
+    material: String,
+    machine: String,
+}
+
+/// Whether an entry was run from a panel (a button or a double-click), where it may open a dialog.
+/// A script can't: the app refuses the dialog and ends the run.
+fn from_panel(p: &Value) -> bool {
+    p.get("panel").is_some()
+}
+
+/// Make `id` the tool Edit Tool edits, and open the dialog on it when `show`.
+fn open_editor(lib: &Library, st: &setup::Setup, id: &str, show: bool) -> Result<(), PluginError> {
+    let (material, machine) = context(lib, st);
+    let (g, t) = lib.tools().find(|(_, t)| t.id == id).ok_or_else(|| bad("tool", "that tool is no longer in the library"))?;
+    store(EDITING_KEY, &Editing { tool: t.clone(), group: g.name.clone(), material, machine })?;
+    if show {
+        // Units set from the start: the hook fills the sizes in once the dialog opens, and in the
+        // Units the dialog shows then. A default it sets later doesn't run the hook again, so an
+        // inch tool opened on the form's mm default would show its sizes in mm.
+        forms::open(EDIT_FORM, &json!({ "units": crate::form::word(t.units()) }).to_string())?;
+    }
+    Ok(())
+}
+
+/// Edit: the double-clicked tool, else the one picked in the list.
+pub fn edit(p: &Value) -> Result<Value, PluginError> {
+    if crate::in_preview() {
+        return Ok(json!({ "note": "opens the picked tool's settings" }));
+    }
+    let lib = read()?;
+    let st = crate::read_setup()?;
+    let clicked = p["row"].as_str().map(|r| row_key(r).to_string()).filter(|k| lib.tools().any(|(_, t)| &t.id == k));
+    let id = clicked.or_else(|| picked(&lib)).ok_or_else(|| bad("tool", "the library has no tools yet: use New tool"))?;
+    set_selected(&id)?;
+    refresh(&lib, &st, Some(&id))?;
+    open_editor(&lib, &st, &id, from_panel(p))?;
+    if !from_panel(p) {
+        return Ok(json!({ "editing": id, "note": format!("Edit Tool opens from the panel; from a script, run {EDIT_FORM} with the fields to change") }));
+    }
+    Ok(json!({ "editing": id }))
+}
+
+/// The dialog's fields as it shows them for `e` with sizes and feeds in `u`.
+fn editor_fields(e: &Editing, u: setup::JobUnits) -> Vec<(&'static str, Value)> {
+    let t = &e.tool;
+    let g = &t.geometry;
+    let c = t.cutting_for(&e.material, &e.machine);
+    let len = |mm: f64| json!(crate::form::length_text(mm, u));
+    let feed = |mm: f64| json!(shown(mm, u, true));
+    vec![
+        ("name", json!(t.name)),
+        ("type", json!(kind_label(g.kind))),
+        ("group", json!(e.group)),
+        ("number", json!(t.number_on(&e.machine).unwrap_or(0))),
+        ("notes", json!(t.notes)),
+        ("diameter", len(g.diameter)),
+        ("angle", json!(g.angle_deg)),
+        ("tip_diameter", len(g.tip_diameter)),
+        ("tip_radius", len(g.tip_radius)),
+        ("corner_radius", len(g.corner_radius)),
+        ("flutes", json!(g.flutes)),
+        ("flute_length", len(g.flute_length)),
+        ("pass_depth", len(c.pass_depth)),
+        ("stepover", json!(c.stepover)),
+        ("rpm", json!(c.rpm)),
+        ("feed", feed(c.feed)),
+        ("plunge_feed", feed(c.plunge_feed)),
+    ]
+}
+
+/// The units the dialog shows sizes and feeds in: as picked, else the tool's own.
+fn editor_units(values: &Value, e: &Editing) -> setup::JobUnits {
+    crate::form::choice(values, "units", &crate::form::word(e.tool.units()), "mm, in").unwrap_or_else(|_| e.tool.units())
+}
+
+/// The Edit Tool dialog's hook: the tool's values in the units picked (so switching Units converts
+/// every size still showing the tool's value), and its chip load as feed, speed and flutes change.
+pub fn editor_hook(values: &Value) -> Value {
+    let Some(e) = stored::<Editing>(EDITING_KEY) else { return json!({}) };
+    let u = editor_units(values, &e);
+    let mut o = json!({});
+    for (k, v) in editor_fields(&e, u) {
+        o[k] = json!({ "default": v });
+    }
+    o["units"] = json!({ "default": crate::form::word(e.tool.units()) });
+    o["number"]["hint"] = json!(format!("On {} (0: none)", e.machine));
+    o["pass_depth"]["hint"] = json!(format!("Cutting data for {} on {}", e.material, e.machine));
+    let shown_now = |k: &str, d: f64| values.get(k).and_then(Value::as_f64).unwrap_or(d);
+    let c = e.tool.cutting_for(&e.material, &e.machine);
+    let feed = shown_now("feed", shown(c.feed, u, true));
+    let rpm = shown_now("rpm", c.rpm);
+    let flutes = shown_now("flutes", f64::from(e.tool.geometry.flutes));
+    if feed > 0.0 && rpm > 0.0 && flutes >= 1.0 {
+        let chip = feed / (rpm * flutes.round());
+        let places = if u == setup::JobUnits::In { 10_000.0 } else { 1000.0 };
+        o["feed"]["hint"] = json!(format!("Chip load {} {} per tooth", (chip * places).round() / places, crate::form::word(u)));
+    }
+    o
+}
+
+/// Whether a submitted value is the one the dialog showed.
+fn same(a: &Value, b: &Value) -> bool {
+    match (a.as_f64(), b.as_f64()) {
+        (Some(x), Some(y)) => (x - y).abs() < 1e-9,
+        _ => a.as_str().map(str::trim) == b.as_str().map(str::trim),
+    }
+}
+
+/// Apply in the Edit Tool dialog: save the fields that differ from what it showed, so a size left
+/// alone keeps its exact value even when shown rounded in other units.
+pub fn apply_edit(p: &Value) -> Result<Value, PluginError> {
+    // The dialog's Preview runs this without folder grants, on a copy of the design. A tool's
+    // settings change the library, not the design, so there is nothing to preview.
+    if crate::in_preview() {
+        return Ok(json!({ "note": "a tool's settings change the Tool Database, not the design: Apply saves them" }));
+    }
+    let e: Editing = stored(EDITING_KEY).ok_or_else(|| bad("tool", "open a tool with Edit in the Tool Database first"))?;
+    let mut lib = read()?;
+    let st = crate::read_setup()?;
+    let id = e.tool.id.clone();
+    if !lib.tools().any(|(_, t)| t.id == id) {
+        return Err(bad("tool", format!("{} is no longer in the Tool Database", e.tool.name)));
+    }
+    let was = e.tool.units();
+    let u = editor_units(p, &e);
+    let mut changed: Vec<&str> = Vec::new();
+    // Units first: the sizes typed after it are read in them.
+    if u != was {
+        edit_field(&mut lib, &st, &id, "units", json!(units_label(u)))?;
+        changed.push("units");
+    }
+    for (k, v) in editor_fields(&e, u) {
+        // A field the dialog hid (an angle on an end mill) isn't sent: it stays as it is.
+        if let Some(new) = p.get(k).filter(|new| !same(new, &v)) {
+            edit_field(&mut lib, &st, &id, k, new.clone())?;
+            changed.push(k);
+        }
+    }
+    prune(&mut lib);
+    let name = lib.tools().find(|(_, t)| t.id == id).map(|(_, t)| t.name.clone()).unwrap_or_default();
+    if !changed.is_empty() {
+        write(&lib)?;
+    }
+    set_selected(&id)?;
+    refresh(&lib, &st, Some(&id))?;
+    Ok(json!({ "tool": name, "changed": changed }))
+}
+
 /// The panel's buttons (also on the ribbon): New tool, Copy and Delete, on the tool being edited.
-pub fn action(entry: &str) -> Result<Value, PluginError> {
+pub fn action(entry: &str, p: &Value) -> Result<Value, PluginError> {
     let mut lib = read()?;
     let st = crate::read_setup()?;
     let (material, machine) = context(&lib, &st);
@@ -827,5 +933,53 @@ pub fn action(entry: &str) -> Result<Value, PluginError> {
     }
     refresh(&lib, &st, sel.as_deref())?;
     ui::show_panel(PANEL, true)?;
+    // From the panel, a new tool or a copy opens straight in Edit Tool.
+    if let Some(s) = sel.as_deref().filter(|_| matches!(entry, "tool-new" | "tool-copy")) {
+        open_editor(&lib, &st, s, from_panel(p))?;
+    }
     Ok(json!({ "note": note }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn editing(name: &str, diameter: f64) -> Editing {
+        let tool = LibTool { id: "t1".into(), name: name.into(), geometry: Geometry { diameter, ..Geometry::default() }, ..LibTool::default() };
+        Editing { tool, group: "My tools".into(), material: "MDF".into(), machine: "My router".into() }
+    }
+
+    #[test]
+    fn the_edit_dialog_fills_in_only_fields_its_form_declares() {
+        // A hook reply naming a field the form doesn't have is ignored whole by the app.
+        let manifest: Value = serde_json::from_str(include_str!("../../../packaging/plugin/plugin.json")).unwrap_or(Value::Null);
+        let entry = manifest["runtime"]["entries"].as_array().and_then(|a| a.iter().find(|e| e["name"] == EDIT_FORM)).cloned().unwrap_or(Value::Null);
+        let declared: Vec<&str> = entry["input_schema"]["properties"].as_object().map(|o| o.keys().map(String::as_str).collect()).unwrap_or_default();
+        assert!(!declared.is_empty(), "{EDIT_FORM} is in the manifest");
+        let shown: Vec<&str> = editor_fields(&editing("1/4 in end mill", 6.35), setup::JobUnits::In).iter().map(|(k, _)| *k).collect();
+        for k in &shown {
+            assert!(declared.contains(k), "{k} is declared");
+        }
+        for k in &declared {
+            assert!(*k == "units" || shown.contains(k), "{k} is filled in");
+        }
+    }
+
+    #[test]
+    fn the_edit_dialog_shows_sizes_in_the_units_picked() {
+        let e = editing("1/4 in end mill", 6.35);
+        let field = |u, k: &str| editor_fields(&e, u).into_iter().find(|(f, _)| *f == k).map(|(_, v)| v);
+        assert_eq!(field(setup::JobUnits::In, "diameter"), Some(json!("1/4 in")));
+        assert_eq!(field(setup::JobUnits::Mm, "diameter"), Some(json!("6.35 mm")));
+        assert_eq!(field(setup::JobUnits::In, "type"), Some(json!("End mill")));
+        assert_eq!(field(setup::JobUnits::In, "group"), Some(json!("My tools")));
+    }
+
+    #[test]
+    fn a_value_left_as_shown_is_unchanged() {
+        assert!(same(&json!("1/4 in"), &json!(" 1/4 in ")));
+        assert!(same(&json!(18000), &json!(18000.0)));
+        assert!(!same(&json!("0.25 in"), &json!("1/4 in")), "retyped: read again, to the same size");
+        assert!(!same(&json!(2), &json!(3)));
+    }
 }

@@ -779,6 +779,7 @@ impl exports::craft::plugin::dialog_provider::Guest for Plugin {
         let out = match (entry.as_str(), form::toolpath(&entry)) {
             ("job-setup", _) => job_setup_fields(&s, &values),
             ("material-setup", _) => machine_setup_fields(&s),
+            (tooldb::EDIT_FORM, _) => tooldb::editor_hook(&values),
             (_, Some(t)) => toolpath_fields(t, &s, &values),
             _ => json!({}),
         };
@@ -836,7 +837,9 @@ impl exports::craft::plugin::entry::Guest for Plugin {
             // The ribbon button opens the panel; the panel's own events come back here too.
             "tool-database" if p.get("panel").is_some() => tooldb::on_change(&p)?,
             "tool-database" => tooldb::open()?,
-            "tool-new" | "tool-copy" | "tool-delete" => tooldb::action(&entry)?,
+            "tool-new" | "tool-copy" | "tool-delete" => tooldb::action(&entry, &p)?,
+            "tool-edit" => tooldb::edit(&p)?,
+            tooldb::EDIT_FORM => tooldb::apply_edit(&p)?,
             "material-setup" | "machine-setup" => material_setup(&p)?,
             other => return Err(PluginError::Unsupported(format!("unknown entry {other}"))),
         };
