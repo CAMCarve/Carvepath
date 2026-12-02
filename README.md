@@ -52,18 +52,22 @@ that dry run returns. Image toolpaths read images from one folder you grant at i
 `images`.
 
 The commands appear as buttons in the Model tab's Plugins group. Export the program with
-**File › Export › Carvepath G-code**. Its dialog has three optional fields: **Toolpaths**
-(names, comma-separated; empty writes them all), **Tool** (one tool's toolpaths only, by number
-such as 2 or T2, for a file per tool) and **Side** (double-sided jobs). Clearances, feeds and the
-post come from the Job and Machine Setup and each toolpath; a design with no toolpaths can't
-be exported.
+**File › Export › Export G-code**, into a folder or a .zip. Each file is named after its
+toolpaths, as named when they were made ("Profile 1", unless you gave another name). The dialog's
+**Files** choice says how the toolpaths are split:
 
-For a machine without a tool changer, **File › Export › Carvepath G-code, a file per tool** (SolidCraft
-0.52 or later) writes one complete program for each run of a tool in cutting order, into a folder or a
-.zip: `1 T2 1-4 in end mill.nc`, `2 T1 1-8 in end mill.nc`, and so on (a tool used again after another
-gets a file of its own, so the order in the Toolpaths list is kept). A double-sided job gets a set for
-each side (`side 1 - 1 ...`, `side 2 - 1 ...`). Each file starts the spindle and pauses for you to
-confirm, as a single file does.
+- **One per toolpath** (the default): `1 Profile 1.nc`, `2 Pocket 1.nc`, ...
+- **One per tool change**: a file for each run of one tool in cutting order, named after the
+  toolpaths in it: `1 Profile 1 + Pocket 1.nc`, `2 Profile 2.nc`.
+- **One for the whole job**, pausing at each tool change, named by **File name** (empty: the
+  design's name).
+
+**Number in cutting order** (on by default) starts each name with its place in the order, so a
+folder lists the files in running order. **Toolpaths** (names, comma-separated; empty: all) limits
+what is written. A double-sided job gets a set of files for each side (`side 1 - ...`,
+`side 2 - ...`). Each file starts the spindle and pauses for you to confirm. Clearances, feeds and
+the post come from the Job and Machine Setup and each toolpath; a design with no toolpaths can't
+be exported.
 
 ## Job and machine setup
 

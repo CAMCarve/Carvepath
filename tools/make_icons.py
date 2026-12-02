@@ -607,7 +607,7 @@ def tool_delete():
 
 def gcode():
     """A page of G-code with a send-out arrow: the program written for the machine."""
-    ic = Icon("Carvepath G-code")
+    ic = Icon("Export G-code")
     page = [(10, 4), (38, 4), (48, 14), (48, 60), (10, 60)]
     ic.fill(page, P1)
     ic.fill([(38, 4), (38, 14), (48, 14)], P2)

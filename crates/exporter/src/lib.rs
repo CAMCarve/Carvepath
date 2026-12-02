@@ -1,4 +1,4 @@
-//! SolidCraft exporter: "Carvepath G-code", into a folder or a .zip.
+//! SolidCraft exporter: "Export G-code", into a folder or a .zip.
 //! Writes the design's Carvepath toolpaths, recomputed from their sketches and models as they are
 //! now, as GRBL-style G-code in the machine's coordinates (from the Job and Machine Setup): a file
 //! per toolpath, per run of a tool, or one for the whole job, each named after its toolpaths.

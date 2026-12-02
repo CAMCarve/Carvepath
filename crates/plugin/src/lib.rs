@@ -1,7 +1,7 @@
 //! SolidCraft "Carvepath" plugin: CNC router toolpaths kept as a list in the
 //! design (its metadata), computed by carvepath-engine. Each toolpath command saves
 //! (or replaces, by name) one toolpath and draws a preview of it; the
-//! "Carvepath G-code" exporter writes the whole list.
+//! "Export G-code" exporter writes the whole list.
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo))]
 
 wit_bindgen::generate!({ world: "carvepath", path: "../../wit" });

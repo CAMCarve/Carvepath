@@ -1,7 +1,7 @@
 {
   "id": "carvepath-gcode",
-  "name": "Carvepath G-code",
-  "version": "0.17.1",
+  "name": "Export G-code",
+  "version": "0.17.2",
   "description": "Write this design's Carvepath toolpaths as G-code for your CNC router, into a folder: a file per toolpath, per tool, or one for the whole job.",
   "capabilities": [
     "formats@0.2",
@@ -33,7 +33,7 @@
         "name": "gcode",
         "kind": "exporter",
         "effect": "read",
-        "label": "Carvepath G-code",
+        "label": "Export G-code",
         "extensions": [
           "nc",
           "gcode"
