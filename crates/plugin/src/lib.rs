@@ -780,6 +780,7 @@ impl exports::craft::plugin::dialog_provider::Guest for Plugin {
             ("job-setup", _) => job_setup_fields(&s, &values),
             ("material-setup", _) => machine_setup_fields(&s),
             (tooldb::EDIT_FORM, _) => tooldb::editor_hook(&values),
+            (tooldb::LOAD_FORM, _) => tooldb::load_hook(&s, &values),
             (_, Some(t)) => toolpath_fields(t, &s, &values),
             _ => json!({}),
         };
@@ -824,6 +825,9 @@ impl exports::craft::plugin::entry::Guest for Plugin {
             let out = save(t, &p, &filled)?;
             // Whatever changed the toolpaths or the setup shows in the Toolpaths panel.
             toolpaths_panel::refresh_quietly();
+            if !in_preview() {
+                tooldb::sync_panel_quietly();
+            }
             return Ok(out.to_string());
         }
         let out = match entry.as_str() {
@@ -834,7 +838,9 @@ impl exports::craft::plugin::entry::Guest for Plugin {
             "toolpath-up" | "toolpath-down" | "toolpath-delete" => toolpaths_panel::action(&entry)?,
             "toolpath-edit" => toolpaths_panel::edit(&p)?,
             "job-setup" => job_setup(&p)?,
-            // The ribbon button opens the panel; the panel's own events come back here too.
+            // Setup › Tool Database loads a tool database for the design and shows the panel.
+            tooldb::LOAD_FORM => tooldb::load(&p)?,
+            // The panel's own events; a script's call shows the panel.
             "tool-database" if p.get("panel").is_some() => tooldb::on_change(&p)?,
             "tool-database" => tooldb::open()?,
             "tool-new" | "tool-copy" | "tool-delete" => tooldb::action(&entry, &p)?,
@@ -845,6 +851,13 @@ impl exports::craft::plugin::entry::Guest for Plugin {
         };
         if matches!(entry.as_str(), "toolpaths-manage" | "job-setup" | "material-setup" | "machine-setup") {
             toolpaths_panel::refresh_quietly();
+        }
+        // The Tool Database panel shows the design's own database, and only once one is loaded
+        // for it: other commands bring it up to date, or hide it. (The app shows every declared
+        // panel from the start; a plugin can't keep one hidden until it runs.)
+        let tool_db = matches!(entry.as_str(), "tool-database" | tooldb::LOAD_FORM | tooldb::EDIT_FORM | "tool-new" | "tool-copy" | "tool-delete" | "tool-edit");
+        if !tool_db && !in_preview() {
+            tooldb::sync_panel_quietly();
         }
         Ok(out.to_string())
     }

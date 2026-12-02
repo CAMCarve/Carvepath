@@ -1,7 +1,7 @@
 {
   "id": "carvepath",
   "name": "Carvepath",
-  "version": "0.23.2",
+  "version": "0.24.1",
   "description": "Cut your SolidCraft designs on a CNC router: set up the job and tools, add toolpaths, and export G-code.",
   "capabilities": [
     "commands@0.2",
@@ -1913,17 +1913,9 @@
         "dialog_hook": false
       },
       {
-        "name": "tool-database",
+        "name": "tool-library",
         "kind": "command",
         "effect": "edit",
-        "input_schema": {
-          "type": "object",
-          "properties": {},
-          "description": "Open the Tool Database panel",
-          "x-solidcraft-icon": "icons/tool-database.svg",
-          "x-solidcraft-field-order": "declared",
-          "additionalProperties": true
-        },
         "slots": [
           {
             "kind": "ribbon",
@@ -1934,6 +1926,51 @@
             "name": "Tool Database"
           }
         ],
+        "dialog_hook": true,
+        "input_schema": {
+          "type": "object",
+          "title": "Tool Database",
+          "description": "Load a tool database for this design: open one in the tool library folder, or start a new one.",
+          "x-solidcraft-icon": "icons/tool-database.svg",
+          "x-solidcraft-field-order": "declared",
+          "properties": {
+            "action": {
+              "type": "string",
+              "title": "Load",
+              "default": "open",
+              "oneOf": [
+                {
+                  "const": "open",
+                  "title": "Open a database in the tool library"
+                },
+                {
+                  "const": "new",
+                  "title": "New, from the starter set"
+                }
+              ]
+            },
+            "name": {
+              "type": "string",
+              "title": "Database",
+              "default": "",
+              "description": "Its name in the tool library folder: the file, without .json. To use a database from elsewhere, copy its file into that folder first"
+            }
+          }
+        }
+      },
+      {
+        "name": "tool-database",
+        "kind": "command",
+        "effect": "edit",
+        "input_schema": {
+          "type": "object",
+          "properties": {},
+          "description": "Show the Tool Database panel with this design's tool database",
+          "x-solidcraft-icon": "icons/tool-database.svg",
+          "x-solidcraft-field-order": "declared",
+          "additionalProperties": true
+        },
+        "slots": [],
         "dialog_hook": false
       },
       {
@@ -2166,7 +2203,7 @@
         "entries": [
           "job-setup",
           "material-setup",
-          "tool-database"
+          "tool-library"
         ]
       },
       {

@@ -368,6 +368,10 @@ pub struct Setup {
     pub material_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub machine_name: Option<String>,
+    /// The tool database the job's tools come from: a file's name in the tool library folder,
+    /// without `.json`. None until one is loaded for the design.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub library: Option<String>,
     /// The 3D model's thickness as last read by a 3D toolpath, mm: shown in the Job Setup.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_thickness: Option<f64>,

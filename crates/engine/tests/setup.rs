@@ -47,7 +47,7 @@ fn without_a_setup_the_program_is_unchanged_but_for_the_spindle_pause() {
 fn machine_setup_writes_home_units_tool_changes_and_spindle_wait() {
     let job = JobSetup { thickness: 10.0, z_zero: ZZero::Bed, ..JobSetup::default() };
     let machine = MachineSetup { safe_z: 6.0, home_x: 0.0, home_y: 0.0, home_z: 25.4, units: Units::Inch, tool_change: ToolChange::M6, spindle_delay_s: 3.0, ..MachineSetup::default() };
-    let post = Post::from_setup(&Setup { job: Some(job), machine: Some(machine), model_thickness: None, material_name: None, machine_name: None }, 5.0);
+    let post = Post::from_setup(&Setup { job: Some(job), machine: Some(machine), model_thickness: None, material_name: None, machine_name: None, library: None }, 5.0);
     assert_eq!(post.safe_z, 16.0);
     let mut a = op("A", &[[25.4, 50.8, -2.54]]);
     let b = Operation { tool: Tool { kind: ToolKind::VBit, angle_deg: 60.0, ..Tool::default() }, ..op("B", &[[0.0, 0.0, -1.0]]) };
@@ -67,7 +67,7 @@ fn machine_setup_writes_home_units_tool_changes_and_spindle_wait() {
 
 #[test]
 fn setup_is_found_in_a_large_reply_without_parsing_all_of_it() {
-    let s = Setup { job: Some(JobSetup { width: 123.0, ..JobSetup::default() }), machine: None, model_thickness: None, material_name: None, machine_name: None };
+    let s = Setup { job: Some(JobSetup { width: 123.0, ..JobSetup::default() }), machine: None, model_thickness: None, material_name: None, machine_name: None, library: None };
     let reply = serde_json::json!({ "metadata": { "org.carvepath.images-1-0": { "z": "x".repeat(100_000) }, setup::METADATA_KEY: s } }).to_string();
     assert_eq!(setup::stored_in_reply(&reply), s);
     assert_eq!(setup::stored_in_reply("{}"), Setup::default());
@@ -99,7 +99,7 @@ fn side_two_is_mirrored_for_the_flip_and_zeroed_on_the_right_face() {
     assert_eq!(cut(&JobSetup { z_zero: ZZero::Bed, ..j }, Side::Two)[2], 8.0);
     // Single-sided jobs ignore zero_same_side.
     assert_eq!(JobSetup { job_type: JobType::SingleSided, ..same }.z_shift_for(Side::Two), 0.0);
-    let post = Post::for_side(&Setup { job: Some(same), machine: None, model_thickness: None, material_name: None, machine_name: None }, 5.0, Side::Two);
+    let post = Post::for_side(&Setup { job: Some(same), machine: None, model_thickness: None, material_name: None, machine_name: None, library: None }, 5.0, Side::Two);
     assert_eq!((post.safe_z, post.surface_z), (15.0, 10.0));
 }
 
@@ -115,7 +115,7 @@ fn older_setups_read_with_the_new_fields_defaulted() {
 fn plunge_gap_rapids_down_before_feeding_in() {
     use carvepath_engine::setup::ModelPosition;
     let m = MachineSetup { safe_z: 10.0, plunge_gap: Some(2.0), ..MachineSetup::default() };
-    let post = Post::from_setup(&Setup { job: Some(JobSetup { thickness: 12.0, z_zero: ZZero::Bed, ..JobSetup::default() }), machine: Some(m), model_thickness: None, material_name: None, machine_name: None }, 5.0);
+    let post = Post::from_setup(&Setup { job: Some(JobSetup { thickness: 12.0, z_zero: ZZero::Bed, ..JobSetup::default() }), machine: Some(m), model_thickness: None, material_name: None, machine_name: None, library: None }, 5.0);
     assert_eq!((post.safe_z, post.plunge_z), (22.0, Some(14.0)));
     let mut ops = vec![op("A", &[[1.0, 1.0, -3.0], [2.0, 1.0, -3.0]])];
     setup::place(&mut ops, &JobSetup { thickness: 12.0, z_zero: ZZero::Bed, ..JobSetup::default() });

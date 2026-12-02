@@ -22,13 +22,43 @@ fn bad(field: &str, reason: impl Into<String>) -> PluginError {
 
 // ------------------------------------------------------------------ file ----
 
-/// The library file in the granted folder; None when there is none yet. Any other failure is an
-/// error, never an empty library: the next change would write that over the person's tools.
-fn on_file() -> Result<Option<Library>, PluginError> {
-    match files::read_file(GRANT, library::FILE_NAME) {
+/// The tool database made first, and the one a design uses until one is loaded for it.
+pub const DEFAULT_LIBRARY: &str = "carvepath-tools";
+/// Per-user: the tool database loaded last, for designs with none of their own yet.
+const LAST_KEY: &str = "last-library";
+/// Per-user: the tool databases opened or made so far. The library folder can't be
+/// listed, so this is what the Tool Database dialog's hint names.
+const KNOWN_KEY: &str = "known-libraries";
+
+/// A tool database's file in the library folder.
+fn file_name(name: &str) -> String {
+    format!("{name}.json")
+}
+
+/// A database name as typed: its file's name in the library folder, without `.json`.
+pub fn library_name(typed: &str) -> Result<String, PluginError> {
+    let t = typed.trim();
+    let n = t.strip_suffix(".json").or_else(|| t.strip_suffix(".JSON")).unwrap_or(t).trim();
+    let plain = n.chars().all(|c| c.is_alphanumeric() || " -_.()".contains(c));
+    if n.is_empty() || n.chars().count() > 64 || !plain || n.starts_with('.') {
+        return Err(bad("name", "a tool database's name is letters, numbers, spaces and - _ . ( ), up to 64 characters"));
+    }
+    Ok(n.to_string())
+}
+
+/// The design's tool database: its own, else the one loaded last, else the default.
+pub fn current(st: &setup::Setup) -> String {
+    st.library.clone().or_else(|| stored(LAST_KEY)).unwrap_or_else(|| DEFAULT_LIBRARY.into())
+}
+
+/// A tool database in the granted folder; None when there is no such file. Any other failure is
+/// an error, never an empty library: the next change would write that over the person's tools.
+fn on_file(name: &str) -> Result<Option<Library>, PluginError> {
+    let file = file_name(name);
+    match files::read_file(GRANT, &file) {
         Ok(bytes) => {
-            let text = String::from_utf8(bytes).map_err(|_| bad("library", format!("{} isn't UTF-8 text, so it can't be read; fix or move it", library::FILE_NAME)))?;
-            Library::parse(&text).map(Some).map_err(|e| bad("library", e))
+            let text = String::from_utf8(bytes).map_err(|_| bad("library", format!("{file} isn't UTF-8 text, so it can't be read; fix or move it")))?;
+            Library::parse(&text).map(Some).map_err(|e| bad("library", format!("{file}: {e}")))
         }
         // The host's answer for a file that isn't there.
         Err(PluginError::InvalidInput(f)) if f.field == "path" => Ok(None),
@@ -37,15 +67,29 @@ fn on_file() -> Result<Option<Library>, PluginError> {
     }
 }
 
-/// The library: the file in the granted folder, or the starter set when there is none yet.
-pub fn read() -> Result<Library, PluginError> {
-    Ok(on_file()?.unwrap_or_else(library::starter))
+/// A tool database by name: its file, or the starter set for the default before it is made.
+fn read_named(name: &str) -> Result<Library, PluginError> {
+    match on_file(name)? {
+        Some(lib) => Ok(lib),
+        None if name == DEFAULT_LIBRARY => Ok(library::starter()),
+        None => Err(bad("library", format!("there's no tool database {name} ({}) in the tool library folder: load another with Setup › Tool Database", file_name(name)))),
+    }
 }
 
-pub fn write(lib: &Library) -> Result<(), PluginError> {
+/// The design's tool database.
+pub fn read() -> Result<Library, PluginError> {
+    read_named(&current(&crate::read_setup()?))
+}
+
+fn write_named(name: &str, lib: &Library) -> Result<(), PluginError> {
     lib.check().map_err(|e| bad("library", e))?;
-    files::write_file(GRANT, library::FILE_NAME, lib.to_text().as_bytes())?;
+    files::write_file(GRANT, &file_name(name), lib.to_text().as_bytes())
+}
+
+/// Save the design's tool database.
+pub fn write(lib: &Library) -> Result<(), PluginError> {
     let st = crate::read_setup()?;
+    write_named(&current(&st), lib)?;
     remember_for_forms(lib, &st)
 }
 
@@ -66,7 +110,7 @@ pub fn remember_for_forms(lib: &Library, st: &setup::Setup) -> Result<(), Plugin
         }
         tools.push(v);
     }
-    store(FORMS_KEY, &json!({ "material": material, "machine": machine, "tools": tools }))
+    store(FORMS_KEY, &json!({ "library": current(st), "material": material, "machine": machine, "tools": tools }))
 }
 
 fn remembered() -> Option<Value> {
@@ -512,29 +556,118 @@ fn units_label(u: setup::JobUnits) -> &'static str {
     }
 }
 
-/// Open the Tool Database panel. The library file is written the first time, from the starter set.
+/// Show the Tool Database panel with the design's tool database (scripts; the ribbon's Tool
+/// Database is `load`). The default database is written the first time, from the starter set.
 pub fn open() -> Result<Value, PluginError> {
-    // The ribbon's dialog previews this run without folder grants: there is nothing to preview.
     if crate::in_preview() {
         return Ok(json!({ "note": "opens the Tool Database panel" }));
     }
-    let lib = match on_file()? {
-        Some(lib) => lib,
-        None => {
-            let lib = library::starter();
-            write(&lib)?;
-            lib
-        }
-    };
     let st = crate::read_setup()?;
-    remember_for_forms(&lib, &st)?;
-    let sel = picked(&lib);
+    let name = current(&st);
+    let lib = read_named(&name)?;
+    if on_file(&name)?.is_none() {
+        write_named(&name, &lib)?;
+    }
+    show(&lib, &st, &name)
+}
+
+/// Fill in the panel from `lib` and show it.
+fn show(lib: &Library, st: &setup::Setup, name: &str) -> Result<Value, PluginError> {
+    remember_for_forms(lib, st)?;
+    let sel = picked(lib);
     if let Some(s) = &sel {
         set_selected(s)?;
     }
-    refresh(&lib, &st, sel.as_deref())?;
+    refresh(lib, st, sel.as_deref())?;
     ui::show_panel(PANEL, true)?;
-    Ok(json!({ "library": library::FILE_NAME, "tools": lib.tools().count(), "materials": lib.materials, "machines": lib.machines }))
+    Ok(json!({ "library": name, "file": file_name(name), "tools": lib.tools().count(), "materials": lib.materials, "machines": lib.machines }))
+}
+
+/// The Tool Database dialog's entry (Setup › Tool Database).
+pub const LOAD_FORM: &str = "tool-library";
+
+/// Setup › Tool Database: load a tool database for this design and show it in the panel: open one
+/// in the tool library folder, or make a new one there from the starter set. (Importing from another
+/// folder needs `folders@0.1`, which the app doesn't link for plugins with panels.)
+pub fn load(p: &Value) -> Result<Value, PluginError> {
+    if crate::in_preview() {
+        return Ok(json!({ "note": "loads a tool database for this design: Apply loads it" }));
+    }
+    let mut st = crate::read_setup()?;
+    let action = crate::form::text(p, "action").unwrap_or("open");
+    let typed = crate::form::text(p, "name");
+    let (name, lib, note) = match action {
+        "open" => {
+            let name = library_name(typed.map_or_else(|| current(&st), String::from).as_str())?;
+            let lib = read_named(&name)?;
+            if on_file(&name)?.is_none() {
+                write_named(&name, &lib)?;
+            }
+            (name.clone(), lib, format!("opened {name}"))
+        }
+        "new" => {
+            let name = library_name(typed.ok_or_else(|| bad("name", "name the new tool database"))?)?;
+            if on_file(&name)?.is_some() {
+                return Err(bad("name", format!("the tool library folder already has {name}: open it, or give the new one another name")));
+            }
+            let lib = library::starter();
+            write_named(&name, &lib)?;
+            (name.clone(), lib, format!("made {name} from the starter set"))
+        }
+        other => return Err(bad("action", format!("unknown action {other}: open or new"))),
+    };
+    st.library = Some(name.clone());
+    crate::write_setup(&st)?;
+    store(LAST_KEY, &name)?;
+    // The databases loaded before, less any whose file has gone, for the dialog's hint.
+    let mut known: Vec<String> = stored(KNOWN_KEY).unwrap_or_default();
+    known.retain(|k| *k != name && matches!(on_file(k), Ok(Some(_))));
+    known.push(name.clone());
+    known.sort_by_key(|k| k.to_lowercase());
+    store(KNOWN_KEY, &known)?;
+    let mut out = show(&lib, &st, &name)?;
+    out["note"] = json!(note);
+    Ok(out)
+}
+
+/// The Tool Database dialog's hook: the design's database by default, and which ones there are.
+pub fn load_hook(st: &setup::Setup, values: &Value) -> Value {
+    let known: Vec<String> = stored(KNOWN_KEY).unwrap_or_default();
+    let last: Option<String> = stored(LAST_KEY);
+    load_fields(st, values, &known, last)
+}
+
+/// `load_hook`, given the databases loaded before and the last of them.
+fn load_fields(st: &setup::Setup, values: &Value, known: &[String], last: Option<String>) -> Value {
+    let mut o = json!({});
+    let action = crate::form::text(values, "action").unwrap_or("open");
+    let default = match action {
+        "new" => String::new(),
+        _ => st.library.clone().or(last).unwrap_or_else(|| DEFAULT_LIBRARY.into()),
+    };
+    o["name"] = json!({ "default": default });
+    let uses = match &st.library {
+        Some(n) => format!("This design uses {n}."),
+        None => "This design has no tool database yet.".to_string(),
+    };
+    let listed = if known.is_empty() { String::new() } else { format!(" Loaded before: {}.", known.join(", ")) };
+    o["name"]["hint"] = json!(format!("{uses}{listed}"));
+    o
+}
+
+/// After another Carvepath command: show the design's tool database in the panel, or hide the
+/// panel when none is loaded for the design. Never fails the command.
+pub fn sync_panel_quietly() {
+    let Ok(st) = crate::read_setup() else { return };
+    let Some(name) = st.library.clone() else {
+        let _ = ui::show_panel(PANEL, false);
+        return;
+    };
+    if let Ok(lib) = read_named(&name) {
+        let _ = remember_for_forms(&lib, &st);
+        let sel = picked(&lib);
+        let _ = refresh(&lib, &st, sel.as_deref());
+    }
 }
 
 /// The event a panel action passes as the entry's params.
@@ -973,6 +1106,32 @@ mod tests {
         assert_eq!(field(setup::JobUnits::Mm, "diameter"), Some(json!("6.35 mm")));
         assert_eq!(field(setup::JobUnits::In, "type"), Some(json!("End mill")));
         assert_eq!(field(setup::JobUnits::In, "group"), Some(json!("My tools")));
+    }
+
+    #[test]
+    fn a_tool_database_is_named_by_its_file() {
+        assert_eq!(library_name(" shop tools.json ").ok().as_deref(), Some("shop tools"));
+        assert_eq!(library_name("Router (2026)").ok().as_deref(), Some("Router (2026)"));
+        for bad in ["", "  ", ".hidden", "../up", "a/b", "a\\b", &"x".repeat(65)] {
+            assert!(library_name(bad).is_err(), "{bad:?}");
+        }
+        assert_eq!(file_name("shop tools"), "shop tools.json");
+    }
+
+    #[test]
+    fn the_tool_database_dialog_fills_in_only_fields_its_form_declares() {
+        let manifest: Value = serde_json::from_str(include_str!("../../../packaging/plugin/plugin.json")).unwrap_or(Value::Null);
+        let entry = manifest["runtime"]["entries"].as_array().and_then(|a| a.iter().find(|e| e["name"] == LOAD_FORM)).cloned().unwrap_or(Value::Null);
+        let declared: Vec<String> = entry["input_schema"]["properties"].as_object().map(|o| o.keys().cloned().collect()).unwrap_or_default();
+        assert!(!declared.is_empty(), "{LOAD_FORM} is in the manifest");
+        for action in ["open", "new"] {
+            let out = load_fields(&setup::Setup::default(), &json!({ "action": action, "file": "shop.json" }), &[], None);
+            for k in out.as_object().map(|o| o.keys().cloned().collect::<Vec<_>>()).unwrap_or_default() {
+                assert!(declared.contains(&k), "{k} is declared");
+            }
+        }
+        let open = load_fields(&setup::Setup { library: Some("shop".into()), ..setup::Setup::default() }, &json!({ "action": "open" }), &[], None);
+        assert_eq!(open["name"]["default"], json!("shop"), "the design's own database");
     }
 
     #[test]
