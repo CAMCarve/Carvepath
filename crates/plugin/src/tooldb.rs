@@ -1187,14 +1187,16 @@ mod tests {
     }
 
     #[test]
-    fn tool_database_dialogs_have_no_preview_and_its_panel_starts_hidden() {
+    fn panel_commands_have_no_preview_and_panels_start_hidden() {
         let manifest: Value = serde_json::from_str(include_str!("../../../packaging/plugin/plugin.json")).unwrap_or(Value::Null);
-        for name in [LOAD_FORM, EDIT_FORM] {
+        for name in [LOAD_FORM, EDIT_FORM, "toolpaths"] {
             let entry = manifest["runtime"]["entries"].as_array().and_then(|a| a.iter().find(|e| e["name"] == name)).cloned().unwrap_or(Value::Null);
             assert_eq!(entry["input_schema"]["x-solidcraft-preview"], json!(false), "{name} changes no design: no Preview box");
         }
-        let panel = manifest["runtime"]["ui"]["panels"].as_array().and_then(|a| a.iter().find(|p| p["id"] == PANEL)).cloned().unwrap_or(Value::Null);
-        assert_eq!(panel["initially_visible"], json!(false), "hidden until a database is loaded");
+        for id in [PANEL, "toolpaths"] {
+            let panel = manifest["runtime"]["ui"]["panels"].as_array().and_then(|a| a.iter().find(|p| p["id"] == id)).cloned().unwrap_or(Value::Null);
+            assert_eq!(panel["initially_visible"], json!(false), "{id} stays out of the dock until its command shows it");
+        }
     }
 
     #[test]
