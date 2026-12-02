@@ -37,6 +37,9 @@ os.makedirs("dist/carvepath/layouts")
 for p in ui["panels"]:
     json.dump(p["layout"], open(f"dist/carvepath/layouts/{p['id']}.json", "w"), separators=(",", ":"), ensure_ascii=False)
 PY
+# Every $ref must resolve (SolidCraft refuses the install otherwise), and every shared definition
+# must be used (an unused one only costs manifest bytes).
+python3 -B tools/manifest.py --check || exit 1
 # Packaged manifests are minified: SolidCraft takes at most 64 KiB, checked before it inlines the
 # shared field definitions (`$defs`, see tools/manifest.py).
 python3 -c "import json,sys; json.dump(json.load(open(sys.argv[1])), open(sys.argv[2], 'w'), separators=(',', ':'), ensure_ascii=False)" packaging/plugin/plugin.json dist/carvepath/plugin.json

@@ -47,6 +47,37 @@ def expanded(m=None):
     return m
 
 
+def check(m=None):
+    """Problems with the manifest's `$defs`: refs that don't resolve, definitions nothing uses."""
+    m = m if m is not None else json.load(open(MANIFEST))
+    try:
+        expanded(m)
+    except ValueError as err:
+        return [str(err)]
+    used = set()
+
+    def walk(value):
+        if isinstance(value, dict):
+            ref = value.get("$ref")
+            if isinstance(ref, str) and ref.startswith(PREFIX):
+                used.add(ref[len(PREFIX):])
+            for v in value.values():
+                walk(v)
+        elif isinstance(value, list):
+            for v in value:
+                walk(v)
+
+    walk(m.get("runtime", {}).get("entries", []))
+    walk(m.get("$defs", {}))
+    return [f"$defs.{name} is not used by any form" for name in m.get("$defs", {}) if name not in used]
+
+
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--check"]:
+        path = sys.argv[2] if len(sys.argv) > 2 else os.path.relpath(MANIFEST)
+        problems = check(json.load(open(path)))
+        for p in problems:
+            print(f"{path}: {p}", file=sys.stderr)
+        sys.exit(1 if problems else 0)
     json.dump(expanded(json.load(open(sys.argv[1])) if len(sys.argv) > 1 else None), sys.stdout, indent=2, ensure_ascii=False)
     print()
