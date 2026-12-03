@@ -12,56 +12,6 @@ toolpaths are kept in the design and written out as G-code files, each named aft
 Carvepath is an independent project. It is not part of SolidCraft and is not endorsed by
 Tangency Labs or by any CAM vendor.
 
-## Where the commands are
-
-In SolidCraft's **Model** tab, the **Plugins** group holds Carvepath's four families and two buttons:
-
-| Family | Commands |
-| --- | --- |
-| **Setup** | Job Setup, Machine Setup, Tool Database |
-| **Cut** | Profile, Pocket, Drilling, Chamfer, Thread Milling |
-| **Carve** | V-carve, Inlay, Quick Engrave, Fluting, Prism, Photo V-carve |
-| **Relief** | 3D Roughing, 3D Finishing |
-| **Toolpaths** (button) | The Toolpaths panel |
-| **Export G-code** (button) | Writes the G-code files |
-
-Every command is also in the **Plugins** menu, and Export G-code is also in **File › Export**.
-
-## Toolpaths
-
-The **Toolpaths** button opens a panel (it stays out of the way until then): the design's
-toolpaths in cutting order (the order Export G-code writes them), each with its type, tool and
-depth. Double-click a toolpath (or click it, then **Edit**) to reopen its form filled in as it was
-made; **Apply** replaces it, keeping its place in the list (a new name makes a copy instead). Click
-a toolpath, then **Move up**, **Move down** or **Delete** (which also removes its drawing).
-Deleting a toolpath's drawing ("<name> toolpath") from the browser deletes the toolpath too, and
-undoing that brings it back; the panel shows it at the next Carvepath command. Scripts can list,
-move, remove and clear toolpaths through the `toolpaths-manage` entry.
-
-| From | Toolpath | What it cuts |
-| --- | --- | --- |
-| Sketch | V-carve | Letters and shapes with a V-bit, depth from the shape's width; optional flat-floor clearing with an end mill |
-| Sketch | Inlay | A V-carved pocket and its mirrored plug, sized to fit each other |
-| Sketch | Profile | Around a shape (outside, inside or on the line), with ramps and holding tabs |
-| Sketch | Pocket | The inside of a shape, in offset loops or raster lines |
-| Sketch | Drilling | Circles, with pecks and dwell |
-| Sketch | Chamfer | A bevel along an edge with a V-bit |
-| Sketch | Quick Engrave | Along the lines, with an optional fill |
-| Sketch | Fluting | Along open lines, ramped in and out |
-| Sketch | Prism | Bevelled, faceted letters and shapes |
-| Sketch | Thread Milling | Internal or external threads on circles |
-| Body | 3D Roughing | Z-level clearing down to a mesh or solid, leaving an allowance |
-| Body | 3D Finishing | Raster passes over the surface |
-| Image | 3D Roughing and Finishing | A grayscale image as a relief: white high, black deep |
-| Image | Photo V-carve | V-bit grooves whose width shades a photo |
-
-The G-code is for GRBL and LinuxCNC style controllers, in millimetres or inches (Machine Setup),
-with Z0 on the material's top or the machine bed (Job Setup). Curves such as rounded profile
-corners are written as arcs (G2/G3, helical when the tool ramps down), not as many short lines.
-After each spindle start the program pauses (M0) with a message until you press Continue, since the
-controller can't tell when the spindle is up to speed; Machine Setup › Spindle start can wait a set
-time (G4) instead, or go straight on.
-
 ## Install
 
 Carvepath is two SolidCraft plugins, released from two repositories:
@@ -92,24 +42,20 @@ To install a .zip you built or downloaded instead, use **Install plugin…** in 
 or the `plugin.install` command (with `"dry_run": true` first, then again with the `approval`
 and `archive` hashes it returns).
 
-## Export
+## Where the commands are
 
-Export the program with the **Export G-code** button (or **File › Export**), into a folder or a
-.zip. Each file is named after its toolpaths, as named when they were made ("Profile 1", unless
-you gave another name). The dialog's **Files** choice says how the toolpaths are split:
+In SolidCraft's **Model** tab, the **Plugins** group holds Carvepath's four families and two buttons:
 
-- **One per toolpath** (the default): `1 Profile 1.nc`, `2 Pocket 1.nc`, ...
-- **One per tool change**: a file for each run of one tool in cutting order, named after the
-  toolpaths in it: `1 Profile 1 + Pocket 1.nc`, `2 Profile 2.nc`.
-- **One for the whole job**, pausing at each tool change, named by **File name** (empty: the
-  design's name).
+| Family | Commands |
+| --- | --- |
+| **Setup** | [Job Setup, Machine Setup](#job-and-machine-setup), [Tool Database](#tool-database) |
+| **Cut** | [Toolpaths](#toolpaths): Profile, Pocket, Drilling, Chamfer, Thread Milling |
+| **Carve** | [Toolpaths](#toolpaths): V-carve, Inlay, Quick Engrave, Fluting, Prism, Photo V-carve |
+| **Relief** | [Toolpaths](#toolpaths): 3D Roughing, 3D Finishing |
+| **Toolpaths** (button) | The [Toolpaths panel](#toolpaths-panel) |
+| **Export G-code** (button) | [Export](#export): writes the G-code files |
 
-**Number in cutting order** (on by default) starts each name with its place in the order, so a
-folder lists the files in running order. **Toolpaths** (names, comma-separated; empty: all) limits
-what is written. A double-sided job gets a set of files for each side (`side 1 - ...`,
-`side 2 - ...`). Each file starts the spindle and pauses for you to confirm. Clearances, feeds and
-the post come from the Job and Machine Setup and each toolpath; a design with no toolpaths can't
-be exported.
+Every command is also in the **Plugins** menu, and Export G-code is also in **File › Export**.
 
 ## Job and machine setup
 
@@ -187,6 +133,27 @@ The **Tool Database** panel then shows that database. It stays hidden until one 
 
 Apply saves only the fields you changed, so a size shown rounded keeps its exact value.
 
+## Toolpaths
+
+The **Cut**, **Carve** and **Relief** families each make a toolpath from a sketch, a body or an
+image. The toolpath is kept in the design and drawn as a 3D sketch.
+
+| Family | Toolpath | From | What it cuts |
+| --- | --- | --- | --- |
+| Cut | Profile | Sketch | Around a shape (outside, inside or on the line), with ramps and holding tabs |
+| Cut | Pocket | Sketch | The inside of a shape, in offset loops or raster lines |
+| Cut | Drilling | Sketch | Circles, with pecks and dwell |
+| Cut | Chamfer | Sketch | A bevel along an edge with a V-bit |
+| Cut | Thread Milling | Sketch | Internal or external threads on circles |
+| Carve | V-carve | Sketch | Letters and shapes with a V-bit, depth from the shape's width; optional flat-floor clearing with an end mill |
+| Carve | Inlay | Sketch | A V-carved pocket and its mirrored plug, sized to fit each other |
+| Carve | Quick Engrave | Sketch | Along the lines, with an optional fill |
+| Carve | Fluting | Sketch | Along open lines, ramped in and out |
+| Carve | Prism | Sketch | Bevelled, faceted letters and shapes |
+| Carve | Photo V-carve | Image | V-bit grooves whose width shades a photo |
+| Relief | 3D Roughing | Body or image | Z-level clearing down to a mesh, solid or grayscale relief, leaving an allowance |
+| Relief | 3D Finishing | Body or image | Raster passes over the surface; an image is a relief, white high and black deep |
+
 Every toolpath form is laid out the same way:
 
 1. **Name** of the toolpath, and of its G-code file. It shows the next free name (Profile 2)
@@ -203,6 +170,43 @@ Every toolpath form is laid out the same way:
 
 Lengths and feeds are in the Job Setup's units. G-code uses the library's tool number in
 `T.. M6` changes and names the tool in its comments. A Vectric `.vtdb` importer is planned.
+
+## Toolpaths panel
+
+The **Toolpaths** button opens a panel (it stays out of the way until then): the design's
+toolpaths in cutting order (the order Export G-code writes them), each with its type, tool and
+depth. Double-click a toolpath (or click it, then **Edit**) to reopen its form filled in as it was
+made; **Apply** replaces it, keeping its place in the list (a new name makes a copy instead). Click
+a toolpath, then **Move up**, **Move down** or **Delete** (which also removes its drawing).
+Deleting a toolpath's drawing ("<name> toolpath") from the browser deletes the toolpath too, and
+undoing that brings it back; the panel shows it at the next Carvepath command. Scripts can list,
+move, remove and clear toolpaths through the `toolpaths-manage` entry.
+
+## Export
+
+Export the program with the **Export G-code** button (or **File › Export**), into a folder or a
+.zip. Each file is named after its toolpaths, as named when they were made ("Profile 1", unless
+you gave another name). The dialog's **Files** choice says how the toolpaths are split:
+
+- **One per toolpath** (the default): `1 Profile 1.nc`, `2 Pocket 1.nc`, ...
+- **One per tool change**: a file for each run of one tool in cutting order, named after the
+  toolpaths in it: `1 Profile 1 + Pocket 1.nc`, `2 Profile 2.nc`.
+- **One for the whole job**, pausing at each tool change, named by **File name** (empty: the
+  design's name).
+
+**Number in cutting order** (on by default) starts each name with its place in the order, so a
+folder lists the files in running order. **Toolpaths** (names, comma-separated; empty: all) limits
+what is written. A double-sided job gets a set of files for each side (`side 1 - ...`,
+`side 2 - ...`). Each file starts the spindle and pauses for you to confirm. Clearances, feeds and
+the post come from the Job and Machine Setup and each toolpath; a design with no toolpaths can't
+be exported.
+
+The G-code is for GRBL and LinuxCNC style controllers, in millimetres or inches (Machine Setup),
+with Z0 on the material's top or the machine bed (Job Setup). Curves such as rounded profile
+corners are written as arcs (G2/G3, helical when the tool ramps down), not as many short lines.
+After each spindle start the program pauses (M0) with a message until you press Continue, since the
+controller can't tell when the spindle is up to speed; Machine Setup › Spindle start can wait a set
+time (G4) instead, or go straight on.
 
 ## Build
 
