@@ -1,9 +1,9 @@
 {
   "id": "carvepath-gcode",
   "name": "Export G-code",
-  "version": "0.17.4",
+  "version": "0.17.5",
   "updates": {
-    "github": "CAMCarve/carvepath-gcode"
+    "github": "CAMCarve/carvepath-exporter"
   },
   "description": "Write this design's Carvepath toolpaths as G-code for your CNC router, into a folder: a file per toolpath, per tool, or one for the whole job.",
   "capabilities": [

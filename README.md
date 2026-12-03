@@ -48,7 +48,7 @@ Carvepath is two SolidCraft plugins, released from two repositories:
 | Plugin | What it does | Install from |
 | --- | --- | --- |
 | **Carvepath** (`carvepath`) | The toolpath commands, Job and Machine Setup, the Tool Database and Toolpaths panels | `CAMCarve/Carvepath` |
-| **Export G-code** (`carvepath-gcode`) | File › Export › Export G-code | `CAMCarve/carvepath-gcode` |
+| **Export G-code** (`carvepath-gcode`) | File › Export › Export G-code | `CAMCarve/carvepath-exporter` |
 
 SolidCraft allows one kind of entry per plugin, so the exporter can't live inside Carvepath.
 Install both:
@@ -59,7 +59,7 @@ Install both:
    - **images** (read): where Photo V-carve and image reliefs read their pictures from.
    - **library** (read and write): where tool databases are kept, one `.json` file each.
 4. Choose **Install**.
-5. Repeat with `CAMCarve/carvepath-gcode`. It asks for no folders.
+5. Repeat with `CAMCarve/carvepath-exporter`. It asks for no folders.
 
 SolidCraft then offers each plugin's new versions on its card in Preferences › Plugins.
 

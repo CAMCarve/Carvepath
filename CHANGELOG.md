@@ -1,7 +1,7 @@
 # Changelog
 
 Carvepath is released as two SolidCraft plugins, each from its own repository: **Carvepath**
-(`CAMCarve/Carvepath`) and **Export G-code** (`CAMCarve/carvepath-gcode`). Both are built
+(`CAMCarve/Carvepath`) and **Export G-code** (`CAMCarve/carvepath-exporter`). Both are built
 from this repository and released together.
 
 ## Unreleased: first public release
