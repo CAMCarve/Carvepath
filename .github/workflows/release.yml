@@ -1,0 +1,92 @@
+name: Release
+
+# Push a tag vX.Y.Z to release both plugins:
+#   - carvepath.zip as a release of this repository, CAMCarve/Carvepath;
+#   - carvepath-exporter.zip as a release of CAMCarve/carvepath-exporter.
+# SolidCraft's Install from URL and update check read each repository's latest stable release
+# and need one asset named <plugin id>.zip.
+#
+# The tag must match the version in both manifests, and CHANGELOG.md must have a section
+# "## X.Y.Z", which becomes the release notes.
+#
+# Releasing into the exporter's repository needs a credential for it: a GitHub App owned by
+# CAMCarve and installed on CAMCarve/carvepath-exporter with Contents: read and write. Its app id
+# is the repository variable RELEASE_APP_ID and its private key the secret RELEASE_APP_KEY.
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and release both plugins
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the tag against the manifests and the changelog
+        id: version
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          for m in packaging/plugin/plugin.json packaging/exporter/plugin.json; do
+            have=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['version'])" "$m")
+            test "$have" = "$version" || { echo "::error::$m is version $have, the tag is $GITHUB_REF_NAME"; exit 1; }
+          done
+          python3 - "$version" > notes.md <<'PY'
+          import re, sys
+          version = sys.argv[1]
+          text = open("CHANGELOG.md").read()
+          m = re.search(rf"^## {re.escape(version)}\b.*?\n(.*?)(?=^## |\Z)", text, re.S | re.M)
+          if not m:
+              sys.exit(f"CHANGELOG.md has no section '## {version}'")
+          print(m.group(1).strip())
+          PY
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-tools
+
+      - name: Test
+        run: cargo test -p carvepath-engine -p carvepath-plugin -p carvepath-exporter
+
+      - name: Package
+        run: ./tools/package.sh
+
+      - name: Get a token for the exporter's repository
+        id: app
+        uses: actions/create-github-app-token@v1
+        with:
+          app-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_KEY }}
+          owner: CAMCarve
+          repositories: carvepath-exporter
+
+      - name: Release Carvepath
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/carvepath.zip \
+            --repo "$GITHUB_REPOSITORY" --title "Carvepath ${{ steps.version.outputs.version }}" \
+            --notes-file notes.md --verify-tag
+
+      - name: Release Export G-code
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          {
+            echo "Export G-code ${{ steps.version.outputs.version }}, released with Carvepath ${{ steps.version.outputs.version }}."
+            echo "Its source is in [CAMCarve/Carvepath](https://github.com/CAMCarve/Carvepath); install both plugins as its README says."
+            echo
+            cat notes.md
+          } > exporter-notes.md
+          gh release create "$GITHUB_REF_NAME" dist/carvepath-exporter.zip \
+            --repo CAMCarve/carvepath-exporter --target main \
+            --title "Export G-code ${{ steps.version.outputs.version }}" --notes-file exporter-notes.md

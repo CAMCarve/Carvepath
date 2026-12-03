@@ -218,8 +218,13 @@ cargo test -p carvepath-engine -p carvepath-plugin -p carvepath-exporter
 ```
 
 A native `cargo build` of the two plugin crates fails at link time; only their wasm build (which
-`package.sh` makes) is meant to link. Bump the version in a plugin's `packaging/*/plugin.json`
-before packaging a change to it.
+`package.sh` makes) is meant to link.
+
+**Releasing.** Both plugins share one version. Set it in `packaging/plugin/plugin.json` and
+`packaging/exporter/plugin.json`, give CHANGELOG.md a `## X.Y.Z` section, then push a tag `vX.Y.Z`.
+The Release workflow checks the three agree, tests and packages, and publishes `carvepath.zip`
+here and `carvepath-exporter.zip` in `CAMCarve/carvepath-exporter`, each with the changelog's
+section as its notes.
 
 | Folder | What it is |
 | --- | --- |
