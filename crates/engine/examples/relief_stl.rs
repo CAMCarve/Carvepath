@@ -65,7 +65,6 @@ fn main() {
     let s = sample(&g);
     let hm = src.heightmap(&g, min, max, &s).unwrap();
     println!("floor {:.3}", hm.floor);
-    let t1 = Instant::now();
     let rp = RoughParams { tool: Tool { kind: ToolKind::EndMill, diameter: rough_d, stepover: 0.4, pass_depth: 1.0, ..Tool::default() }, ..Default::default() };
     let rg = src.grid(min, max, rough_d).unwrap();
     let t1 = Instant::now();

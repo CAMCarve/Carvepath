@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Double sided</title>
+  <path d="M32 24L57 38.43L57 46.43L32 60.87L7 46.43L7 38.43L32 24Z" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M7 38.43L32 52.87L57 38.43" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 52.87L32 60.87" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M15.75 19.85L48.25 19.85L48.25 38.62L15.75 38.62Z" fill="currentColor"/>
+  <path d="M32 3L57 17.43L32 31.87L7 17.43Z" fill="currentColor"/>
+  <path d="M32 3L57 17.43L57 25.43L32 39.87L7 25.43L7 17.43L32 3Z" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M7 17.43L32 31.87L57 17.43" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 31.87L32 39.87" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Edit tool</title>
+  <path d="M19.8 12L28.2 12L28.2 32L19.8 32Z" fill="#b8c3cf"/>
+  <path d="M24 12L28.2 12L28.2 32L24 32Z" fill="#8e9faf"/>
+  <path d="M19.8 12A4.2 1.89 0 1 0 28.2 12A4.2 1.89 0 1 0 19.8 12Z" fill="#e2e8ef" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M19.8 12L19.8 32" fill="none" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M28.2 12L28.2 32" fill="none" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M18 32L30 32L30 50L18 50Z" fill="#328bd3"/>
+  <path d="M18 32L30 32L30 50L18 50Z" fill="none" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M35.69 50.37L47.71 38.35L53.65 44.29L41.63 56.31Z" fill="#328bd3"/>
+  <path d="M47.71 38.35L51.24 34.82L57.18 40.76L53.65 44.29Z" fill="#b8c3cf"/>
+  <path d="M33 59L35.69 50.37L41.63 56.31Z" fill="#e2e8ef"/>
+  <path d="M33 59L34.01 55.76L36.24 57.99Z" fill="#34465b"/>
+  <path d="M33 59L35.69 50.37L51.24 34.82L57.18 40.76L41.63 56.31Z" fill="none" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M35.69 50.37L41.63 56.31" fill="none" stroke="#34465b" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M47.71 38.35L53.65 44.29" fill="none" stroke="#34465b" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

@@ -12,6 +12,11 @@ pub const METADATA_KEY: &str = "org.carvepath.job";
 /// Where the V-Carve plugin (before the Carvepath rename) kept the toolpath list.
 pub const LEGACY_METADATA_KEY: &str = "org.vcarve-plugin.job";
 
+/// The names of the design's sketches, from `document.inspect`.
+pub fn sketch_names(doc: &serde_json::Value) -> Vec<String> {
+    doc["sketches"].as_array().map(|a| a.iter().filter_map(|s| s["name"].as_str().map(String::from)).collect()).unwrap_or_default()
+}
+
 /// The design's toolpath list from its metadata object: the current key, else the legacy one.
 pub fn stored(metadata: &serde_json::Value) -> Option<&serde_json::Value> {
     metadata.get(METADATA_KEY).or_else(|| metadata.get(LEGACY_METADATA_KEY))
@@ -42,6 +47,93 @@ pub enum Kind {
     Roughing3d(crate::relief::RoughParams),
     Finishing3d(crate::relief::FinishParams),
     PhotoVcarve(crate::image::PhotoParams),
+}
+
+impl Kind {
+    /// The toolpath's main tool (V-carve and inlay: the V-bit).
+    pub fn tool_mut(&mut self) -> &mut Tool {
+        match self {
+            Kind::Vcarve { v_tool, .. } | Kind::Inlay { v_tool, .. } => v_tool,
+            Kind::Profile(p) => &mut p.tool,
+            Kind::Pocket(p) => &mut p.tool,
+            Kind::Drill(p) => &mut p.tool,
+            Kind::Chamfer(p) => &mut p.tool,
+            Kind::QuickEngrave(p) => &mut p.tool,
+            Kind::Fluting(p) => &mut p.tool,
+            Kind::Prism(p) => &mut p.tool,
+            Kind::ThreadMill(p) => &mut p.tool,
+            Kind::Roughing3d(p) => &mut p.tool,
+            Kind::Finishing3d(p) => &mut p.tool,
+            Kind::PhotoVcarve(p) => &mut p.tool,
+        }
+    }
+    /// The toolpath's main tool (V-carve and inlay: the V-bit).
+    pub fn tool(&self) -> &Tool {
+        match self {
+            Kind::Vcarve { v_tool, .. } | Kind::Inlay { v_tool, .. } => v_tool,
+            Kind::Profile(p) => &p.tool,
+            Kind::Pocket(p) => &p.tool,
+            Kind::Drill(p) => &p.tool,
+            Kind::Chamfer(p) => &p.tool,
+            Kind::QuickEngrave(p) => &p.tool,
+            Kind::Fluting(p) => &p.tool,
+            Kind::Prism(p) => &p.tool,
+            Kind::ThreadMill(p) => &p.tool,
+            Kind::Roughing3d(p) => &p.tool,
+            Kind::Finishing3d(p) => &p.tool,
+            Kind::PhotoVcarve(p) => &p.tool,
+        }
+    }
+    /// The depth the toolpath is set to cut, mm, for the kinds that have one setting for it
+    /// (V-carve: its deepest). `None` for those whose depth follows the geometry or a model.
+    pub fn depth(&self) -> Option<f64> {
+        match self {
+            Kind::Vcarve { params, .. } => Some(params.max_depth),
+            Kind::Profile(p) => Some(p.depth),
+            Kind::Pocket(p) => Some(p.depth),
+            Kind::Drill(p) => Some(p.depth),
+            Kind::QuickEngrave(p) => Some(p.depth),
+            Kind::Fluting(p) => Some(p.depth),
+            Kind::PhotoVcarve(p) => Some(p.max_depth),
+            _ => None,
+        }
+    }
+    /// The tool types this kind of toolpath can cut with.
+    pub fn accepts(&self) -> &'static [ToolKind] {
+        use ToolKind::*;
+        match self {
+            Kind::Vcarve { .. } | Kind::Inlay { .. } | Kind::Chamfer(_) | Kind::Prism(_) | Kind::PhotoVcarve(_) => &[VBit],
+            Kind::Profile(_) | Kind::Pocket(_) => &[EndMill, BullNose],
+            Kind::Drill(_) => &[Drill, EndMill],
+            Kind::QuickEngrave(_) => &[VBit, EndMill],
+            Kind::Fluting(_) => &[BallNose, VBit, EndMill],
+            Kind::ThreadMill(_) => &[ThreadMill],
+            Kind::Roughing3d(_) | Kind::Finishing3d(_) => &[EndMill, BallNose, BullNose, TaperedBallNose],
+        }
+    }
+    /// Use a library tool for this toolpath: its exact shape, flutes, cutting length, tool number
+    /// and name. Sizes, angles, speeds and feeds stay as the toolpath has them (the form starts
+    /// from the library's, and an edit there is this toolpath's own).
+    pub fn use_library_tool(&mut self, lib: &Tool) -> Result<(), Error> {
+        if !self.accepts().contains(&lib.kind) {
+            let names: Vec<String> = self.accepts().iter().map(|k| format!("{k:?}")).collect();
+            return err(format!("{} is a {:?}; {} needs {}", lib.name(), lib.kind, self.label(), names.join(" or ")));
+        }
+        let t = self.tool_mut();
+        if !matches!(t.kind, ToolKind::Drill | ToolKind::ThreadMill) || t.kind != lib.kind {
+            t.kind = lib.kind;
+        }
+        t.flutes = lib.flutes;
+        t.flute_length = lib.flute_length;
+        t.corner_radius = lib.corner_radius;
+        t.tip_radius = lib.tip_radius;
+        if lib.kind == ToolKind::TaperedBallNose {
+            t.angle_deg = lib.angle_deg;
+        }
+        t.number = lib.number;
+        t.library_name = lib.library_name.clone();
+        Ok(())
+    }
 }
 
 impl Kind {
@@ -90,8 +182,47 @@ pub struct ToolpathDef {
     pub name: String,
     /// The sketch whose geometry it cuts (for 3D toolpaths: the body).
     pub sketch: String,
+    /// The sketch's profiles picked to cut (`sketch.inspect` profile indices). Empty: every
+    /// closed profile of the sketch, counters of letters left out.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub profiles: Vec<usize>,
+    /// Sketch curves picked to cut, by id (open lines for Fluting and Quick Engrave).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub curves: Vec<String>,
+    /// Whether a drawing ("<name> toolpath") was made for it: true, false (Draw the toolpath was
+    /// off), or absent in designs saved before this was kept, which drew it by default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drawn: Option<bool>,
+    /// The form it was made with ({entry, params}), to reopen it filled in for editing.
+    /// Absent for toolpaths made before this was kept, and for ones made by scripts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub form: Option<serde_json::Value>,
     #[serde(flatten)]
     pub kind: Kind,
+}
+
+impl ToolpathDef {
+    /// The sketch as this toolpath sees it: only the picked profiles and curves (with each
+    /// profile's holes), or the whole sketch when nothing was picked.
+    pub fn picked(&self, sketch: &Sketch) -> Result<Sketch, Error> {
+        if self.profiles.is_empty() && self.curves.is_empty() {
+            return Ok(sketch.clone());
+        }
+        let gone = || Error(format!("{}: a picked shape is no longer in sketch '{}' (it was edited): edit the toolpath and pick again", self.name, sketch.name));
+        let mut keep: std::collections::BTreeSet<String> = self.curves.iter().cloned().collect();
+        let mut profiles = Vec::new();
+        for i in &self.profiles {
+            let p = sketch.profiles.iter().find(|p| p.index == *i).ok_or_else(gone)?;
+            keep.extend(p.curves.iter().cloned());
+            keep.extend(p.holes.iter().flatten().cloned());
+            profiles.push(p.clone());
+        }
+        if self.curves.iter().any(|c| !sketch.curves.iter().any(|x| &x.id == c)) {
+            return Err(gone());
+        }
+        let curves = sketch.curves.iter().filter(|c| keep.contains(&c.id)).cloned().collect();
+        Ok(Sketch { name: sketch.name.clone(), curves, profiles })
+    }
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
@@ -109,6 +240,19 @@ impl Job {
             Some(t) => *t = def,
             None => self.toolpaths.push(def),
         }
+    }
+    /// Drop the toolpaths whose drawing was deleted from the design (deleting the drawing deletes
+    /// the toolpath). `sketches`: the names of the design's sketches. Returns the names dropped.
+    pub fn drop_undrawn(&mut self, sketches: &[String]) -> Vec<String> {
+        let mut gone = Vec::new();
+        self.toolpaths.retain(|t| {
+            let keep = t.drawn == Some(false) || sketches.iter().any(|s| *s == format!("{} toolpath", t.name));
+            if !keep {
+                gone.push(t.name.clone());
+            }
+            keep
+        });
+        gone
     }
     pub fn remove(&mut self, name: &str) -> bool {
         let n = self.toolpaths.len();
@@ -142,6 +286,9 @@ impl Job {
 
 /// Compute one toolpath's operations from its sketch (sketch-plane mm).
 pub fn compute(def: &ToolpathDef, sketch: &Sketch) -> Result<Vec<Operation>, Error> {
+    // Only what was picked, for every kind of toolpath.
+    let picked = def.picked(sketch)?;
+    let sketch = &picked;
     let step = 0.15;
     let named = |mut ops: Vec<Operation>| {
         for o in &mut ops {
@@ -154,7 +301,7 @@ pub fn compute(def: &ToolpathDef, sketch: &Sketch) -> Result<Vec<Operation>, Err
         ops
     };
     let regions = || -> Result<Vec<crate::Region>, Error> {
-        let (r, _) = crate::sketch_regions(sketch, step)?;
+        let r = if def.profiles.is_empty() { crate::sketch_regions(sketch, step)?.0 } else { crate::picked_regions(sketch, &def.profiles, step)? };
         if r.is_empty() {
             return err(format!("{}: sketch '{}' has no closed profiles", def.name, sketch.name));
         }
@@ -255,7 +402,7 @@ pub fn compute_image(def: &ToolpathDef, g: &crate::image::Gray) -> Result<Vec<Op
         Ok(vec![op])
     };
     let map = |img: &crate::image::ImageRelief, src: &crate::relief::ReliefSource, d: f64| {
-        img.heightmap(g, src.resolution, src.top_offset, d).map_err(|e| Error(format!("{}: {}", def.name, e.0)))
+        img.heightmap_detail(g, src.resolution, src.detail, src.top_offset, d).map_err(|e| Error(format!("{}: {}", def.name, e.0)))
     };
     match &def.kind {
         Kind::Roughing3d(p) => match &p.image {
@@ -268,6 +415,74 @@ pub fn compute_image(def: &ToolpathDef, g: &crate::image::Gray) -> Result<Vec<Op
         },
         Kind::PhotoVcarve(p) => named(crate::image::photo_vcarve(g, p)),
         _ => err(format!("{} is not made from an image", def.name)),
+    }
+}
+
+/// The toolpath with the job's modeling resolution applied to its model sampling (3D only;
+/// a toolpath with its own spacing keeps it).
+pub fn with_detail(def: &ToolpathDef, detail: f64) -> ToolpathDef {
+    let mut d = def.clone();
+    match &mut d.kind {
+        Kind::Roughing3d(p) => p.source.detail = detail,
+        Kind::Finishing3d(p) => p.source.detail = detail,
+        _ => {}
+    }
+    d
+}
+
+/// An image-made 3D toolpath placed by the Job Setup's model position (its image depth is
+/// the model's thickness). Body toolpaths are placed by lowering their height map instead
+/// (`setup::gap_for_map`), so a kept map needn't be read again.
+pub fn with_model_gap(def: &ToolpathDef, setup: &crate::setup::Setup) -> ToolpathDef {
+    let mut d = def.clone();
+    match &mut d.kind {
+        Kind::Roughing3d(p) if p.image.is_some() => {
+            let depth = p.image.as_ref().map_or(0.0, |i| i.depth);
+            p.source.top_offset += setup.model_gap_above(depth + p.source.top_offset).unwrap_or(0.0);
+        }
+        Kind::Finishing3d(p) if p.image.is_some() => {
+            let depth = p.image.as_ref().map_or(0.0, |i| i.depth);
+            p.source.top_offset += setup.model_gap_above(depth + p.source.top_offset).unwrap_or(0.0);
+        }
+        _ => {}
+    }
+    d
+}
+
+/// A sketch's plane in the world, as `sketch.inspect` gives it (`world_plane`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Plane {
+    pub origin: [f64; 3],
+    pub x_dir: [f64; 3],
+    pub y_dir: [f64; 3],
+}
+
+impl Plane {
+    /// The world XY plane, Z0 at `z`.
+    pub fn xy(z: f64) -> Plane {
+        Plane { origin: [0.0, 0.0, z], x_dir: [1.0, 0.0, 0.0], y_dir: [0.0, 1.0, 0.0] }
+    }
+    /// From a `sketch.inspect` reply; None without a complete `world_plane`.
+    pub fn of_sketch(inspected: &serde_json::Value) -> Option<Plane> {
+        let v3 = |v: &serde_json::Value| -> Option<[f64; 3]> {
+            let a = v.as_array()?;
+            Some([a.first()?.as_f64()?, a.get(1)?.as_f64()?, a.get(2)?.as_f64()?])
+        };
+        let p = &inspected["world_plane"];
+        Some(Plane { origin: v3(&p["origin"])?, x_dir: v3(&p["x_dir"])?, y_dir: v3(&p["y_dir"])? })
+    }
+    pub fn normal(&self) -> [f64; 3] {
+        let (x, y) = (self.x_dir, self.y_dir);
+        [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]]
+    }
+    /// A point in the plane's coordinates (Z along its normal) in the world's.
+    pub fn to_world(&self, q: [f64; 3]) -> [f64; 3] {
+        let n = self.normal();
+        std::array::from_fn(|i| self.origin[i] + q[0] * self.x_dir[i] + q[1] * self.y_dir[i] + q[2] * n[i])
+    }
+    /// Whether the plane faces down (a sketch on the material's underside, cut from side 2).
+    pub fn faces_down(&self) -> bool {
+        self.normal()[2] < 0.0
     }
 }
 
@@ -287,6 +502,19 @@ pub fn to_machine(ops: &mut [Operation], origin: [f64; 3], x_dir: [f64; 3], y_di
         }
     }
     Ok(())
+}
+
+/// A tool type as the forms spell it ("end_mill").
+pub fn kind_word(k: ToolKind) -> &'static str {
+    match k {
+        ToolKind::EndMill => "end_mill",
+        ToolKind::BallNose => "ball_nose",
+        ToolKind::BullNose => "bull_nose",
+        ToolKind::TaperedBallNose => "tapered_ball_nose",
+        ToolKind::VBit => "v_bit",
+        ToolKind::Drill => "drill",
+        ToolKind::ThreadMill => "thread_mill",
+    }
 }
 
 /// A V-bit tool from V-carve params (its angle).

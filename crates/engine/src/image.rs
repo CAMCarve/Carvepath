@@ -314,6 +314,11 @@ impl ImageRelief {
     /// pixels, no finer than a 24th of the tool and about 600 across... at
     /// most one sample per pixel).
     pub fn heightmap(&self, g: &Gray, resolution: f64, top_offset: f64, tool_diameter: f64) -> Result<Heightmap, Error> {
+        self.heightmap_detail(g, resolution, 1.0, top_offset, tool_diameter)
+    }
+
+    /// [`Self::heightmap`] with `detail` times the standard samples across (automatic resolution).
+    pub fn heightmap_detail(&self, g: &Gray, resolution: f64, detail: f64, top_offset: f64, tool_diameter: f64) -> Result<Heightmap, Error> {
         self.place.check()?;
         if !(self.depth > 0.0) {
             return err("relief depth must be above 0");
@@ -322,7 +327,10 @@ impl ImageRelief {
         let res = if resolution > 0.0 {
             resolution
         } else {
-            (w.max(h) / 600.0).max(tool_diameter / 24.0).max(self.place.pixel(g)).max(0.02)
+            {
+            let k = if detail > 0.0 { detail } else { 1.0 };
+            (w.max(h) / (600.0 * k)).max(tool_diameter / (24.0 * k)).max(self.place.pixel(g)).max(0.02)
+        }
         };
         let mut res = res;
         while ((w / res) as usize + 1) * ((h / res) as usize + 1) > crate::relief::MAX_SAMPLES {

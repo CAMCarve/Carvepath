@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Model position</title>
+  <path d="M6 16L8.83 17.75L11.67 19.03L14.5 19.5L17.33 19.03L20.17 17.75L23 16L25.83 14.25L28.67 12.97L31.5 12.5L34.33 12.97L37.17 14.25L40 16L40 30L6 30Z" fill="currentColor"/>
+  <path d="M6 7L40 7L40 57L6 57Z" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M52 43.5L52 37" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M52 30L56.2 37L47.8 37Z" fill="currentColor"/>
+  <path d="M52 43.5L52 50" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M52 57L47.8 50L56.2 50Z" fill="currentColor"/>
+</svg>

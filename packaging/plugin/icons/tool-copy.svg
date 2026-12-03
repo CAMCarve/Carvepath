@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Copy tool</title>
+  <path d="M18.15 8L25.85 8L25.85 28L18.15 28Z" fill="#b8c3cf"/>
+  <path d="M22 8L25.85 8L25.85 28L22 28Z" fill="#8e9faf"/>
+  <path d="M18.15 8A3.85 1.73 0 1 0 25.85 8A3.85 1.73 0 1 0 18.15 8Z" fill="#e2e8ef" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M18.15 8L18.15 28" fill="none" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M25.85 8L25.85 28" fill="none" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M16.5 28L27.5 28L27.5 44L16.5 44Z" fill="#b8c3cf"/>
+  <path d="M16.5 28L27.5 28L27.5 44L16.5 44Z" fill="none" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M36.15 20L43.85 20L43.85 40L36.15 40Z" fill="#b8c3cf"/>
+  <path d="M40 20L43.85 20L43.85 40L40 40Z" fill="#8e9faf"/>
+  <path d="M36.15 20A3.85 1.73 0 1 0 43.85 20A3.85 1.73 0 1 0 36.15 20Z" fill="#e2e8ef" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M36.15 20L36.15 40" fill="none" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M43.85 20L43.85 40" fill="none" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M34.5 40L45.5 40L45.5 56L34.5 56Z" fill="#328bd3"/>
+  <path d="M34.5 40L45.5 40L45.5 56L34.5 56Z" fill="none" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

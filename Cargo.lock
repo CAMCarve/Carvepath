@@ -72,10 +72,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "carvepath-gcode"
+name = "carvepath-exporter"
 version = "0.1.0"
 dependencies = [
  "carvepath-engine",
+ "crc32fast",
  "serde_json",
  "wit-bindgen",
 ]

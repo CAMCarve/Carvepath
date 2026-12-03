@@ -201,10 +201,11 @@ fn meshes_are_sampled_from_above() {
     let (min, max) = ([0.0, 0.0, -1.0], [10.0, 10.0, 4.0]);
     let g = src.grid(min, max, 2.0).unwrap();
     let s = sample_mesh(&g, &pos, &tris);
-    for k in 0..g.count() {
+    assert_eq!(s.len(), g.count());
+    for (k, got) in s.iter().enumerate() {
         let p = g.point(k);
         let want = 4.0 * (1.0 - ((p[0] - 5.0).abs().max((p[1] - 5.0).abs()) / 5.0));
-        let got = s[k].expect("every point is under the pyramid");
+        let got = got.expect("every point is under the pyramid");
         assert!((got - want).abs() < 1e-6, "at {p:?}: {got} vs {want}");
     }
     // Shifted in the design: moved onto the world box.

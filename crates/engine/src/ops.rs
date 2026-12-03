@@ -18,6 +18,10 @@ use crate::{err, point_in_loop, seg_dist, simplify, Error, Region, P2};
 pub enum ToolKind {
     EndMill,
     BallNose,
+    /// An end mill with rounded corners (`corner_radius`).
+    BullNose,
+    /// A conical cutter with a ball tip (`tip_radius`, `angle_deg` the included taper angle).
+    TaperedBallNose,
     VBit,
     Drill,
     ThreadMill,
@@ -44,6 +48,20 @@ pub struct Tool {
     pub pass_depth: f64,
     /// Step-over as a fraction of the diameter (pocketing).
     pub stepover: f64,
+    /// Number of cutting flutes (for chip load).
+    pub flutes: u32,
+    /// Cutting length, mm (0: not known). Cuts deeper than this are flagged.
+    pub flute_length: f64,
+    /// Bull nose: corner radius, mm.
+    pub corner_radius: f64,
+    /// Tapered ball nose: radius of the ball tip, mm.
+    pub tip_radius: f64,
+    /// The machine's tool number, from the tool library (None: numbered in running order).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub number: Option<u32>,
+    /// The tool library entry it came from.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub library_name: Option<String>,
 }
 
 impl Default for Tool {
@@ -58,6 +76,12 @@ impl Default for Tool {
             rpm: 18000.0,
             pass_depth: 1.5,
             stepover: 0.4,
+            flutes: 2,
+            flute_length: 0.0,
+            corner_radius: 0.0,
+            tip_radius: 0.0,
+            number: None,
+            library_name: None,
         }
     }
 }
@@ -69,9 +93,66 @@ impl Tool {
     pub fn tan_half(&self) -> f64 {
         (self.angle_deg.to_radians() / 2.0).tan()
     }
+    /// Height of the cutter's surface above its tip at `r` from its axis, mm: its exact profile.
+    /// Beyond the cutting diameter (or a V-bit's width) it is the height at the edge.
+    pub fn profile_height(&self, r: f64) -> f64 {
+        let big = self.radius().max(1e-9);
+        let r = r.abs().min(big);
+        match self.kind {
+            ToolKind::BallNose => big - (big * big - r * r).max(0.0).sqrt(),
+            ToolKind::BullNose => {
+                let rc = self.corner_radius.clamp(0.0, big);
+                let flat = big - rc;
+                if r <= flat {
+                    0.0
+                } else {
+                    rc - (rc * rc - (r - flat).powi(2)).max(0.0).sqrt()
+                }
+            }
+            ToolKind::TaperedBallNose => {
+                // A ball of radius rt, then a cone tangent to it at its half angle.
+                let rt = self.tip_radius.max(1e-6);
+                let half = (self.angle_deg / 2.0).to_radians().clamp(1e-4, 1.5);
+                let r0 = rt * half.cos();
+                if r <= r0 {
+                    rt - (rt * rt - r * r).max(0.0).sqrt()
+                } else {
+                    rt - rt * half.sin() + (r - r0) / half.tan()
+                }
+            }
+            ToolKind::VBit => {
+                let t = self.tip_diameter / 2.0;
+                if r <= t {
+                    0.0
+                } else {
+                    (r - t) / self.tan_half().max(1e-9)
+                }
+            }
+            _ => 0.0,
+        }
+    }
+    /// Chip load, mm per tooth: feed / (rpm x flutes). None without speeds or flutes.
+    pub fn chip_load(&self) -> Option<f64> {
+        (self.rpm > 0.0 && self.flutes > 0).then(|| self.feed / (self.rpm * self.flutes as f64))
+    }
+    /// The deepest cut the tool can make: its flute length, and for a V-bit with a known diameter
+    /// the depth at which it is full width. None when neither is known.
+    pub fn max_cut_depth(&self) -> Option<f64> {
+        let mut m = if self.flute_length > 0.0 { Some(self.flute_length) } else { None };
+        if self.kind == ToolKind::VBit && self.diameter > self.tip_diameter && self.tan_half() > 0.0 {
+            let full = (self.diameter - self.tip_diameter) / (2.0 * self.tan_half());
+            m = Some(m.map_or(full, |x: f64| x.min(full)));
+        }
+        m
+    }
     /// A name that tells tools apart in the job ("6.35 mm end mill").
     pub fn name(&self) -> String {
+        if let Some(n) = &self.library_name {
+            return n.clone();
+        }
         match self.kind {
+            ToolKind::BullNose => format!("{} mm bull nose (r{})", fmt_num(self.diameter), fmt_num(self.corner_radius)),
+            ToolKind::TaperedBallNose => format!("{}deg tapered ball nose (r{} tip)", fmt_num(self.angle_deg), fmt_num(self.tip_radius)),
             ToolKind::EndMill => format!("{} mm end mill", fmt_num(self.diameter)),
             ToolKind::BallNose => format!("{} mm ball nose", fmt_num(self.diameter)),
             ToolKind::Drill => format!("{} mm drill", fmt_num(self.diameter)),
@@ -89,6 +170,12 @@ impl Tool {
         }
         if self.kind == ToolKind::VBit && !(1.0..179.0).contains(&self.angle_deg) {
             return bad("V-bit angle must be between 1 and 179 degrees");
+        }
+        if self.kind == ToolKind::BullNose && !(self.corner_radius >= 0.0 && self.corner_radius <= self.radius()) {
+            return bad("the corner radius must be between 0 and the tool's radius");
+        }
+        if self.kind == ToolKind::TaperedBallNose && !(self.tip_radius > 0.0 && (0.1..90.0).contains(&self.angle_deg)) {
+            return bad("a tapered ball nose needs a tip radius above 0 and a taper angle between 0.1 and 90 degrees");
         }
         if !(self.feed > 0.0 && self.plunge_feed > 0.0) {
             return bad("feeds must be positive");
@@ -298,7 +385,7 @@ fn apply_tabs(pass: &[[f64; 3]], perimeter: f64, intervals: &[(f64, f64)], tab_t
                 q0[2] = q0[2].max(tab_top);
                 q1[2] = q1[2].max(tab_top);
             }
-            if out.last().map_or(true, |&last: &[f64; 3]| (last[0] - q0[0]).abs() > 1e-9 || (last[1] - q0[1]).abs() > 1e-9 || (last[2] - q0[2]).abs() > 1e-9) {
+            if out.last().is_none_or(|&last: &[f64; 3]| (last[0] - q0[0]).abs() > 1e-9 || (last[1] - q0[1]).abs() > 1e-9 || (last[2] - q0[2]).abs() > 1e-9) {
                 out.push(q0);
             }
             out.push(q1);
@@ -422,6 +509,7 @@ pub fn profile(regions: &[Region], p: &ProfileParams) -> Result<Operation, Error
     let d = if p.side == Side::On { 0.0 } else { r + p.allowance };
     let depths = pass_depths(p.depth, p.tool.pass_depth);
     let tab_top = -(p.depth - p.tab_thickness);
+    // Each outline is cut to full depth before the next.
     let mut passes = Vec::new();
     for region in regions {
         for (ring, material_inside) in side_loops(region, p.side, d, p.step) {
@@ -489,8 +577,10 @@ impl Default for PocketParams {
 }
 
 fn region_loops_contain(loops: &[Vec<P2>], q: P2) -> bool {
-    // Even-odd over all loops of an offset shape.
+    // Even-odd over all loops of an offset shape; a point on a loop (within 1 µm) counts as in,
+    // so a move along the edge of the area, as a raster's join between rows is, stays in.
     loops.iter().filter(|l| point_in_loop(q, l)).count() % 2 == 1
+        || loops.iter().any(|l| (0..l.len()).any(|i| seg_dist(q, l[i], l[(i + 1) % l.len()]) <= 1e-3))
 }
 
 /// Raster lines over the area inside `loops` (an offset shape's loops), at
@@ -566,7 +656,7 @@ fn raster_paths(loops: &[Vec<P2>], angle_deg: f64, spacing: f64) -> Vec<Vec<P2>>
                     None => break,
                 }
             }
-            paths.push(path.into_iter().map(|q| unrot(q)).collect());
+            paths.push(path.into_iter().map(&unrot).collect());
         }
     }
     paths
@@ -580,38 +670,32 @@ pub fn pocket(regions: &[Region], p: &PocketParams) -> Result<Operation, Error> 
     let r = p.tool.radius();
     let spacing = p.tool.stepover * p.tool.diameter;
     let depths = pass_depths(p.depth, p.tool.pass_depth);
-    let mut passes = Vec::new();
+    // Each pocket is cleared to full depth before the next; within one, depth by depth.
+    let mut passes: Vec<Pass> = Vec::new();
     for region in regions {
         let edge = inset(&region.outer, &region.holes, r + p.allowance, p.step);
         if edge.is_empty() {
             continue; // the tool does not fit
         }
+        // What one depth cuts, in order: loops (innermost first, out to the edge) or raster runs
+        // then a lap of the edge to clean the scallops off. Climb: material on the right.
+        let mut pieces: Vec<Piece> = Vec::new();
+        let lap = |ring: Vec<P2>| {
+            let island = signed_area(&ring) < 0.0;
+            Piece::Closed(orient(ring, island, Direction::Climb))
+        };
+        match p.style {
+            PocketStyle::Offset => {
+                pieces.extend(concentric_loops(&region.outer, &region.holes, p.allowance, r, spacing, p.step).into_iter().map(lap));
+            }
+            PocketStyle::Raster => {
+                pieces.extend(raster_paths(&edge, p.raster_angle_deg, spacing).into_iter().map(Piece::Open));
+                pieces.extend(edge.iter().cloned().map(lap));
+            }
+        }
         let mut prev = 0.0;
         for &depth in &depths {
-            match p.style {
-                PocketStyle::Offset => {
-                    // Innermost loops first, out to the edge (climb: material on the right).
-                    for ring in concentric_loops(&region.outer, &region.holes, p.allowance, r, spacing, p.step) {
-                        let island = signed_area(&ring) < 0.0;
-                        let ring = orient(ring, island, Direction::Climb);
-                        let pts = ramp_closed(&ring, -depth, -prev, p.ramp_angle_deg);
-                        passes.push(Pass::cut(simplify(&pts, 0.002)));
-                    }
-                }
-                PocketStyle::Raster => {
-                    for path in raster_paths(&edge, p.raster_angle_deg, spacing) {
-                        let pts = ramp_open(&path, -depth, -prev, p.ramp_angle_deg);
-                        passes.push(Pass::cut(pts));
-                    }
-                    // Clean the edge left scalloped by the raster.
-                    for ring in &edge {
-                        let island = signed_area(ring) < 0.0;
-                        let ring = orient(ring.clone(), island, Direction::Climb);
-                        let pts = ramp_closed(&ring, -depth, -prev, p.ramp_angle_deg);
-                        passes.push(Pass::cut(simplify(&pts, 0.002)));
-                    }
-                }
-            }
+            passes.extend(stay_down(&pieces, -depth, -prev, p.ramp_angle_deg, &edge, 1.5 * spacing));
             prev = depth;
         }
     }
@@ -619,6 +703,97 @@ pub fn pocket(regions: &[Region], p: &PocketParams) -> Result<Operation, Error> 
         return err("pocket: the tool is too large for every selected area");
     }
     Ok(Operation { name: "Pocket".into(), tool: p.tool.clone(), passes, dwell_s: 0.0 })
+}
+
+/// One piece of a pocket's cut at one depth: an open run or a closed loop.
+#[derive(Debug, Clone)]
+enum Piece {
+    Open(Vec<P2>),
+    Closed(Vec<P2>),
+}
+
+/// One depth of a pocket: the first piece ramps in from `start_z`; each next piece is joined at
+/// depth by a straight feed move when that move is at most `max_link` long and keeps the tool
+/// centre in `area`, so the tool stays down. Otherwise the pass ends (the tool lifts) and the
+/// piece starts a new pass with its own ramp. A loop is entered at its point nearest the tool; a
+/// run from its nearer end.
+fn stay_down(pieces: &[Piece], z: f64, start_z: f64, ramp_deg: f64, area: &[Vec<P2>], max_link: f64) -> Vec<Pass> {
+    let mut passes = Vec::new();
+    let mut current: Vec<[f64; 3]> = Vec::new();
+    for piece in pieces {
+        if let Some(&end) = current.last() {
+            let from = [end[0], end[1]];
+            let (pts, start) = match piece {
+                Piece::Closed(ring) => {
+                    let ring = start_nearest(ring, from);
+                    let start = ring[0];
+                    (ramp_closed(&ring, z, z, 0.0), start)
+                }
+                Piece::Open(run) => {
+                    let run: Vec<P2> = match (run.first(), run.last()) {
+                        (Some(&a), Some(&b)) if len2(b, from) < len2(a, from) => run.iter().rev().copied().collect(),
+                        _ => run.clone(),
+                    };
+                    let start = run.first().copied().unwrap_or(from);
+                    (ramp_open(&run, z, z, 0.0), start)
+                }
+            };
+            if len2(from, start) <= max_link && link_stays_in(area, from, start) {
+                current.extend(pts);
+                continue;
+            }
+            passes.push(Pass::cut(simplify(&current, 0.002)));
+        }
+        current = match piece {
+            Piece::Closed(ring) => ramp_closed(ring, z, start_z, ramp_deg),
+            Piece::Open(run) => ramp_open(run, z, start_z, ramp_deg),
+        };
+    }
+    if !current.is_empty() {
+        passes.push(Pass::cut(simplify(&current, 0.002)));
+    }
+    passes
+}
+
+/// `ring` turned to start at its point nearest `p`: anywhere along it, a new corner if need be.
+fn start_nearest(ring: &[P2], p: P2) -> Vec<P2> {
+    let n = ring.len();
+    if n < 2 {
+        return ring.to_vec();
+    }
+    let mut best = (f64::MAX, 0, ring[0]);
+    for i in 0..n {
+        let (a, b) = (ring[i], ring[(i + 1) % n]);
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let l2 = dx * dx + dy * dy;
+        let t = if l2 > 0.0 { (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2).clamp(0.0, 1.0) } else { 0.0 };
+        let q = [a[0] + dx * t, a[1] + dy * t];
+        let d = len2(q, p);
+        if d < best.0 {
+            best = (d, i, q);
+        }
+    }
+    let (_, i, q) = best;
+    // q, then round the ring from the corner after it back to the corner before it.
+    let mut out = vec![q];
+    for k in 1..=n {
+        let v = ring[(i + k) % n];
+        if len2(v, q) > 1e-9 {
+            out.push(v);
+        }
+    }
+    out
+}
+
+/// Whether the tool centre stays in `area` (loops, even-odd: an outline and its islands) along
+/// the straight move from `a` to `b`, checked every 0.25 mm between the ends.
+fn link_stays_in(area: &[Vec<P2>], a: P2, b: P2) -> bool {
+    let steps = ((len2(a, b) / 0.25).ceil() as usize).max(2);
+    (1..steps).all(|i| {
+        let t = i as f64 / steps as f64;
+        let q = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+        region_loops_contain(area, q)
+    })
 }
 
 // --------------------------------------------------------------- drilling ----
@@ -866,57 +1041,157 @@ pub fn inlay(regions: &[Region], ip: &InlayParams, base: &crate::Params, v_tool:
 
 // -------------------------------------------------------------------- job ----
 
+/// Arc output: points within this distance of one circle become one G2/G3 move (5 µm, well
+/// under what a router holds), from at least this many steps, of at most this radius.
+pub const ARC_TOLERANCE_MM: f64 = 0.005;
+pub const ARC_MIN_STEPS: usize = 4;
+pub const ARC_MAX_RADIUS_MM: f64 = 2000.0;
+const ARC_MAX_POINTS: usize = 4096;
+
+/// Start the spindle (or change its speed) and give it time to reach speed, as the Machine Setup
+/// says: a pause for the operator, a dwell, or nothing.
+fn spindle_on(g: &mut String, rpm: f64, post: &crate::setup::Post) {
+    use std::fmt::Write;
+    let _ = writeln!(g, "M3 S{rpm:.0}");
+    match post.spindle_start {
+        crate::setup::SpindleStart::Pause => {
+            let _ = writeln!(g, "(MSG, Spindle starting at {rpm:.0} RPM: press Continue once it is up to speed)\nM0");
+        }
+        crate::setup::SpindleStart::Wait if post.spindle_delay_s > 0.0 => {
+            let _ = writeln!(g, "G4 P{:.1}", post.spindle_delay_s);
+        }
+        _ => {}
+    }
+}
+
 /// Write a list of operations as one G-code program (GRBL / LinuxCNC style,
 /// mm, absolute, Z0 = stock top). Consecutive operations with the same tool
-/// run together; between tools the spindle stops and M0 pauses for the change
-/// (GRBL rejects M6). `only_tool`: write just the operations of that tool
-/// (as `Tool::name` gives it), for one file per tool.
+/// run together (a change of speed between them lifts to safe Z and sets the new speed);
+/// between tools the spindle stops and M0 pauses for the change (GRBL rejects M6).
+/// `only_tool`: write just the operations of that tool (as `Tool::name` gives it), for one file
+/// per tool.
 pub fn job_gcode(ops: &[Operation], title: &str, safe_z: f64, only_tool: Option<&str>) -> String {
+    job_gcode_post(ops, title, &crate::setup::Post::plain(safe_z), only_tool)
+}
+
+/// [`job_gcode`] with the machine's own output choices: rapid height, home moves, units, tool
+/// changes and spindle wait. Operations are in machine coordinates (see `setup::place`).
+pub fn job_gcode_post(ops: &[Operation], title: &str, post: &crate::setup::Post, only_tool: Option<&str>) -> String {
+    use crate::setup::{ToolChange, Units, ZZero};
     use std::fmt::Write;
-    let ops: Vec<&Operation> = ops.iter().filter(|o| only_tool.map_or(true, |t| o.tool.name() == t)).collect();
+    let inch = post.units == Units::Inch;
+    // Lengths and feeds in the program's units.
+    let u = |v: f64| if inch { v / 25.4 } else { v };
+    let feed = |v: f64| if inch { format!("{:.1}", v / 25.4) } else { format!("{v:.0}") };
+    let safe = if inch { format!("{:.4}", u(post.safe_z)) } else { format!("{:.3}", post.safe_z) };
+    let zero = match post.z_zero {
+        ZZero::Surface => "top of stock",
+        ZZero::Bed => "machine bed",
+    };
+    let rezero = match post.z_zero {
+        ZZero::Surface => "stock top",
+        ZZero::Bed => "machine bed",
+    };
+    let ops: Vec<&Operation> = ops.iter().filter(|o| only_tool.is_none_or(|t| o.tool.name() == t)).collect();
     let mut g = String::new();
     let _ = writeln!(g, "( {title} )");
-    let _ = writeln!(g, "( generated by carvepath-engine; mm; Z0 = top of stock )");
+    let _ = writeln!(g, "( generated by carvepath-engine; {}; Z0 = {zero} )", if inch { "inches" } else { "mm" });
     for o in &ops {
-        let _ = writeln!(g, "( {} - {}, deepest {:.3} mm )", o.name.replace(['(', ')'], ""), o.tool.name(), o.deepest());
+        let lowest = o.passes.iter().flat_map(|p| p.moves.iter()).map(|m| m.to[2]).fold(post.surface_z, f64::min);
+        let _ = writeln!(g, "( {} - {}, deepest {:.3} mm )", o.name.replace(['(', ')'], ""), o.tool.name(), post.surface_z - lowest);
     }
-    let _ = writeln!(g, "G21 G90 G17\nG0 Z{safe_z:.3}");
+    let _ = writeln!(g, "{} G90 G17\nG0 Z{safe}", if inch { "G20" } else { "G21" });
+    if let Some(h) = post.home {
+        let _ = writeln!(g, "G0 X{:.4} Y{:.4}", u(h[0]), u(h[1]));
+    }
     let mut current: Option<String> = None;
     let mut tool_no = 0;
+    // The speed last set, in whole rpm as written.
+    let mut speed = f64::NAN;
     for o in &ops {
         let name = o.tool.name();
+        let rpm = o.tool.rpm.round();
+        if current.as_deref() == Some(name.as_str()) && rpm != speed {
+            // The same tool at another speed: out of the material, then the new speed.
+            let _ = writeln!(g, "G0 Z{safe}");
+            spindle_on(&mut g, rpm, post);
+            speed = rpm;
+        }
         if current.as_deref() != Some(name.as_str()) {
-            if current.is_some() {
-                let _ = writeln!(g, "G0 Z{safe_z:.3}\nM5\n( ==== change to the {name}, re-zero Z on the stock top, then resume ==== )\nM0");
-            }
             tool_no += 1;
-            let _ = writeln!(g, "( ==== tool {tool_no}: {name} ==== )\nM3 S{:.0}", o.tool.rpm);
+            match (current.is_some(), post.tool_change) {
+                (true, ToolChange::Pause) => {
+                    let _ = writeln!(g, "G0 Z{safe}\nM5\n( ==== change to the {name}, re-zero Z on the {rezero}, then resume ==== )\nM0");
+                }
+                (true, ToolChange::M6) => {
+                    let _ = writeln!(g, "G0 Z{safe}\nM5");
+                }
+                (false, _) => {}
+            }
+            // The machine's tool number from the library, else the running order.
+            let number = o.tool.number.unwrap_or(tool_no);
+            let _ = writeln!(g, "( ==== tool {number}: {name} ==== )");
+            if post.tool_change == ToolChange::M6 {
+                let _ = writeln!(g, "T{number} M6");
+            }
+            spindle_on(&mut g, rpm, post);
+            speed = rpm;
             current = Some(name);
         }
         let _ = writeln!(g, "( -- {} -- )", o.name.replace(['(', ')'], ""));
         let dwell = if o.dwell_s > 0.0 { Some(o.dwell_s) } else { None };
         for (i, pass) in o.passes.iter().enumerate() {
             let Some(first) = pass.start() else { continue };
-            let _ = writeln!(g, "G0 Z{safe_z:.3}\nG0 X{:.4} Y{:.4}", first[0], first[1]);
-            let mut at = [first[0], first[1], safe_z];
+            let _ = writeln!(g, "G0 Z{safe}\nG0 X{:.4} Y{:.4}", u(first[0]), u(first[1]));
+            let mut at = [first[0], first[1], post.safe_z];
             let _ = writeln!(g, "( pass {} )", i + 1);
-            for (k, m) in pass.moves.iter().enumerate() {
+            let mut k = 0;
+            while k < pass.moves.len() {
+                let m = &pass.moves[k];
                 let q = m.to;
-                if k == 0 {
+                k += 1;
+                if k == 1 {
                     if m.rapid {
-                        let _ = writeln!(g, "G0 Z{:.4}", q[2]);
+                        let _ = writeln!(g, "G0 Z{:.4}", u(q[2]));
                     } else {
-                        let _ = writeln!(g, "G1 Z{:.4} F{:.0}", q[2], o.tool.plunge_feed);
+                        // Rapid down to the plunge gap (Z2), then feed in.
+                        if let Some(z2) = post.plunge_z.filter(|z2| q[2] < *z2 && *z2 < post.safe_z) {
+                            let _ = writeln!(g, "G0 Z{:.4}", u(z2));
+                        }
+                        let _ = writeln!(g, "G1 Z{:.4} F{}", u(q[2]), feed(o.tool.plunge_feed));
                     }
                     at = q;
                     continue;
                 }
                 let vertical_down = (q[0] - at[0]).abs() < 1e-9 && (q[1] - at[1]).abs() < 1e-9 && q[2] < at[2];
+                // A run of cutting moves on one circle at one depth is one arc (G2/G3).
+                if !m.rapid && post.arcs {
+                    let run: Vec<[f64; 3]> = std::iter::once(at)
+                        .chain(pass.moves[k - 1..].iter().take_while(|m| !m.rapid).take(ARC_MAX_POINTS).map(|m| m.to))
+                        .collect();
+                    if let Some((e, c, ccw)) = fit_arc(&run, ARC_TOLERANCE_MM, ARC_MIN_STEPS, ARC_MAX_RADIUS_MM) {
+                        let end = run[e];
+                        let _ = writeln!(
+                            g,
+                            "{} X{:.4} Y{:.4} Z{:.4} I{:.4} J{:.4} F{}",
+                            if ccw { "G3" } else { "G2" },
+                            u(end[0]),
+                            u(end[1]),
+                            u(end[2]),
+                            u(c[0] - at[0]),
+                            u(c[1] - at[1]),
+                            feed(o.tool.feed)
+                        );
+                        k += e - 1;
+                        at = end;
+                        continue;
+                    }
+                }
                 if m.rapid {
-                    let _ = writeln!(g, "G0 X{:.4} Y{:.4} Z{:.4}", q[0], q[1], q[2]);
+                    let _ = writeln!(g, "G0 X{:.4} Y{:.4} Z{:.4}", u(q[0]), u(q[1]), u(q[2]));
                 } else {
                     let f = if vertical_down { o.tool.plunge_feed } else { o.tool.feed };
-                    let _ = writeln!(g, "G1 X{:.4} Y{:.4} Z{:.4} F{:.0}", q[0], q[1], q[2], f);
+                    let _ = writeln!(g, "G1 X{:.4} Y{:.4} Z{:.4} F{}", u(q[0]), u(q[1]), u(q[2]), feed(f));
                     if let (Some(s), true) = (dwell, vertical_down && o.tool.kind == ToolKind::Drill) {
                         let deepest_of_pass = pass.moves.iter().map(|m| m.to[2]).fold(f64::MAX, f64::min);
                         if (q[2] - deepest_of_pass).abs() < 1e-9 {
@@ -928,7 +1203,11 @@ pub fn job_gcode(ops: &[Operation], title: &str, safe_z: f64, only_tool: Option<
             }
         }
     }
-    let _ = writeln!(g, "G0 Z{safe_z:.3}\nM5\nM30");
+    let _ = writeln!(g, "G0 Z{safe}\nM5");
+    if let (Some(h), true) = (post.home, post.return_home) {
+        let _ = writeln!(g, "G0 Z{:.4}\nG0 X{:.4} Y{:.4}", u(h[2].max(post.safe_z)), u(h[0]), u(h[1]));
+    }
+    let _ = writeln!(g, "M30");
     g
 }
 
@@ -1314,4 +1593,125 @@ pub fn thread_mill(circles: &[(P2, f64)], p: &ThreadParams) -> Result<Operation,
     let mut tool = p.tool.clone();
     tool.kind = ToolKind::ThreadMill;
     Ok(Operation { name: "Thread Milling".into(), tool, passes, dwell_s: 0.0 })
+}
+
+// ------------------------------------------------------- direction ticks ----
+
+/// A pass's points for a preview, with a small arrowhead ("tick") drawn into the line every
+/// `spacing` mm of feed travel, pointing the way the tool moves. Each tick is a detour from the
+/// path: tip, one wing, back to the tip, the other wing, back to the tip, so the pass still draws
+/// as one line. Wings lie in the cut plane (XY), `size` mm long, at the tip's depth. Rapids and
+/// plunges get none. At most `budget` ticks are added; it is lowered by the number used.
+pub fn with_direction_ticks(pass: &Pass, spacing: f64, size: f64, budget: &mut usize) -> Vec<[f64; 3]> {
+    let mut out: Vec<[f64; 3]> = Vec::with_capacity(pass.moves.len());
+    let Some(first) = pass.moves.first() else { return out };
+    out.push(first.to);
+    // The first tick sits half a spacing in, so short closed loops still get one.
+    let mut next = spacing / 2.0;
+    let mut travelled = 0.0;
+    for w in pass.moves.windows(2) {
+        let (a, b) = (w[0].to, w[1].to);
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let len = (dx * dx + dy * dy).sqrt();
+        if !w[1].rapid && len > 1e-6 {
+            let (ux, uy) = (dx / len, dy / len);
+            while *budget > 0 && travelled + len >= next {
+                let t = (next - travelled) / len;
+                let tip = [a[0] + dx * t, a[1] + dy * t, a[2] + (b[2] - a[2]) * t];
+                let back = [tip[0] - ux * size, tip[1] - uy * size];
+                let side = [-uy * size * 0.5, ux * size * 0.5];
+                out.push(tip);
+                out.push([back[0] + side[0], back[1] + side[1], tip[2]]);
+                out.push(tip);
+                out.push([back[0] - side[0], back[1] - side[1], tip[2]]);
+                out.push(tip);
+                *budget -= 1;
+                next += spacing;
+            }
+            travelled += len;
+        }
+        out.push(b);
+    }
+    out
+}
+
+// ------------------------------------------------------------- arc fitting ----
+
+/// The longest arc starting at `pts[0]`: how many points it covers after the start, its centre
+/// (XY) and whether it turns counter-clockwise. Every point of a run lies within `tol` mm of one
+/// circle, turning one way by less than half a turn a step, with a depth that is the start's or
+/// changes steadily with the angle turned (a helix, as a ramp makes), and each chord
+/// between neighbours bows less than `tol` from the arc, so the arc is the path the points
+/// trace. A run must have at least `min_steps` steps, sweep less than a full turn and have a
+/// radius of at most `max_r`; straight runs and anything else give `None`.
+pub fn fit_arc(pts: &[[f64; 3]], tol: f64, min_steps: usize, max_r: f64) -> Option<(usize, [f64; 2], bool)> {
+    let p0 = *pts.first()?;
+    let mut best = None;
+    let mut e = min_steps;
+    while e < pts.len() {
+        let Some((c, r)) = circle_through(p0, pts[e / 2], pts[e]) else { break };
+        if r > max_r || !run_is_arc(&pts[..=e], c, r, tol) {
+            break;
+        }
+        let ccw = cross_turn(p0, pts[1], pts[2]) > 0.0;
+        best = Some((e, c, ccw));
+        e += 1;
+    }
+    best
+}
+
+/// The circle in XY through three points, or `None` when they are (nearly) in a line.
+fn circle_through(a: [f64; 3], b: [f64; 3], c: [f64; 3]) -> Option<([f64; 2], f64)> {
+    let (bx, by, cx, cy) = (b[0] - a[0], b[1] - a[1], c[0] - a[0], c[1] - a[1]);
+    let d = 2.0 * (bx * cy - by * cx);
+    if d.abs() < 1e-12 {
+        return None;
+    }
+    let (b2, c2) = (bx * bx + by * by, cx * cx + cy * cy);
+    let ux = (cy * b2 - by * c2) / d;
+    let uy = (bx * c2 - cx * b2) / d;
+    let r = (ux * ux + uy * uy).sqrt();
+    r.is_finite().then_some(([a[0] + ux, a[1] + uy], r))
+}
+
+fn cross_turn(a: [f64; 3], b: [f64; 3], c: [f64; 3]) -> f64 {
+    (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])
+}
+
+fn run_is_arc(run: &[[f64; 3]], c: [f64; 2], r: f64, tol: f64) -> bool {
+    let angle = |p: [f64; 3]| (p[1] - c[1]).atan2(p[0] - c[0]);
+    let mut swept = 0.0;
+    let mut sign = 0.0;
+    // The angle turned at each point, to check the depth against.
+    let mut turned = Vec::with_capacity(run.len());
+    turned.push(0.0);
+    for w in run.windows(2) {
+        let (p, q) = (w[0], w[1]);
+        if ((q[0] - c[0]).hypot(q[1] - c[1]) - r).abs() > tol {
+            return false;
+        }
+        let mut d = angle(q) - angle(p);
+        if d > std::f64::consts::PI {
+            d -= std::f64::consts::TAU;
+        } else if d < -std::f64::consts::PI {
+            d += std::f64::consts::TAU;
+        }
+        // Each step turns the same way, by a visible amount.
+        if d.abs() < 1e-9 || (sign != 0.0 && d.signum() != sign) {
+            return false;
+        }
+        sign = d.signum();
+        // The chord's bow from the arc (its sagitta) stays within tolerance.
+        if r * (1.0 - (d.abs() / 2.0).cos()) > tol {
+            return false;
+        }
+        swept += d.abs();
+        turned.push(swept);
+    }
+    if swept >= std::f64::consts::TAU - 1e-3 {
+        return false;
+    }
+    // Depth: level, or changing in step with the angle (a helix); anything else stays lines.
+    let (z0, z1) = (run[0][2], run[run.len() - 1][2]);
+    run.iter().zip(&turned).all(|(p, t)| (p[2] - (z0 + (z1 - z0) * t / swept)).abs() <= 1e-4)
 }

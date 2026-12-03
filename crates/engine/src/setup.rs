@@ -1,0 +1,567 @@
+//! The job's setup, kept in the design next to its toolpath list: the material and where the
+//! machine's zero is on it (Job Setup), and how the program moves the machine (Machine Setup).
+//!
+//! Toolpaths are computed in design coordinates with Z0 on the material top. [`place`] moves
+//! them into the machine's coordinates; [`Post`] says how the program is written.
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::ops::Operation;
+
+/// Where the setup lives in the design's metadata.
+pub const METADATA_KEY: &str = "org.carvepath.setup";
+
+/// Which point of the material is X0 Y0.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Datum {
+    #[default]
+    LowerLeft,
+    LowerRight,
+    UpperLeft,
+    UpperRight,
+    Center,
+}
+
+/// Where Z0 is: the top of the material, or the machine bed (the material's underside).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ZZero {
+    #[default]
+    Surface,
+    Bed,
+}
+
+/// Cut from one side, or from both with the material turned over in between.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum JobType {
+    #[default]
+    SingleSided,
+    DoubleSided,
+}
+
+/// How the material is turned over for side 2: about its X axis (end over end: Y mirrors) or
+/// about its Y axis (side over side: X mirrors).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Flip {
+    #[default]
+    EndOverEnd,
+    SideOverSide,
+}
+
+/// The units the job's forms take. The engine and the design's own data stay in mm.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum JobUnits {
+    #[default]
+    Mm,
+    In,
+}
+
+impl JobUnits {
+    /// mm in one of these units.
+    pub fn mm(self) -> f64 {
+        match self {
+            JobUnits::Mm => 1.0,
+            JobUnits::In => 25.4,
+        }
+    }
+}
+
+/// How finely 3D toolpaths sample their model, unless a toolpath sets its own spacing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Resolution {
+    #[default]
+    Standard,
+    High,
+    VeryHigh,
+}
+
+impl Resolution {
+    /// Samples across the model, relative to Standard's.
+    pub fn detail(self) -> f64 {
+        match self {
+            Resolution::Standard => 1.0,
+            Resolution::High => 1.6,
+            Resolution::VeryHigh => 2.5,
+        }
+    }
+}
+
+/// Which face of the material a toolpath cuts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+pub enum Side {
+    One,
+    Two,
+}
+
+/// The material and where the machine's zero is on it.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize, Serialize)]
+#[serde(default)]
+pub struct JobSetup {
+    pub job_type: JobType,
+    pub units: JobUnits,
+    /// Material size along X and Y, and its thickness, mm.
+    pub width: f64,
+    pub height: f64,
+    pub thickness: f64,
+    /// The material's lower-left corner in the design, mm.
+    pub x: f64,
+    pub y: f64,
+    pub datum: Datum,
+    /// Whether X0 Y0 is moved from the datum point by the offset.
+    pub use_offset: bool,
+    /// X0 Y0 is this far from the datum point, mm.
+    pub offset_x: f64,
+    pub offset_y: f64,
+    pub z_zero: ZZero,
+    /// Double-sided: Z0 is on the same face of the material for both sides (side 1's), rather
+    /// than on whichever face is up.
+    pub zero_same_side: bool,
+    /// Double-sided: how the material is turned over.
+    pub flip: Flip,
+    pub resolution: Resolution,
+    /// Where a 3D model sits in the material's thickness, and its gap, mm. `None` (designs from
+    /// before Job Setup held them): the Machine Setup's, else the gap above, 0.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model_position: Option<ModelPosition>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model_gap: Option<f64>,
+}
+
+impl Default for JobSetup {
+    fn default() -> Self {
+        JobSetup {
+            job_type: JobType::SingleSided,
+            units: JobUnits::Mm,
+            width: 300.0,
+            height: 200.0,
+            thickness: 18.0,
+            x: 0.0,
+            y: 0.0,
+            datum: Datum::LowerLeft,
+            use_offset: false,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            z_zero: ZZero::Surface,
+            zero_same_side: false,
+            flip: Flip::EndOverEnd,
+            resolution: Resolution::Standard,
+            model_position: None,
+            model_gap: None,
+        }
+    }
+}
+
+impl JobSetup {
+    /// X0 Y0 in design coordinates.
+    pub fn origin(&self) -> [f64; 2] {
+        let (fx, fy) = match self.datum {
+            Datum::LowerLeft => (0.0, 0.0),
+            Datum::LowerRight => (1.0, 0.0),
+            Datum::UpperLeft => (0.0, 1.0),
+            Datum::UpperRight => (1.0, 1.0),
+            Datum::Center => (0.5, 0.5),
+        };
+        let (ox, oy) = if self.use_offset { (self.offset_x, self.offset_y) } else { (0.0, 0.0) };
+        [self.x + fx * self.width + ox, self.y + fy * self.height + oy]
+    }
+    /// What to add to a Z measured from the top of side 1 to get machine Z.
+    pub fn z_shift(&self) -> f64 {
+        self.z_shift_for(Side::One)
+    }
+    /// What to add to a Z measured from the face being cut (the one facing up) to get machine Z.
+    /// With `zero_same_side`, Z0 stays on the face it is on for side 1, which is underneath for
+    /// side 2 (Z0 on the surface) or on top (Z0 on the bed).
+    pub fn z_shift_for(&self, side: Side) -> f64 {
+        let normal = match self.z_zero {
+            ZZero::Surface => 0.0,
+            ZZero::Bed => self.thickness,
+        };
+        match side {
+            Side::Two if self.double_sided() && self.zero_same_side => self.thickness - normal,
+            _ => normal,
+        }
+    }
+    pub fn double_sided(&self) -> bool {
+        self.job_type == JobType::DoubleSided
+    }
+    /// A design point on side 2, as the machine sees it once the material is turned over:
+    /// mirrored across the material's middle.
+    pub fn flipped(&self, p: [f64; 2]) -> [f64; 2] {
+        match self.flip {
+            Flip::EndOverEnd => [p[0], 2.0 * self.y + self.height - p[1]],
+            Flip::SideOverSide => [2.0 * self.x + self.width - p[0], p[1]],
+        }
+    }
+    pub fn check(&self) -> Result<(), String> {
+        if self.model_gap.is_some_and(|g| !(g.is_finite() && g >= 0.0)) {
+            return Err("the model's gap must be 0 or more".into());
+        }
+        for (v, what) in [(self.width, "width"), (self.height, "height"), (self.thickness, "thickness")] {
+            if !(v.is_finite() && v > 0.0) {
+                return Err(format!("the material {what} must be more than 0"));
+            }
+        }
+        for v in [self.x, self.y, self.offset_x, self.offset_y] {
+            if !v.is_finite() {
+                return Err("positions must be numbers".into());
+            }
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Units {
+    #[default]
+    Mm,
+    Inch,
+}
+
+/// How a tool change is written: a pause (M0) for a manual change, which GRBL needs, or a
+/// T.. M6 for a machine that changes tools itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ToolChange {
+    #[default]
+    Pause,
+    M6,
+}
+
+/// What the program does after starting the spindle, before cutting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpindleStart {
+    /// Pause (M0) with a message: the operator presses Continue once it is up to speed.
+    #[default]
+    Pause,
+    /// Wait `spindle_delay_s` seconds (G4).
+    Wait,
+    /// Go straight on.
+    None,
+}
+
+/// Where a 3D model sits in the material's thickness.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ModelPosition {
+    /// The model's top is `model_gap` below the material top.
+    #[default]
+    GapAbove,
+    /// The model's bottom is `model_gap` above the material's underside.
+    GapBelow,
+}
+
+/// The Machine Setup: how the program moves over the material and how it is written. (Its model
+/// position and gap are read only for designs from before the Job Setup held them.)
+/// (Its thickness, XY datum and Z zero are the Job Setup's, shared with it.)
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize, Serialize)]
+#[serde(default)]
+pub struct MachineSetup {
+    /// Clearance (Z1): rapid moves happen this far above the material top, mm.
+    pub safe_z: f64,
+    /// Plunge (Z2): rapid down to this far above the material, then plunge at the plunge feed,
+    /// mm. `None` (setups from before it existed): plunge from the clearance height.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plunge_gap: Option<f64>,
+    pub model_position: ModelPosition,
+    /// The gap above or below the model, mm.
+    pub model_gap: f64,
+    /// List the material and setup above the toolpaths in the Toolpaths list.
+    pub summary: bool,
+    /// Home: where the program starts and, with `return_home`, ends. X and Y from X0 Y0; Z above
+    /// the material top, mm.
+    pub home_x: f64,
+    pub home_y: f64,
+    pub home_z: f64,
+    pub return_home: bool,
+    pub units: Units,
+    pub tool_change: ToolChange,
+    /// Wait after starting the spindle, seconds (with [`SpindleStart::Wait`]).
+    pub spindle_delay_s: f64,
+    /// After starting the spindle: pause, wait or go on. `None` (setups from before it
+    /// existed): wait when a wait was set, else pause.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spindle_start: Option<SpindleStart>,
+}
+
+impl MachineSetup {
+    /// What the program does after starting the spindle.
+    pub fn spindle_start(&self) -> SpindleStart {
+        self.spindle_start.unwrap_or(if self.spindle_delay_s > 0.0 { SpindleStart::Wait } else { SpindleStart::Pause })
+    }
+}
+
+impl Default for MachineSetup {
+    fn default() -> Self {
+        MachineSetup {
+            safe_z: 5.0,
+            plunge_gap: None,
+            model_position: ModelPosition::GapAbove,
+            model_gap: 0.0,
+            summary: false,
+            home_x: 0.0,
+            home_y: 0.0,
+            home_z: 20.0,
+            return_home: true,
+            units: Units::Mm,
+            tool_change: ToolChange::Pause,
+            spindle_delay_s: 0.0,
+            spindle_start: None,
+        }
+    }
+}
+
+impl MachineSetup {
+    /// How far below the material top a model `model_thickness` thick has its top, for a
+    /// material `thickness` thick. Gap below: what is left above it; never above the top.
+    pub fn model_gap_above(&self, thickness: f64, model_thickness: f64) -> f64 {
+        match self.model_position {
+            ModelPosition::GapAbove => self.model_gap,
+            ModelPosition::GapBelow => (thickness - self.model_gap - model_thickness).max(0.0),
+        }
+    }
+    pub fn check(&self) -> Result<(), String> {
+        if !(self.safe_z.is_finite() && self.safe_z > 0.0) {
+            return Err("safe Z must be above the material (more than 0)".into());
+        }
+        if let Some(z2) = self.plunge_gap {
+            if !(z2.is_finite() && z2 >= 0.0) {
+                return Err("the plunge gap (Z2) can't be below the material".into());
+            }
+            if z2 > self.safe_z {
+                return Err("the plunge gap (Z2) must not be above the clearance (Z1)".into());
+            }
+        }
+        if !(self.model_gap.is_finite() && self.model_gap >= 0.0) {
+            return Err("the model gap can't be negative".into());
+        }
+        if !(self.home_z.is_finite() && self.home_z > 0.0) {
+            return Err("home Z must be above the material (more than 0)".into());
+        }
+        if !(self.home_x.is_finite() && self.home_y.is_finite()) {
+            return Err("the home position must be numbers".into());
+        }
+        if !(self.spindle_delay_s.is_finite() && (0.0..=600.0).contains(&self.spindle_delay_s)) {
+            return Err("the spindle wait must be 0 to 600 seconds".into());
+        }
+        Ok(())
+    }
+}
+
+/// Both halves, as kept in the design. Either may be missing: toolpaths then keep the design's
+/// own XY and Z0 on the material top, and the program the built-in defaults.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
+pub struct Setup {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub job: Option<JobSetup>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine: Option<MachineSetup>,
+    /// The material and machine the job is cut in and on: the tool library's cutting data for them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub material_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine_name: Option<String>,
+    /// The tool database the job's tools come from: a file's name in the tool library folder,
+    /// without `.json`. None until one is loaded for the design.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub library: Option<String>,
+    /// The 3D model's thickness as last read by a 3D toolpath, mm: shown in the Job Setup.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_thickness: Option<f64>,
+}
+
+impl Setup {
+    /// Where a 3D model sits: the Job Setup's position and gap, else (designs from before) the
+    /// Machine Setup's, else the gap above, 0.
+    pub fn model_placement(&self) -> (ModelPosition, f64) {
+        let m = self.machine;
+        let j = self.job;
+        let position = j.and_then(|j| j.model_position).or(m.map(|m| m.model_position)).unwrap_or_default();
+        let gap = j.and_then(|j| j.model_gap).or(m.map(|m| m.model_gap)).unwrap_or(0.0);
+        (position, gap)
+    }
+    /// How far below the material top a model `model_thickness` thick sits, mm; `None` without
+    /// a Job Setup (no material to place it in).
+    pub fn model_gap_above(&self, model_thickness: f64) -> Option<f64> {
+        let j = self.job?;
+        let (position, gap) = self.model_placement();
+        Some(match position {
+            ModelPosition::GapAbove => gap,
+            ModelPosition::GapBelow => (j.thickness - gap - model_thickness).max(0.0),
+        })
+    }
+}
+
+/// The setup from the design's metadata object.
+pub fn stored(metadata: &Value) -> Setup {
+    metadata.get(METADATA_KEY).and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default()
+}
+
+/// The setup from a `document.metadata` or `document.inspect` reply as text, without parsing the
+/// rest of it (kept images can make the reply large, and a dialog hook has a small budget).
+pub fn stored_in_reply(reply: &str) -> Setup {
+    let key = format!("\"{METADATA_KEY}\"");
+    let Some(at) = reply.find(&key) else { return Setup::default() };
+    let rest = reply[at + key.len()..].trim_start();
+    let Some(rest) = rest.strip_prefix(':') else { return Setup::default() };
+    serde_json::Deserializer::from_str(rest).into_iter::<Setup>().next().and_then(Result::ok).unwrap_or_default()
+}
+
+/// Move side-1 operations from design coordinates (Z0 on the material top) to the machine's.
+pub fn place(ops: &mut [Operation], job: &JobSetup) {
+    place_side(ops, job, Side::One);
+}
+
+/// Move operations for one side from design coordinates to the machine's. Their XY are design
+/// XY (as seen from above, side 1 up) and Z is measured from the face being cut. Side 2 is
+/// mirrored for the turned-over material, so the same datum point lands on the turned material.
+pub fn place_side(ops: &mut [Operation], job: &JobSetup, side: Side) {
+    let [x0, y0] = job.origin();
+    let dz = job.z_shift_for(side);
+    for o in ops {
+        for p in &mut o.passes {
+            for m in &mut p.moves {
+                let [x, y] = if side == Side::Two { job.flipped([m.to[0], m.to[1]]) } else { [m.to[0], m.to[1]] };
+                m.to[0] = x - x0;
+                m.to[1] = y - y0;
+                m.to[2] += dz;
+            }
+        }
+    }
+}
+
+/// Warnings about the job against its material: cuts through the bottom, or outside it.
+pub fn check_against(ops: &[Operation], job: &JobSetup) -> Vec<String> {
+    let mut notes = Vec::new();
+    for o in ops {
+        let deepest = o.deepest();
+        if deepest > job.thickness + 1e-6 {
+            notes.push(format!("{} cuts {:.2} mm into the bed (the material is {:.2} mm thick)", o.name, deepest - job.thickness, job.thickness));
+        }
+        let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
+        for p in &o.passes {
+            for m in &p.moves {
+                if m.rapid {
+                    continue;
+                }
+                for i in 0..2 {
+                    lo[i] = lo[i].min(m.to[i]);
+                    hi[i] = hi[i].max(m.to[i]);
+                }
+            }
+        }
+        if lo[0] <= hi[0] {
+            let tol = 1e-3;
+            let out = lo[0] < job.x - tol || lo[1] < job.y - tol || hi[0] > job.x + job.width + tol || hi[1] > job.y + job.height + tol;
+            if out {
+                notes.push(format!("{} goes outside the material (it spans X {:.1} to {:.1}, Y {:.1} to {:.1} in the design)", o.name, lo[0], hi[0], lo[1], hi[1]));
+            }
+        }
+    }
+    notes
+}
+
+/// How the program is written, in machine coordinates.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Post {
+    /// Rapid height, machine Z, mm.
+    pub safe_z: f64,
+    /// Start and end position, machine coordinates, mm; `None`: no home moves.
+    pub home: Option<[f64; 3]>,
+    pub return_home: bool,
+    pub units: Units,
+    pub tool_change: ToolChange,
+    pub spindle_delay_s: f64,
+    pub spindle_start: SpindleStart,
+    /// What Z0 is, for the program's comments.
+    pub z_zero: ZZero,
+    /// Machine Z of the material top (0, or the thickness with Z0 on the bed), for depths.
+    pub surface_z: f64,
+    /// Plunge (Z2), machine Z: rapid down to here before feeding into the material.
+    pub plunge_z: Option<f64>,
+    /// Write a run of moves along a circle as one arc (G2/G3) rather than many short lines.
+    pub arcs: bool,
+}
+
+impl Post {
+    /// With Z0 on the face for `side` (see [`JobSetup::z_shift_for`]).
+    pub fn for_side(setup: &Setup, fallback_safe_z: f64, side: Side) -> Post {
+        let mut post = Post::from_setup(setup, fallback_safe_z);
+        if let Some(j) = setup.job {
+            let d = j.z_shift_for(side) - j.z_shift();
+            post.safe_z += d;
+            post.surface_z += d;
+            if let Some(z) = post.plunge_z.as_mut() {
+                *z += d;
+            }
+            if let Some(h) = post.home.as_mut() {
+                h[2] += d;
+            }
+        }
+        post
+    }
+    /// The program as Carvepath has always written it: mm, Z0 on the material top, no home moves.
+    pub fn plain(safe_z: f64) -> Post {
+        Post { safe_z, home: None, return_home: false, units: Units::Mm, tool_change: ToolChange::Pause, spindle_delay_s: 0.0, spindle_start: SpindleStart::None, z_zero: ZZero::Surface, surface_z: 0.0, plunge_z: None, arcs: true }
+    }
+    /// From the design's setup; `fallback_safe_z` when there is no Machine Setup.
+    pub fn from_setup(setup: &Setup, fallback_safe_z: f64) -> Post {
+        let job = setup.job;
+        let dz = job.map_or(0.0, |j| j.z_shift());
+        let z_zero = job.map_or(ZZero::Surface, |j| j.z_zero);
+        match setup.machine {
+            None => Post { safe_z: fallback_safe_z + dz, z_zero, surface_z: dz, spindle_start: SpindleStart::Pause, ..Post::plain(fallback_safe_z) },
+            Some(m) => Post {
+                safe_z: m.safe_z + dz,
+                home: Some([m.home_x, m.home_y, m.home_z + dz]),
+                return_home: m.return_home,
+                units: m.units,
+                tool_change: m.tool_change,
+                spindle_delay_s: m.spindle_delay_s,
+                spindle_start: m.spindle_start(),
+                z_zero,
+                surface_z: dz,
+                plunge_z: m.plunge_gap.map(|g| g + dz),
+                arcs: true,
+            },
+        }
+    }
+}
+
+/// How deep a height map's model goes below the material top (its deepest point), mm.
+pub fn model_depth(hm: &crate::relief::Heightmap) -> f64 {
+    hm.z.iter().copied().chain(std::iter::once(hm.floor)).map(|z| -z).fold(0.0, f64::max)
+}
+
+/// Lower a height map's model by `dz`, mm.
+pub fn lower_model(hm: &mut crate::relief::Heightmap, dz: f64) {
+    for z in &mut hm.z {
+        *z -= dz;
+    }
+    hm.floor -= dz;
+}
+
+/// How far to lower a body's height map for the Job Setup's model position: the map was
+/// read with the toolpath's own `top_offset`, which stays on top of the gap.
+pub fn gap_for_map(hm: &crate::relief::Heightmap, top_offset: f64, setup: &Setup) -> f64 {
+    setup.model_gap_above(model_depth(hm) - top_offset).unwrap_or(0.0)
+}
+
+/// Warnings about the tools themselves: a cut deeper than the tool can reach (its flute length,
+/// or for a V-bit the depth at which it is full width).
+pub fn check_tools(ops: &[Operation]) -> Vec<String> {
+    ops.iter()
+        .filter_map(|o| {
+            let max = o.tool.max_cut_depth()?;
+            let deepest = o.deepest();
+            (deepest > max + 1e-6).then(|| format!("{} cuts {:.2} mm deep; the {} only reaches {:.2} mm", o.name, deepest, o.tool.name(), max))
+        })
+        .collect()
+}

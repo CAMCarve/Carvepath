@@ -448,11 +448,316 @@ def fam_relief():
     return ic
 
 
+def arrow(ic, a, b, color=A3, w=2.8, head=4.0):
+    """A line from a to b with an arrowhead at b."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    L = math.hypot(dx, dy) or 1
+    ux, uy = dx / L, dy / L
+    l = (b[0] - head * ux - head * 0.6 * uy, b[1] - head * uy + head * 0.6 * ux)
+    r = (b[0] - head * ux + head * 0.6 * uy, b[1] - head * uy - head * 0.6 * ux)
+    ic.line([a, b], color, w)
+    ic.fill([b, l, r], color)
+    ic.line([l, b, r], color, w * 0.6, close=True)
+
+
+def iso_box(ic, g, u0, u1, v0, v1, z0, z1, top=P1, left=P2, right=P3, w=2.2):
+    """A box in an Iso frame, seen from above-front."""
+    ic.fill([g.p(u0, v1, z0), g.p(u1, v1, z0), g.p(u1, v1, z1), g.p(u0, v1, z1)], left)
+    ic.fill([g.p(u1, v0, z0), g.p(u1, v1, z0), g.p(u1, v1, z1), g.p(u1, v0, z1)], right)
+    ic.fill([g.p(u0, v0, z1), g.p(u1, v0, z1), g.p(u1, v1, z1), g.p(u0, v1, z1)], top)
+    ic.line([g.p(u0, v0, z1), g.p(u1, v0, z1), g.p(u1, v0, z0), g.p(u1, v1, z0), g.p(u0, v1, z0), g.p(u0, v1, z1), g.p(u0, v0, z1)], INK, w, close=True)
+    ic.line([g.p(u0, v1, z1), g.p(u1, v1, z1), g.p(u1, v0, z1)], INK, w)
+    ic.line([g.p(u1, v1, z1), g.p(u1, v1, z0)], INK, w)
+
+
+def triad(ic, g, u, v, size, z=0.0, w=3.4, head=5.5, ball=3.6):
+    """X, Y and Z arrows from a point on the top face: X along u, Y along -v, Z up."""
+    o = g.p(u, v, z)
+    arrow(ic, o, g.p(u + size, v, z), A3, w, head)
+    arrow(ic, o, g.p(u, v - size, z), A3, w, head)
+    arrow(ic, o, g.p(u, v, z + size * g.s / g.t), A2, w, head)
+    ic.ellipse(o[0], o[1], ball, ball, fill=A1, stroke=INK, w=2.2)
+
+
+def job_setup():
+    """The material with its size marked and X0 Y0 Z0 at a corner."""
+    ic, g = Icon("Job Setup"), Iso(cx=34, cy=16, s=27, t=10)
+    slab(ic, g)
+    slab_lines(ic, g)
+    # Size: dimension lines along the two near edges, just off the block.
+    a, b = g.p(0, 1, -1), g.p(1, 1, -1)
+    off = (-2.5, 4.5)
+    da, db = (a[0] + off[0], a[1] + off[1]), (b[0] + off[0], b[1] + off[1])
+    ic.line([da, db], GUIDE, 1.6)
+    for q in (da, db):
+        ic.line([(q[0] - 1.6, q[1] - 2.8), (q[0] + 1.6, q[1] + 2.8)], GUIDE, 1.6)
+    triad(ic, g, 0.0, 1.0, 0.5)
+    return ic
+
+
+def machine_setup():
+    """A gantry router over the material: the machine and its moves."""
+    ic, g = Icon("Machine Setup"), Iso(cx=32, cy=24, s=26, t=6)
+    slab(ic, g)
+    slab_lines(ic, g)
+    # Uprights at either end, a beam across, and the spindle hanging from it.
+    iso_box(ic, g, 0.05, 0.2, 0.42, 0.58, 0, 3.0, w=2)
+    iso_box(ic, g, 0.8, 0.95, 0.42, 0.58, 0, 3.0, w=2)
+    iso_box(ic, g, 0.05, 0.95, 0.42, 0.58, 3.0, 3.9, top=A1, left=A2, right=A3, w=2)
+    x, y = g.p(0.5, 0.62, 3.0)
+    ic.fill([(x - 4, y - 2), (x + 4, y - 2), (x + 4, y + 9), (x - 4, y + 9)], P2)
+    ic.fill([(x, y - 2), (x + 4, y - 2), (x + 4, y + 9), (x, y + 9)], P3)
+    ic.line([(x - 4, y - 2), (x + 4, y - 2), (x + 4, y + 9), (x - 4, y + 9)], INK, 2, close=True)
+    vbit(ic, x, y + 17, 8, 3.2)
+    # The safe height: a dashed rapid line.
+    for k in range(3):
+        a = g.p(0.12 + k * 0.1, 0.8, 1.6)
+        b = g.p(0.17 + k * 0.1, 0.8, 1.6)
+        ic.line([a, b], GUIDE, 1.8)
+    return ic
+
+
+def tool_database():
+    """A rack of cutters: end mill, V-bit and ball nose standing in a holder."""
+    ic = Icon("Tool Database")
+    g = Iso(cx=32, cy=36, s=28, t=7)
+    slab(ic, g)
+    slab_lines(ic, g)
+    for (u, v), kind in zip([(0.25, 0.75), (0.5, 0.5), (0.75, 0.25)], ("em", "v", "ball")):
+        x, y = g.p(u, v)
+        _shank(ic, x, y - 34, y - 14, 3.2)
+        if kind == "em":
+            ic.fill([(x - 4.5, y - 14), (x + 4.5, y - 14), (x + 4.5, y), (x - 4.5, y)], A2)
+            ic.line([(x - 4.5, y - 14), (x + 4.5, y - 14), (x + 4.5, y), (x - 4.5, y)], INK, 2, close=True)
+        elif kind == "v":
+            vbit(ic, x, y, 14, 5)
+        else:
+            ballnose(ic, x, y, 9, 4.5)
+    return ic
+
+
+def fam_setup():
+    """A large X0 Y0 Z0 origin standing on the corner of the material."""
+    ic, g = Icon("Setup"), Iso(cx=40, cy=30, s=22, t=8)
+    slab(ic, g)
+    slab_lines(ic, g)
+    triad(ic, g, 0.0, 1.0, 0.95, w=4.2, head=7.5, ball=4.6)
+    return ic
+
+
+def _end_mill(ic, x, y, w=4.5, h=14, fill=None):
+    _shank(ic, x, y - h - 20, y - h, w * 0.7)
+    ic.fill([(x - w, y - h), (x + w, y - h), (x + w, y), (x - w, y)], fill or A2)
+    ic.line([(x - w, y - h), (x + w, y - h), (x + w, y), (x - w, y)], INK, 2, close=True)
+
+
+def _badge(ic, kind):
+    """A round badge in the lower right: + for new, x for delete."""
+    cx, cy, r = 46, 46, 13
+    ic.ellipse(cx, cy, r, r, fill="#c8452f" if kind == "x" else A2, stroke=INK, w=2)
+    if kind == "+":
+        ic.line([(cx - 7, cy), (cx + 7, cy)], "#ffffff", 3.6)
+        ic.line([(cx, cy - 7), (cx, cy + 7)], "#ffffff", 3.6)
+    else:
+        ic.line([(cx - 5.5, cy - 5.5), (cx + 5.5, cy + 5.5)], "#ffffff", 3.6)
+        ic.line([(cx - 5.5, cy + 5.5), (cx + 5.5, cy - 5.5)], "#ffffff", 3.6)
+
+
+def tool_new():
+    """An end mill with a + badge."""
+    ic = Icon("New tool")
+    _end_mill(ic, 24, 50, 6, 18)
+    _badge(ic, "+")
+    return ic
+
+
+def tool_copy():
+    """Two end mills, the copy standing in front of the original."""
+    ic = Icon("Copy tool")
+    _end_mill(ic, 22, 44, 5.5, 16, P2)
+    _end_mill(ic, 40, 56, 5.5, 16)
+    return ic
+
+
+def tool_edit():
+    """An end mill with a pencil across the lower right: its settings being edited."""
+    ic = Icon("Edit tool")
+    _end_mill(ic, 24, 50, 6, 18)
+    d, n = (1 / math.sqrt(2), -1 / math.sqrt(2)), (1 / math.sqrt(2), 1 / math.sqrt(2))
+    at = lambda p, a, b=0.0: (p[0] + d[0] * a + n[0] * b, p[1] + d[1] * a + n[1] * b)
+    tip, w = (33, 59), 4.2
+    body = [at(tip, 8, -w), at(tip, 25, -w), at(tip, 25, w), at(tip, 8, w)]
+    ic.fill(body, A2)
+    ic.fill([at(tip, 25, -w), at(tip, 30, -w), at(tip, 30, w), at(tip, 25, w)], P2)
+    ic.fill([tip, at(tip, 8, -w), at(tip, 8, w)], P1)
+    ic.fill([tip, at(tip, 3, -w * 3 / 8), at(tip, 3, w * 3 / 8)], INK)
+    ic.line([tip, at(tip, 8, -w), at(tip, 30, -w), at(tip, 30, w), at(tip, 8, w)], INK, 2, close=True)
+    ic.line([at(tip, 8, -w), at(tip, 8, w)], INK, 1.6)
+    ic.line([at(tip, 25, -w), at(tip, 25, w)], INK, 1.6)
+    return ic
+
+
+def tool_delete():
+    """An end mill with an x badge."""
+    ic = Icon("Delete tool")
+    _end_mill(ic, 24, 50, 6, 18, P2)
+    _badge(ic, "x")
+    return ic
+
+
+def gcode():
+    """A page of G-code with a send-out arrow: the program written for the machine."""
+    ic = Icon("Export G-code")
+    page = [(10, 4), (38, 4), (48, 14), (48, 60), (10, 60)]
+    ic.fill(page, P1)
+    ic.fill([(38, 4), (38, 14), (48, 14)], P2)
+    ic.line(page, INK, 2.4, close=True)
+    ic.line([(38, 4), (38, 14), (48, 14)], INK, 2)
+    # Code lines: a word (G0, G1, ...) in blue, then its numbers.
+    for y, rest in ((22, 34), (31, 40), (40, 30), (49, 36)):
+        ic.line([(16, y), (21, y)], A3, 4)
+        ic.line([(25, y), (rest, y)], GUIDE, 3)
+    # The send-out badge: an arrow leaving the page.
+    cx, cy, r = 48, 46, 13
+    ic.ellipse(cx, cy, r, r, fill=A2, stroke=INK, w=2)
+    ic.line([(cx - 6.5, cy), (cx + 6, cy)], "#ffffff", 3.6)
+    ic.line([(cx + 0.5, cy - 6), (cx + 6.5, cy), (cx + 0.5, cy + 6)], "#ffffff", 3.6)
+    return ic
+
+
+# ---- option pictures for the setup forms ----
+# SolidCraft draws a choice's option icons in one colour at 16 px (as it does its own menu
+# icons), so these are line drawings: outlines, with only the point of each picture filled.
+
+C = "currentColor"
+LW = 4.2
+
+
+def _slab_outline(ic, g, top_fill=False, w=LW):
+    if top_fill:
+        ic.fill([g.p(0, 0), g.p(1, 0), g.p(1, 1), g.p(0, 1)], C)
+    ic.line([g.p(0, 0), g.p(1, 0), g.p(1, 0, -1), g.p(1, 1, -1), g.p(0, 1, -1), g.p(0, 1), g.p(0, 0)], C, w, close=True)
+    ic.line([g.p(0, 1), g.p(1, 1), g.p(1, 0)], C, w)
+    ic.line([g.p(1, 1), g.p(1, 1, -1)], C, w)
+
+
+def _arrow(ic, a, b, w=LW, head=8.0):
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    L = math.hypot(dx, dy) or 1
+    ux, uy = dx / L, dy / L
+    base = (b[0] - head * ux, b[1] - head * uy)
+    l = (base[0] - head * 0.6 * uy, base[1] + head * 0.6 * ux)
+    r = (base[0] + head * 0.6 * uy, base[1] - head * 0.6 * ux)
+    ic.line([a, base], C, w)
+    ic.fill([b, l, r], C)
+
+
+def opt_datum(fx, fy):
+    def make():
+        ic = Icon("XY datum")
+        x0, y0, x1, y1 = 9, 13, 55, 51
+        ic.line([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], C, LW, close=True)
+        pick = (x0 + fx * (x1 - x0), y1 - fy * (y1 - y0))
+        for q in [(x0, y1), (x1, y1), (x0, y0), (x1, y0), ((x0 + x1) / 2, (y0 + y1) / 2)]:
+            if abs(q[0] - pick[0]) > 0.1 or abs(q[1] - pick[1]) > 0.1:
+                ic.ellipse(q[0], q[1], 3.4, 3.4, stroke=C, w=3)
+        ic.ellipse(pick[0], pick[1], 8.5, 8.5, fill=C)
+        return ic
+    return make
+
+
+def opt_z_surface():
+    ic, g = Icon("Material surface"), Iso(cx=32, cy=8, s=27, t=18)
+    _slab_outline(ic, g, top_fill=True)
+    return ic
+
+
+def opt_z_bed():
+    ic, g = Icon("Machine bed"), Iso(cx=32, cy=4, s=24, t=15)
+    _slab_outline(ic, g)
+    b = Iso(cx=32, cy=4, s=29, t=15)
+    # The bed: a solid plate under the material.
+    ic.fill([b.p(-0.04, 1.04, -1.12), b.p(1.04, 1.04, -1.12), b.p(1.04, -0.04, -1.12), b.p(1.04, -0.04, -1.45), b.p(1.04, 1.04, -1.45), b.p(-0.04, 1.04, -1.45)], C)
+    return ic
+
+
+def opt_single():
+    ic, g = Icon("Single sided"), Iso(cx=32, cy=12, s=27, t=16)
+    _slab_outline(ic, g, top_fill=True)
+    return ic
+
+
+def opt_double():
+    ic = Icon("Double sided")
+    hi, lo = Iso(cx=32, cy=3, s=25, t=8), Iso(cx=32, cy=24, s=25, t=8)
+    _slab_outline(ic, lo)
+    ic.fill([lo.p(-0.15, 0.5, 1.15), lo.p(0.5, -0.15, 1.15), lo.p(1.15, 0.5, 1.15), lo.p(0.5, 1.15, 1.15)], C)
+    _slab_outline(ic, hi, top_fill=True)
+    return ic
+
+
+def opt_flip(axis):
+    def make():
+        ic, g = Icon("Flip"), Iso(cx=32, cy=30, s=25, t=9)
+        _slab_outline(ic, g)
+        n = 14
+        if axis == "x":
+            pts = [g.p(0.5, 1.0 - t, 0.4 + 2.7 * math.sin(math.pi * t)) for t in [i / n for i in range(n + 1)]]
+        else:
+            pts = [g.p(t, 0.5, 0.4 + 2.7 * math.sin(math.pi * t)) for t in [i / n for i in range(n + 1)]]
+        ic.line(pts[:-2], C, LW)
+        _arrow(ic, pts[-3], pts[-1], LW, 9)
+        return ic
+    return make
+
+
+def opt_resolution(n):
+    def make():
+        ic = Icon("Resolution")
+        x0, y0, x1, y1 = 9, 9, 55, 55
+        ic.line([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], C, LW, close=True)
+        step = (x1 - x0) / (n + 1)
+        r = max(1.6, 8.0 / n)
+        for i in range(1, n + 1):
+            for j in range(1, n + 1):
+                ic.ellipse(x0 + i * step, y0 + j * step, r, r, fill=C)
+        return ic
+    return make
+
+
+def opt_gap(where):
+    def make():
+        ic = Icon("Model position")
+        x0, x1, top, bot = 6, 40, 7, 57
+        my0, my1 = (28, 42) if where == "above" else (16, 30)
+        wave = [(x0 + (x1 - x0) * i / 12, my0 + 3.5 * math.sin(i / 12 * 2 * math.pi)) for i in range(13)]
+        ic.fill(wave + [(x1, my1), (x0, my1)], C)
+        ic.line([(x0, top), (x1, top), (x1, bot), (x0, bot)], C, LW, close=True)
+        a, b = (top, my0 - 3.5) if where == "above" else (my1, bot)
+        x = 52
+        m = (a + b) / 2
+        _arrow(ic, (x, m), (x, a), 3.6, 7)
+        _arrow(ic, (x, m), (x, b), 3.6, 7)
+        return ic
+    return make
+
+
+OPTIONS = {
+    "datum-lower-left": opt_datum(0, 0), "datum-lower-right": opt_datum(1, 0), "datum-upper-left": opt_datum(0, 1),
+    "datum-upper-right": opt_datum(1, 1), "datum-center": opt_datum(0.5, 0.5),
+    "z-surface": opt_z_surface, "z-bed": opt_z_bed, "job-single": opt_single, "job-double": opt_double,
+    "flip-end": opt_flip("x"), "flip-side": opt_flip("y"),
+    "res-standard": opt_resolution(3), "res-high": opt_resolution(5), "res-very-high": opt_resolution(8),
+    "gap-above": opt_gap("above"), "gap-below": opt_gap("below"),
+}
+
+
 ICONS = {
     "v-carve": v_carve, "profile": profile, "pocket": pocket_icon, "drilling": drilling,
     "chamfer": chamfer, "v-carve-inlay": inlay, "quick-engrave": quick_engrave, "fluting": fluting,
     "prism": prism, "thread-milling": thread_milling, "3d-roughing": roughing_3d,
     "3d-finishing": finishing_3d, "photo-v-carve": photo_v_carve, "toolpaths": toolpaths,
+    "job-setup": job_setup, "tool-database": tool_database, "tool-new": tool_new, "tool-copy": tool_copy, "tool-edit": tool_edit, "tool-delete": tool_delete, "material-setup": machine_setup, "family-setup": fam_setup,
     "family-cut": fam_cut, "family-carve": fam_carve, "family-relief": fam_relief,
 }
 
@@ -461,4 +766,11 @@ if __name__ == "__main__":
     os.makedirs(out, exist_ok=True)
     for name, make in ICONS.items():
         open(os.path.join(out, name + ".svg"), "w").write(make().svg())
-    print(f"{len(ICONS)} icons in {out}")
+    os.makedirs(os.path.join(out, "options"), exist_ok=True)
+    for name, make in OPTIONS.items():
+        open(os.path.join(out, "options", name + ".svg"), "w").write(make().svg())
+    # The exporter's own button, in its package.
+    exp = os.path.join(os.path.dirname(__file__), "..", "packaging", "exporter", "icons")
+    os.makedirs(exp, exist_ok=True)
+    open(os.path.join(exp, "gcode.svg"), "w").write(gcode().svg())
+    print(f"{len(ICONS)} icons and {len(OPTIONS)} option pictures in {out}; the G-code icon in {exp}")

@@ -443,11 +443,17 @@ world importer-dialog-plugin {
 
 world carvepath {
     import commands;
+    import forms;
     import files;
+    import folders;
+    import user-storage;
+    import ui;
     export entry;
+    export dialog-provider;
+    export ui-provider;
 }
 
-world carvepath-gcode {
+world carvepath-exporter {
     import commands;
     export formats-provider;
 }

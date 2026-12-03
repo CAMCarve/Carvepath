@@ -11,6 +11,9 @@
 //! a point at distance r from the nearest edge cuts exactly to that edge at
 //! depth r / tan(θ/2).
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo))]
+// Checks such as `!(depth > 0.0)` are written that way on purpose: they also refuse NaN, which
+// `depth <= 0.0` would let through.
+#![allow(clippy::neg_cmp_op_on_partial_ord)]
 
 use serde::{Deserialize, Serialize};
 use spade::{ConstrainedDelaunayTriangulation, Point2, Triangulation};
@@ -21,6 +24,8 @@ pub mod ops;
 pub mod job;
 pub mod relief;
 pub mod image;
+pub mod library;
+pub mod setup;
 pub mod store;
 
 pub type P2 = [f64; 2];
@@ -465,7 +470,7 @@ fn prune(axis: &mut Axis, spur_len: f64) {
                 // Only prune when the branch really ends at a junction.
                 let end = end(&branch);
                 let beyond = axis.adj[end].iter().copied().find(|&m| alive[m] && !branch.contains(&m));
-                if beyond.map_or(false, |b| degree(b, &alive, &axis.adj) >= 3) {
+                if beyond.is_some_and(|b| degree(b, &alive, &axis.adj) >= 3) {
                     for n in branch {
                         alive[n] = false;
                     }
@@ -507,9 +512,9 @@ fn chains(axis: &Axis) -> Vec<Vec<usize>> {
         }
         chain
     };
-    for n in 0..axis.pos.len() {
-        if axis.adj[n].len() != 2 && !axis.adj[n].is_empty() {
-            for &m in &axis.adj[n] {
+    for (n, adj) in axis.adj.iter().enumerate().take(axis.pos.len()) {
+        if adj.len() != 2 && !adj.is_empty() {
+            for &m in adj {
                 if !used.contains(&key(n, m)) {
                     out.push(walk(n, m, &mut used));
                 }
@@ -517,8 +522,8 @@ fn chains(axis: &Axis) -> Vec<Vec<usize>> {
         }
     }
     // Rings with no junction (e.g. the centre line of an "O").
-    for n in 0..axis.pos.len() {
-        for &m in &axis.adj[n] {
+    for (n, adj) in axis.adj.iter().enumerate().take(axis.pos.len()) {
+        for &m in adj {
             if !used.contains(&key(n, m)) {
                 out.push(walk(n, m, &mut used));
             }
@@ -540,8 +545,8 @@ pub fn simplify(pts: &[[f64; 3]], tol: f64) -> Vec<[f64; 3]> {
         let ab = [pb[0] - pa[0], pb[1] - pa[1], pb[2] - pa[2]];
         let l2 = ab.iter().map(|v| v * v).sum::<f64>();
         let (mut worst, mut idx) = (0.0, a);
-        for i in a + 1..b {
-            let ap = [pts[i][0] - pa[0], pts[i][1] - pa[1], pts[i][2] - pa[2]];
+        for (i, q) in pts.iter().enumerate().take(b).skip(a + 1) {
+            let ap = [q[0] - pa[0], q[1] - pa[1], q[2] - pa[2]];
             let t = if l2 == 0.0 { 0.0 } else { (ap[0] * ab[0] + ap[1] * ab[1] + ap[2] * ab[2]) / l2 };
             let t = t.clamp(0.0, 1.0);
             let d = ((ap[0] - t * ab[0]).powi(2) + (ap[1] - t * ab[1]).powi(2) + (ap[2] - t * ab[2]).powi(2)).sqrt();
@@ -567,7 +572,7 @@ fn order_passes(mut passes: Vec<Vec<[f64; 3]>>) -> Vec<Vec<[f64; 3]>> {
     while !passes.is_empty() {
         let (mut best, mut best_d, mut rev) = (0, f64::INFINITY, false);
         for (i, p) in passes.iter().enumerate() {
-            let (s, e) = (p[0], end(&p));
+            let (s, e) = (p[0], end(p));
             let ds = dist(at, [s[0], s[1]]);
             let de = dist(at, [e[0], e[1]]);
             if ds < best_d {
@@ -638,6 +643,23 @@ pub fn sketch_regions(sketch: &Sketch, step: f64) -> Result<(Vec<Region>, usize)
     Ok((regions, skipped))
 }
 
+/// The regions of the picked profiles: each profile's outer loop with its own holes, as the app
+/// highlights it when picked.
+pub fn picked_regions(sketch: &Sketch, picked: &[usize], step: f64) -> Result<Vec<Region>, Error> {
+    let curves: HashMap<&str, &Curve> = sketch.curves.iter().filter(|c| !c.construction).map(|c| (c.id.as_str(), c)).collect();
+    picked
+        .iter()
+        .map(|i| {
+            let p = sketch.profiles.iter().find(|p| p.index == *i).ok_or_else(|| {
+                Error(format!("a picked profile is no longer in sketch '{}' (it was edited): edit the toolpath and pick its profiles again", sketch.name))
+            })?;
+            let outer = build_loop(&p.curves, &curves, step)?;
+            let holes = p.holes.iter().map(|h| build_loop(h, &curves, step)).collect::<Result<Vec<_>, _>>()?;
+            Ok(Region { outer, holes })
+        })
+        .collect()
+}
+
 /// Circles of a sketch (not construction): centre and radius, for drilling.
 pub fn sketch_circles(sketch: &Sketch) -> Vec<(P2, f64)> {
     sketch
@@ -677,9 +699,9 @@ pub fn sketch_paths(sketch: &Sketch, step: f64) -> Result<Vec<Path>, Error> {
     let key = |q: P2| ((q[0] / TOL).round() as i64, (q[1] / TOL).round() as i64);
     let mut ends: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
     for (i, p) in pieces.iter().enumerate() {
-        if dist(p[0], end(&p)) > TOL {
+        if dist(p[0], end(p)) > TOL {
             ends.entry(key(p[0])).or_default().push(i);
-            ends.entry(key(end(&p))).or_default().push(i);
+            ends.entry(key(end(p))).or_default().push(i);
         }
     }
     let mut used = vec![false; pieces.len()];
@@ -746,7 +768,7 @@ pub fn vcarve_regions(regions: &[Region], params: &Params) -> Result<Toolpath, E
     let mut loops = Vec::new();
 
     for region in regions {
-        let mut axis = medial_axis(&region)?;
+        let mut axis = medial_axis(region)?;
         prune(&mut axis, params.spur_len);
 
         // Flat-area clearing: the floor is the region inset by w (where the
@@ -886,7 +908,7 @@ fn emit_passes(g: &mut String, passes: &[Vec<[f64; 3]>], p: &Params, label: &str
     let mut at: Option<[f64; 3]> = None; // tool position while down in the cut
     for (i, pass) in passes.iter().enumerate() {
         let s = pass[0];
-        let joined = at.map_or(false, |a| (a[0] - s[0]).hypot(a[1] - s[1]) < 1e-3 && (a[2] - s[2]).abs() < 1e-3);
+        let joined = at.is_some_and(|a| (a[0] - s[0]).hypot(a[1] - s[1]) < 1e-3 && (a[2] - s[2]).abs() < 1e-3);
         if !joined {
             if at.is_some() {
                 let _ = writeln!(g, "G0 Z{:.3}", p.safe_z);

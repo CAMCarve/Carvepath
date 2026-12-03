@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Material surface</title>
+  <path d="M32 8L59 23.59L32 39.18L5 23.59Z" fill="currentColor"/>
+  <path d="M32 8L59 23.59L59 41.59L32 57.18L5 41.59L5 23.59L32 8Z" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M5 23.59L32 39.18L59 23.59" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 39.18L32 57.18" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

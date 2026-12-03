@@ -1,0 +1,201 @@
+{
+ "ui_version": 1,
+ "panels": [
+  {
+   "id": "tool-database",
+   "title": "Tool Database",
+   "initially_visible": false,
+   "zones": [
+    "bottom",
+    "right",
+    "left"
+   ],
+   "layout": {
+    "root": 0,
+    "nodes": [
+     {
+      "widget": {
+       "group": [
+        1,
+        2,
+        3,
+        4
+       ]
+      }
+     },
+     {
+      "widget": {
+       "toolbar": [
+        {
+         "label": "New tool",
+         "icon": null,
+         "entry": "tool-new"
+        },
+        {
+         "label": "Edit",
+         "icon": null,
+         "entry": "tool-edit"
+        },
+        {
+         "label": "Copy",
+         "icon": null,
+         "entry": "tool-copy"
+        },
+        {
+         "label": "Delete",
+         "icon": null,
+         "entry": "tool-delete"
+        }
+       ]
+      }
+     },
+     {
+      "widget": {
+       "form": {
+        "bind": "/context",
+        "fields": [
+         {
+          "key": "material",
+          "label": "Material",
+          "kind": "text",
+          "choices": [],
+          "on_change": "tool-database"
+         },
+         {
+          "key": "machine",
+          "label": "Machine",
+          "kind": "text",
+          "choices": [],
+          "on_change": "tool-database"
+         }
+        ]
+       }
+      }
+     },
+     {
+      "widget": {
+       "form": {
+        "bind": "/find",
+        "fields": [
+         {
+          "key": "text",
+          "label": "Find",
+          "kind": "text",
+          "choices": [],
+          "on_change": "tool-database"
+         }
+        ]
+       }
+      }
+     },
+     {
+      "widget": {
+       "table": {
+        "bind": "/tools",
+        "row_id": "id",
+        "columns": [
+         {
+          "key": "name",
+          "label": "Tool",
+          "unit": null
+         },
+         {
+          "key": "diameter",
+          "label": "Diameter",
+          "unit": null
+         }
+        ],
+        "select": "single",
+        "on_select": "tool-database",
+        "on_edit": "tool-edit"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "toolpaths",
+   "title": "Toolpaths",
+   "initially_visible": false,
+   "zones": [
+    "bottom",
+    "right",
+    "left"
+   ],
+   "layout": {
+    "root": 0,
+    "nodes": [
+     {
+      "widget": {
+       "group": [
+        1,
+        2
+       ]
+      }
+     },
+     {
+      "widget": {
+       "toolbar": [
+        {
+         "label": "Edit",
+         "icon": null,
+         "entry": "toolpath-edit"
+        },
+        {
+         "label": "Move up",
+         "icon": null,
+         "entry": "toolpath-up"
+        },
+        {
+         "label": "Move down",
+         "icon": null,
+         "entry": "toolpath-down"
+        },
+        {
+         "label": "Delete",
+         "icon": null,
+         "entry": "toolpath-delete"
+        }
+       ]
+      }
+     },
+     {
+      "widget": {
+       "table": {
+        "bind": "/toolpaths",
+        "row_id": "id",
+        "columns": [
+         {
+          "key": "name",
+          "label": "Toolpath (cutting order)",
+          "unit": null
+         },
+         {
+          "key": "type",
+          "label": "Type",
+          "unit": null
+         },
+         {
+          "key": "tool",
+          "label": "Tool",
+          "unit": null
+         },
+         {
+          "key": "depth",
+          "label": "Depth",
+          "unit": null
+         }
+        ],
+        "select": "single",
+        "on_select": "toolpaths",
+        "on_edit": "toolpath-edit"
+       }
+      }
+     }
+    ]
+   }
+  }
+ ],
+ "workspaces": []
+}

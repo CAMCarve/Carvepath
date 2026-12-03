@@ -28,11 +28,14 @@ pub struct ReliefSource {
     /// Height-map spacing in toolpath mm (0: chosen from the size and tool:
     /// about 600 samples across, no finer than a 24th of the tool).
     pub resolution: f64,
+    /// With an automatic resolution: samples across, relative to the standard 600 (the job's
+    /// modeling resolution).
+    pub detail: f64,
 }
 
 impl Default for ReliefSource {
     fn default() -> Self {
-        ReliefSource { scale: 1.0, z_scale: 1.0, top_offset: 0.0, resolution: 0.0 }
+        ReliefSource { scale: 1.0, z_scale: 1.0, top_offset: 0.0, resolution: 0.0, detail: 1.0 }
     }
 }
 
@@ -88,7 +91,8 @@ impl ReliefSource {
             // About 600 samples across the model, but no finer than a 24th
             // of the tool: detail smaller than that is beyond the tool, and
             // the tool's reach in samples sets the cost.
-            (extent / 600.0).max(tool_diameter / 24.0).max(0.02)
+            let k = if self.detail > 0.0 { self.detail } else { 1.0 };
+            (extent / (600.0 * k)).max(tool_diameter / (24.0 * k)).max(0.02)
         };
         // Keep the sample count bounded.
         let count = |res: f64| ((w * self.scale / res).floor() as usize + 1) * ((h * self.scale / res).floor() as usize + 1);
@@ -217,6 +221,19 @@ impl Heightmap {
                 }
                 let lift = match tool.kind {
                     ToolKind::BallNose => (reach * reach - dist * dist).max(0.0).sqrt() - r,
+                    // Any other profile: the exact shape, grown by the allowance (sampled).
+                    ToolKind::BullNose | ToolKind::TaperedBallNose | ToolKind::VBit => {
+                        if a <= 1e-9 {
+                            -tool.profile_height(dist)
+                        } else {
+                            let (lo, hi) = ((dist - a).max(0.0), (dist + a).min(r));
+                            let n = 24;
+                            (0..=n)
+                                .map(|k| lo + (hi - lo) * k as f64 / n as f64)
+                                .map(|q| -tool.profile_height(q) + (a * a - (dist - q).powi(2)).max(0.0).sqrt())
+                                .fold(f64::MIN, f64::max)
+                        }
+                    }
                     _ => {
                         if dist <= r {
                             a
@@ -745,8 +762,11 @@ pub const RAYS_PER_PICK: usize = 1024;
 /// The most triangles `model.mesh` hands a plugin.
 pub const MESH_BUDGET_TRIANGLES: usize = 16384;
 
+/// A triangle mesh: vertex positions, and triangles as indices into them.
+pub type Mesh = (Vec<[f64; 3]>, Vec<[usize; 3]>);
+
 /// Read a `model.mesh` reply: positions and triangles.
-pub fn parse_mesh(reply: &serde_json::Value) -> Result<(Vec<[f64; 3]>, Vec<[usize; 3]>), Error> {
+pub fn parse_mesh(reply: &serde_json::Value) -> Result<Mesh, Error> {
     let pos: Vec<[f64; 3]> = reply["positions"]
         .as_array()
         .ok_or_else(|| Error("model.mesh gave no positions".into()))?
@@ -978,7 +998,7 @@ pub fn read_body(
     let mut g = src.grid(min, max, tool_diameter)?;
     let b = m["bodies"].as_array().and_then(|a| a.iter().find(|b| b["name"].as_str() == Some(body)).or(a.first()));
     let faces = b.and_then(|b| b["kernel"]["faces"].as_u64().or(b["faces"].as_u64())).unwrap_or(u64::MAX);
-    let is_mesh = b.map_or(false, |b| b["measured_by"].as_str() == Some("mesh"));
+    let is_mesh = b.is_some_and(|b| b["measured_by"].as_str() == Some("mesh"));
     // Mesh bodies: their own triangles. Solids: tessellated at a tolerance
     // fine for the sampling, coarsened until it fits.
     let mut tolerances: Vec<f64> = Vec::new();

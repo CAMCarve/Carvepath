@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Job Setup</title>
+  <path d="M7 31.59L34 47.18L34 57.18L7 41.59Z" fill="#b8c3cf"/>
+  <path d="M61 31.59L34 47.18L34 57.18L61 41.59Z" fill="#8e9faf"/>
+  <path d="M34 16L61 31.59L34 47.18L7 31.59Z" fill="#e2e8ef"/>
+  <path d="M34 16L61 31.59L61 41.59L34 57.18L7 41.59L7 31.59L34 16Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M7 31.59L34 47.18L61 31.59" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M34 47.18L34 57.18" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M4.5 46.09L31.5 61.68" fill="none" stroke="#6f879c" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M2.9 43.29L6.1 48.89" fill="none" stroke="#6f879c" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M29.9 58.88L33.1 64.48" fill="none" stroke="#6f879c" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M7 31.59L20.5 39.38" fill="none" stroke="#236ead" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M20.5 39.38L14.09 39.49L17.39 33.77Z" fill="#236ead"/>
+  <path d="M14.09 39.49L20.5 39.38L17.39 33.77Z" fill="none" stroke="#236ead" stroke-width="2.04" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M7 31.59L20.5 23.79" fill="none" stroke="#236ead" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M20.5 23.79L17.39 29.4L14.09 23.69Z" fill="#236ead"/>
+  <path d="M17.39 29.4L20.5 23.79L14.09 23.69Z" fill="none" stroke="#236ead" stroke-width="2.04" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M7 31.59L7 18.09" fill="none" stroke="#328bd3" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M7 18.09L10.3 23.59L3.7 23.59Z" fill="#328bd3"/>
+  <path d="M10.3 23.59L7 18.09L3.7 23.59Z" fill="none" stroke="#328bd3" stroke-width="2.04" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M3.4 31.59A3.6 3.6 0 1 0 10.6 31.59A3.6 3.6 0 1 0 3.4 31.59Z" fill="#b9ddf8" stroke="#34465b" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

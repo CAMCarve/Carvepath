@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Single sided</title>
+  <path d="M32 12L59 27.59L32 43.18L5 27.59Z" fill="currentColor"/>
+  <path d="M32 12L59 27.59L59 43.59L32 59.18L5 43.59L5 27.59L32 12Z" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M5 27.59L32 43.18L59 27.59" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 43.18L32 59.18" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

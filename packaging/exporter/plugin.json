@@ -1,14 +1,17 @@
 {
-  "id": "carvepath-gcode",
-  "name": "Carvepath G-code",
-  "version": "0.9.0",
-  "description": "Export G-code for the design's Carvepath toolpath list, 3D toolpaths included (or V-carve its sketches).",
+  "id": "carvepath-exporter",
+  "name": "Export G-code",
+  "version": "0.18.0",
+  "updates": {
+    "github": "CAMCarve/carvepath-exporter"
+  },
+  "description": "Write this design's Carvepath toolpaths as G-code for your CNC router, into a folder: a file per toolpath, per tool, or one for the whole job.",
   "capabilities": [
     "formats@0.2",
     "commands@0.2"
   ],
   "runtime": {
-    "module": "carvepath-gcode.wasm",
+    "module": "carvepath-exporter.wasm",
     "commands": [
       "document.inspect",
       "sketch.inspect",
@@ -33,7 +36,7 @@
         "name": "gcode",
         "kind": "exporter",
         "effect": "read",
-        "label": "Carvepath G-code",
+        "label": "Export G-code",
         "extensions": [
           "nc",
           "gcode"
@@ -41,85 +44,64 @@
         "input_schema": {
           "type": "object",
           "properties": {
+            "files": {
+              "type": "string",
+              "title": "Files",
+              "default": "toolpath",
+              "oneOf": [
+                {
+                  "const": "toolpath",
+                  "title": "One per toolpath"
+                },
+                {
+                  "const": "tool",
+                  "title": "One per tool change"
+                },
+                {
+                  "const": "job",
+                  "title": "One for the whole job"
+                }
+              ],
+              "description": "Each file is named after its toolpaths. A double-sided job gets a set for each side"
+            },
+            "name": {
+              "type": "string",
+              "title": "File name",
+              "default": "",
+              "description": "The whole job's file, which pauses at each tool change; empty: the design's name",
+              "x-solidcraft-visible-when": {
+                "field": "files",
+                "in": [
+                  "job"
+                ]
+              }
+            },
+            "numbered": {
+              "type": "boolean",
+              "title": "Number in cutting order",
+              "default": true,
+              "description": "Start each file's name with its place in the cutting order, so a folder lists them in running order",
+              "x-solidcraft-visible-when": {
+                "field": "files",
+                "in": [
+                  "toolpath",
+                  "tool"
+                ]
+              }
+            },
             "toolpaths": {
               "type": "string",
+              "title": "Toolpaths",
               "default": "",
-              "description": "With a toolpath list in the design: which toolpaths, comma-separated names (empty: all, in list order)"
-            },
-            "tool": {
-              "type": "string",
-              "default": "",
-              "description": "With a toolpath list: only this tool's toolpaths, by number in running order (1, 2, ...) or name (empty: all tools, pausing for each change)"
-            },
-            "sketch": {
-              "type": "string",
-              "description": "Without a toolpath list: sketch to V-carve (empty: every sketch with closed profiles)",
-              "default": ""
-            },
-            "bit_angle_deg": {
-              "type": "number",
-              "default": 60,
-              "description": "Included angle of the V-bit, degrees"
-            },
-            "max_depth": {
-              "type": "number",
-              "default": 3,
-              "description": "Deepest cut, mm"
-            },
-            "safe_z": {
-              "type": "number",
-              "default": 5,
-              "description": "Rapid height above the stock, mm"
-            },
-            "feed": {
-              "type": "number",
-              "default": 1000,
-              "description": "Cutting feed, mm/min"
-            },
-            "plunge_feed": {
-              "type": "number",
-              "default": 300,
-              "description": "Plunge feed, mm/min"
-            },
-            "flat_tool_diameter": {
-              "type": "number",
-              "default": 0,
-              "description": "Flat end mill diameter for clearing wide floors, mm (0: V-bit only)"
-            },
-            "stepover": {
-              "type": "number",
-              "default": 0.4,
-              "description": "Clearing step-over, fraction of the end mill's diameter"
-            },
-            "stepdown": {
-              "type": "number",
-              "default": 0,
-              "description": "Clearing depth per layer, mm (0: full depth at once)"
-            },
-            "floor_ridge": {
-              "type": "number",
-              "default": 0.1,
-              "description": "Highest ridge the V-bit may leave on floors too narrow for the end mill, mm"
-            },
-            "ramp_angle_deg": {
-              "type": "number",
-              "default": 3,
-              "description": "End mill ramp-in angle along its path, degrees (0: plunge straight down)"
-            },
-            "toolpath": {
-              "type": "string",
-              "enum": [
-                "both",
-                "vbit",
-                "clearing"
-              ],
-              "default": "both",
-              "description": "Without a toolpath list: which tool's passes (both: clearing, pause, then V-bit)"
+              "description": "Which toolpaths, by name, comma-separated; empty: all of them, in the Toolpaths list's order"
             }
-          }
+          },
+          "x-solidcraft-icon": "icons/gcode.svg",
+          "x-solidcraft-field-order": "declared"
         },
         "slots": [],
-        "job": true
+        "job": true,
+        "output": "files"
       }
     ]
   }

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>XY datum</title>
+  <path d="M9 13L55 13L55 51L9 51Z" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M5.6 51A3.4 3.4 0 1 0 12.4 51A3.4 3.4 0 1 0 5.6 51Z" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M51.6 51A3.4 3.4 0 1 0 58.4 51A3.4 3.4 0 1 0 51.6 51Z" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M51.6 13A3.4 3.4 0 1 0 58.4 13A3.4 3.4 0 1 0 51.6 13Z" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M28.6 32A3.4 3.4 0 1 0 35.4 32A3.4 3.4 0 1 0 28.6 32Z" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M0.5 13A8.5 8.5 0 1 0 17.5 13A8.5 8.5 0 1 0 0.5 13Z" fill="currentColor"/>
+</svg>
