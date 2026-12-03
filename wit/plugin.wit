@@ -438,8 +438,9 @@ world importer-dialog-plugin {
 }
 
 // ---- Carvepath's worlds -------------------------------------------------------------------
-// Everything above is SolidCraft 0.50.0's crates/craft-plugin/wit/plugin.wit (MIT OR Apache-2.0),
-// unchanged. These worlds import only what Carvepath uses, so the install review lists no more.
+// Everything above is SolidCraft 0.50.0's crates/craft-plugin/wit/plugin.wit, copyright the
+// SolidCraft maintainers, used under the Apache License 2.0 (SolidCraft is MIT OR Apache-2.0),
+// unchanged; see NOTICE. These worlds import only what Carvepath uses, so the install review lists no more.
 
 world carvepath {
     import commands;

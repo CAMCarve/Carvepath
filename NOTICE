@@ -1,0 +1,10 @@
+Carvepath
+Copyright 2026 CAMCarve
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+wit/plugin.wit, apart from Carvepath's worlds at its end, is SolidCraft's plugin interface
+(https://github.com/tangency-labs/solidcraft, crates/craft-plugin/wit/plugin.wit), copyright the
+SolidCraft maintainers, used under the Apache License 2.0 (SolidCraft is MIT OR Apache-2.0).
+SolidCraft's name is used only to say what Carvepath works with; Carvepath is not part of
+SolidCraft and is not endorsed by Tangency Labs.

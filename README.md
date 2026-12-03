@@ -250,8 +250,8 @@ Carvepath is **alpha software**: an early release, still being tested and change
 and expect files and settings to change between versions.
 
 It is provided **"as is", without warranty of any kind**, express or implied, including any
-warranty of merchantability, fitness for a particular purpose or non-infringement, as the MIT and
-Apache-2.0 licenses below say in full. **You use it entirely at your own risk.** The authors are
+warranty of merchantability, fitness for a particular purpose or non-infringement, as the Apache
+License 2.0 below says in full. **You use it entirely at your own risk.** The authors are
 not liable for any damage or loss that comes from using it, including damage to your machine,
 tools, material or workplace, and injury.
 
@@ -266,5 +266,5 @@ a wrong depth, feed, tool or position, or a move through a clamp. Before you run
 
 ## License
 
-MIT OR Apache-2.0, at your option. See [LICENSE-MIT](LICENSE-MIT) and
-[LICENSE-APACHE](LICENSE-APACHE).
+Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE). `wit/plugin.wit` is SolidCraft's
+plugin interface, copyright the SolidCraft maintainers, used under the same licence.
