@@ -952,7 +952,7 @@
                 "male"
               ],
               "default": "both",
-              "description": "Which part: the pocket (female), the plug (male, mirrored), or both",
+              "description": "Which part: the pocket (female), the plug (male, mirrored), or both, with the plug cut beside the pocket on its right",
               "title": "Part",
               "x-solidcraft-section": "Inlay"
             },

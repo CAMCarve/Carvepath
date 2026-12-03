@@ -119,7 +119,13 @@ impl Kind {
             let names: Vec<String> = self.accepts().iter().map(|k| format!("{k:?}")).collect();
             return err(format!("{} is a {:?}; {} needs {}", lib.name(), lib.kind, self.label(), names.join(" or ")));
         }
+        // V-bit toolpaths whose forms have no diameter field: the bit's diameter can only come
+        // from the library (it sets how deep the bit reaches at full width).
+        let no_diameter_field = matches!(self, Kind::Vcarve { .. } | Kind::Inlay { .. } | Kind::Chamfer(_) | Kind::Prism(_) | Kind::PhotoVcarve(_));
         let t = self.tool_mut();
+        if no_diameter_field {
+            t.diameter = lib.diameter;
+        }
         if !matches!(t.kind, ToolKind::Drill | ToolKind::ThreadMill) || t.kind != lib.kind {
             t.kind = lib.kind;
         }
@@ -351,7 +357,12 @@ pub fn compute(def: &ToolpathDef, sketch: &Sketch) -> Result<Vec<Operation>, Err
                     def.name
                 ));
             }
-            let (female, male) = ops::inlay(&regions()?, inlay, params, v_tool, clear_tool.as_ref())?;
+            let shapes = regions()?;
+            let (female, mut male) = ops::inlay(&shapes, inlay, params, v_tool, clear_tool.as_ref())?;
+            if *part == InlayPart::Both {
+                // Cut in one place, the plug would cut away its own pocket: put it beside it.
+                ops::shift_x(&mut male, ops::inlay_plug_shift(&shapes, inlay.margin));
+            }
             let tag = |mut v: Vec<Operation>, what: &str| {
                 for o in &mut v {
                     let clearing = o.name.contains("clearing");

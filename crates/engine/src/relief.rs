@@ -827,8 +827,10 @@ pub fn sample_mesh(g: &GridSpec, pos: &[[f64; 3]], tris: &[[usize; 3]]) -> Vec<O
 
 /// Move a component-local mesh to world coordinates when its box differs
 /// from the body's world box only by a shift. None: it was turned or scaled
-/// (the caller then reads the body another way).
-pub fn place_mesh(pos: &mut [[f64; 3]], world_min: [f64; 3], world_max: [f64; 3]) -> Option<()> {
+/// (the caller then reads the body another way). `slack` is the mesh's chord
+/// tolerance: a curved face's triangles can fall short of its exact box by that
+/// much on each side, which is neither a turn nor a shift.
+pub fn place_mesh(pos: &mut [[f64; 3]], world_min: [f64; 3], world_max: [f64; 3], slack: f64) -> Option<()> {
     let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
     for p in pos.iter() {
         for k in 0..3 {
@@ -836,7 +838,7 @@ pub fn place_mesh(pos: &mut [[f64; 3]], world_min: [f64; 3], world_max: [f64; 3]
             hi[k] = hi[k].max(p[k]);
         }
     }
-    let tol = 1e-3 + 1e-5 * (0..3).map(|k| world_max[k] - world_min[k]).fold(0.0, f64::max);
+    let tol = 1e-3 + 1e-5 * (0..3).map(|k| world_max[k] - world_min[k]).fold(0.0, f64::max) + 2.0 * slack.max(0.0);
     for k in 0..3 {
         if ((hi[k] - lo[k]) - (world_max[k] - world_min[k])).abs() > tol {
             return None;
@@ -1020,7 +1022,7 @@ pub fn read_body(
             Err(e) => return Err(e),
         };
         let (mut pos, tris) = parse_mesh(&reply)?;
-        if place_mesh(&mut pos, min, max).is_none() {
+        if place_mesh(&mut pos, min, max, tol).is_none() {
             break; // turned or scaled in the design: rays see it as placed
         }
         let samples = sample_mesh(&g, &pos, &tris);
@@ -1039,10 +1041,18 @@ pub fn read_body(
             res *= 1.05;
         }
         g = ReliefSource { resolution: res, ..src.clone() }.grid(min, max, tool_diameter)?;
+        // Why rays: a mesh body too big to read at once, or a solid whose triangles couldn't be
+        // read or placed (a solid's `faces` are its surfaces, not triangles).
+        let why = if is_mesh {
+            format!("has {faces} triangles, more than the {MESH_BUDGET_TRIANGLES} a plugin can read at once")
+        } else {
+            "couldn't be read as triangles".to_string()
+        };
+        let advice = if is_mesh { format!(", or use a body of at most {MESH_BUDGET_TRIANGLES} triangles") } else { String::new() };
         note = Some(format!(
-            "'{body}' has {faces} triangles, more than the {MESH_BUDGET_TRIANGLES} a plugin can read at once, so it was read by rays \
+            "'{body}' {why}, so it was read by rays \
              (slow: about {:.0} s per 1000). Sampled every {:.3} mm instead of {:.3} mm; set resolution to {:.3} for full detail \
-             (about {:.0} minutes, once: the result is kept in the design), or use a body of at most {MESH_BUDGET_TRIANGLES} triangles.",
+             (about {:.0} minutes, once: the result is kept in the design){advice}.",
             SECONDS_PER_RAY * 1000.0,
             g.d * src.scale,
             wanted,

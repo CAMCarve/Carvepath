@@ -50,8 +50,9 @@ fn machine_setup_writes_home_units_tool_changes_and_spindle_wait() {
     let post = Post::from_setup(&Setup { job: Some(job), machine: Some(machine), model_thickness: None, material_name: None, machine_name: None, library: None }, 5.0);
     assert_eq!(post.safe_z, 16.0);
     let mut a = op("A", &[[25.4, 50.8, -2.54]]);
-    let b = Operation { tool: Tool { kind: ToolKind::VBit, angle_deg: 60.0, ..Tool::default() }, ..op("B", &[[0.0, 0.0, -1.0]]) };
+    let b = Operation { tool: Tool { kind: ToolKind::VBit, angle_deg: 60.0, number: Some(2), ..Tool::default() }, ..op("B", &[[0.0, 0.0, -1.0]]) };
     a.tool.feed = 1270.0;
+    a.tool.number = Some(1);
     let mut ops = vec![a, b];
     setup::place(&mut ops, &job);
     let g = job_gcode_post(&ops, "t", &post, None);
@@ -63,6 +64,22 @@ fn machine_setup_writes_home_units_tool_changes_and_spindle_wait() {
     assert!(g.contains("G1 Z0.2937 F"), "{g}");
     assert!(g.contains("( A - 6 mm end mill, deepest 2.540 mm )"), "{g}");
     assert!(g.trim_end().ends_with("M5\nG0 Z1.3937\nG0 X0.0000 Y0.0000\nM30"), "{g}");
+}
+
+#[test]
+fn a_tool_without_a_number_is_never_given_another_tool_s_number() {
+    // A tool that isn't in the tool database (no number) after one that is: no T.. M6 is made up
+    // for it, which could be another tool's in the machine's table; it is loaded by hand.
+    let machine = MachineSetup { tool_change: ToolChange::M6, ..MachineSetup::default() };
+    let post = Post::from_setup(&Setup { job: None, machine: Some(machine), model_thickness: None, material_name: None, machine_name: None, library: None }, 5.0);
+    let mut a = op("A", &[[0.0, 0.0, -1.0]]);
+    a.tool.number = Some(2);
+    let b = Operation { tool: Tool { kind: ToolKind::ThreadMill, diameter: 4.0, ..Tool::default() }, ..op("B", &[[1.0, 0.0, -1.0]]) };
+    let g = job_gcode_post(&[a, b], "t", &post, None);
+    assert!(g.contains("T2 M6"), "{g}");
+    assert!(!g.contains("T1 M6") && !g.contains("tool 1:"), "{g}");
+    assert!(g.contains("( ==== tool 2 of this program: 4 mm thread mill, not in the tool database ==== )"), "{g}");
+    assert!(g.contains("(MSG, Load the 4 mm thread mill by hand: it has no tool number)\nM0"), "{g}");
 }
 
 #[test]

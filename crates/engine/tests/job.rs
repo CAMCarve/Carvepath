@@ -91,6 +91,50 @@ fn to_machine_needs_an_xy_plane() {
 }
 
 #[test]
+fn an_inlay_cutting_both_parts_puts_the_plug_beside_the_pocket() {
+    let sketch = ob();
+    let p = Params { bit_angle_deg: 60.0, flat_tool_diameter: 2.0, ..Params::default() };
+    let inlay = InlayParams { pocket_depth: 3.0, start_depth: 1.5, male_depth: 3.0, margin: 3.0 };
+    let def = |part| ToolpathDef {
+        name: "Inlay".into(),
+        sketch: "Lettering".into(),
+        profiles: Vec::new(),
+        curves: Vec::new(),
+        drawn: None, form: None, kind: Kind::Inlay { inlay: inlay.clone(), params: p, v_tool: v_tool_for(&p, 1000.0, 300.0, 18000.0), clear_tool: clear_tool_for(&p, 800.0, 200.0, 18000.0), part },
+    };
+    let xs = |ops: &[Operation], what: &str| -> (f64, f64) {
+        let pts: Vec<f64> = ops.iter().filter(|o| o.name.contains(what)).flat_map(|o| o.passes.iter()).flat_map(|p| p.moves.iter()).map(|m| m.to[0]).collect();
+        (pts.iter().copied().fold(f64::MAX, f64::min), pts.iter().copied().fold(f64::MIN, f64::max))
+    };
+    let both = compute(&def(InlayPart::Both), &sketch).unwrap();
+    let alone = compute(&def(InlayPart::Male), &sketch).unwrap();
+    let (_, pocket_right) = xs(&both, "pocket");
+    let (plug_left, _) = xs(&both, "plug");
+    let (alone_left, _) = xs(&alone, "plug");
+    // Cut on its own the plug stays where it is drawn; with the pocket it moves clear of it.
+    assert!(alone_left < pocket_right, "the plug alone overlaps the pocket's place");
+    assert!(plug_left > pocket_right + INLAY_PLUG_GAP - 3.0, "plug from {plug_left}, pocket to {pocket_right}");
+}
+
+#[test]
+fn a_v_bit_toolpath_takes_its_bit_s_diameter_from_the_library() {
+    // V-carve, inlay, chamfer, prism and photo V-carve forms have no diameter field, so the
+    // library's diameter is the bit's: a 12.7 mm 90 deg V-bit reaches 6.35 mm, not 1.59.
+    let p = Params { bit_angle_deg: 90.0, ..Params::default() };
+    let mut kind = Kind::Vcarve { params: p, v_tool: v_tool_for(&p, 1000.0, 300.0, 18000.0), clear_tool: None };
+    let lib = Tool { kind: ToolKind::VBit, diameter: 12.7, angle_deg: 90.0, number: Some(9), ..Tool::default() };
+    kind.use_library_tool(&lib).unwrap();
+    let t = kind.tool();
+    assert_eq!(t.diameter, 12.7);
+    assert_eq!(t.number, Some(9));
+    assert!((t.max_cut_depth().unwrap() - 6.35).abs() < 1e-9);
+    // A form with its own diameter field keeps the form's.
+    let mut profile = Kind::Profile(ProfileParams { tool: Tool { diameter: 3.0, ..Tool::default() }, ..ProfileParams::default() });
+    profile.use_library_tool(&Tool { diameter: 6.35, number: Some(2), ..Tool::default() }).unwrap();
+    assert_eq!(profile.tool().diameter, 3.0);
+}
+
+#[test]
 fn inlay_plug_needs_a_clearing_tool_and_then_clears_its_background() {
     let sketch = ob();
     let p = Params { bit_angle_deg: 60.0, ..Params::default() };

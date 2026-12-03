@@ -213,11 +213,17 @@ fn meshes_are_sampled_from_above() {
     for p in &mut moved {
         p[0] -= 100.0;
     }
-    assert!(place_mesh(&mut moved, min, max).is_some());
+    assert!(place_mesh(&mut moved, min, max, 0.0).is_some());
     assert!((moved[4][0] - 5.0).abs() < 1e-9);
     // Turned: refused.
     let mut turned: Vec<[f64; 3]> = pos.iter().map(|p| [p[0] * 0.5, p[1] * 2.0, p[2]]).collect();
-    assert!(place_mesh(&mut turned, min, max).is_none());
+    assert!(place_mesh(&mut turned, min, max, 0.0).is_none());
+    // A curved solid's triangles fall short of its exact box by up to the chord tolerance:
+    // still placed as it is, not refused as turned, and not shifted.
+    let mut short: Vec<[f64; 3]> = pos.iter().map(|p| [5.0 + (p[0] - 5.0) * 0.99, 5.0 + (p[1] - 5.0) * 0.99, p[2]]).collect();
+    assert!(place_mesh(&mut short.clone(), min, max, 0.0).is_none(), "0.1 mm short with no slack");
+    assert!(place_mesh(&mut short, min, max, 0.06).is_some(), "within the chord tolerance");
+    assert!((short[4][0] - 5.0).abs() < 1e-9, "not shifted");
 }
 
 #[test]

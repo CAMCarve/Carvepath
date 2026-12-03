@@ -1001,6 +1001,23 @@ fn bbox(regions: &[Region]) -> (f64, f64, f64, f64) {
 /// less the shapes; the shapes' holes (counters) are background too. The
 /// mirror is about the shapes' vertical centre line, so the plug lies where
 /// the pocket is.
+/// Room between the pocket and the plug when one toolpath cuts both, mm.
+pub const INLAY_PLUG_GAP: f64 = 10.0;
+
+/// How far along +X an inlay that cuts both parts moves its plug, so the plug (and the block
+/// of `margin` round it) clears the pocket by `INLAY_PLUG_GAP` instead of cutting over it.
+pub fn inlay_plug_shift(regions: &[Region], margin: f64) -> f64 {
+    let (x0, _, x1, _) = bbox(regions);
+    (x1 - x0) + margin + INLAY_PLUG_GAP
+}
+
+/// Move every move of `ops` by `dx` along X.
+pub fn shift_x(ops: &mut [Operation], dx: f64) {
+    for m in ops.iter_mut().flat_map(|o| o.passes.iter_mut()).flat_map(|p| p.moves.iter_mut()) {
+        m.to[0] += dx;
+    }
+}
+
 pub fn inlay_male_regions(regions: &[Region], margin: f64) -> Vec<Region> {
     let (x0, y0, x1, y1) = bbox(regions);
     let cx = (x0 + x1) / 2.0;
@@ -1128,11 +1145,22 @@ pub fn job_gcode_post(ops: &[Operation], title: &str, post: &crate::setup::Post,
                 }
                 (false, _) => {}
             }
-            // The machine's tool number from the library, else the running order.
-            let number = o.tool.number.unwrap_or(tool_no);
-            let _ = writeln!(g, "( ==== tool {number}: {name} ==== )");
-            if post.tool_change == ToolChange::M6 {
-                let _ = writeln!(g, "T{number} M6");
+            // The machine's tool number from the library. A tool not in the library has none: a
+            // made-up number could be another tool's in the machine's table, so it is loaded by
+            // hand at a pause, even with M6 tool changes.
+            match o.tool.number {
+                Some(number) => {
+                    let _ = writeln!(g, "( ==== tool {number}: {name} ==== )");
+                    if post.tool_change == ToolChange::M6 {
+                        let _ = writeln!(g, "T{number} M6");
+                    }
+                }
+                None => {
+                    let _ = writeln!(g, "( ==== tool {tool_no} of this program: {name}, not in the tool database ==== )");
+                    if post.tool_change == ToolChange::M6 {
+                        let _ = writeln!(g, "(MSG, Load the {name} by hand: it has no tool number)\nM0");
+                    }
+                }
             }
             spindle_on(&mut g, rpm, post);
             speed = rpm;
