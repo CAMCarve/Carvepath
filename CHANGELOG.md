@@ -9,6 +9,9 @@ from this repository and released together.
 The first release for everyone. Install both plugins with **Preferences › Plugins › Install from
 URL…** (see the README). Carvepath needs a SolidCraft release newer than 0.54.1.
 
+This is an **alpha** release: no warranty, no guarantee of fitness for any purpose, and use at
+your own risk. Check every program before you run it (see the README's Disclaimer).
+
 ### Toolpaths
 
 - Thirteen toolpaths from sketches, bodies and images: V-carve, Inlay, Profile, Pocket, Drilling,

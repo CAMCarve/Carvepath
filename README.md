@@ -1,20 +1,41 @@
 # Carvepath
 
 Cut your [SolidCraft](https://github.com/tangency-labs/solidcraft) designs on a CNC router: set up
-the job and tools, add toolpaths, and export G-code. Carvepath is a SolidCraft plugin; the toolpaths
-are kept in the design and written out as G-code files, each named after its toolpaths.
+the job and tools, add toolpaths, and export G-code. Carvepath is a pair of SolidCraft plugins; the
+toolpaths are kept in the design and written out as G-code files, each named after its toolpaths.
+
+> **Alpha software.** Carvepath is new and still changing. It comes with no warranty and no
+> guarantee that it is fit for any purpose, and you use it at your own risk. A CNC machine can
+> damage itself, your work and you: check every program before you run it. See
+> [Disclaimer](#disclaimer).
 
 Carvepath is an independent project. It is not part of SolidCraft and is not endorsed by
 Tangency Labs or by any CAM vendor.
 
+## Where the commands are
+
+In SolidCraft's **Model** tab, the **Plugins** group holds Carvepath's four families and a button:
+
+| Family | Commands |
+| --- | --- |
+| **Setup** | Job Setup, Machine Setup, Tool Database |
+| **Cut** | Profile, Pocket, Drilling, Chamfer, Thread Milling |
+| **Carve** | V-carve, Inlay, Quick Engrave, Fluting, Prism, Photo V-carve |
+| **Relief** | 3D Roughing, 3D Finishing |
+| **Toolpaths** (button) | The Toolpaths panel |
+
+Every command is also in the **Plugins** menu. The G-code goes out through **File › Export ›
+Export G-code**.
+
 ## Toolpaths
 
-The **Toolpaths** button opens a panel: the design's toolpaths in cutting order (the order File ›
-Export writes them), each with its type, tool and depth. Double-click a toolpath (or click it, then **Edit**) to reopen
-its form filled in as it was made; **Apply** replaces it, keeping its place in the list (a new name
-makes a copy instead). Click a toolpath, then **Move up**, **Move down** or **Delete** (which also removes its
-drawing). Deleting a toolpath's drawing ("<name> toolpath") from the browser deletes the
-toolpath too, and undoing that brings it back. The panel follows every change to the toolpaths. Scripts can still list,
+The **Toolpaths** button opens a panel (it stays out of the way until then): the design's
+toolpaths in cutting order (the order File › Export writes them), each with its type, tool and
+depth. Double-click a toolpath (or click it, then **Edit**) to reopen its form filled in as it was
+made; **Apply** replaces it, keeping its place in the list (a new name makes a copy instead). Click
+a toolpath, then **Move up**, **Move down** or **Delete** (which also removes its drawing).
+Deleting a toolpath's drawing ("<name> toolpath") from the browser deletes the toolpath too, and
+undoing that brings it back; the panel shows it at the next Carvepath command. Scripts can list,
 move, remove and clear toolpaths through the `toolpaths-manage` entry.
 
 | From | Toolpath | What it cuts |
@@ -34,9 +55,9 @@ move, remove and clear toolpaths through the `toolpaths-manage` entry.
 | Image | 3D Roughing and Finishing | A grayscale image as a relief: white high, black deep |
 | Image | Photo V-carve | V-bit grooves whose width shades a photo |
 
-The G-code is for GRBL and LinuxCNC style controllers: millimetres, Z0 at the top of the stock. Curves
-such as rounded profile corners are written as arcs (G2/G3, helical when the tool ramps down), not
-as many short lines.
+The G-code is for GRBL and LinuxCNC style controllers, in millimetres or inches (Machine Setup),
+with Z0 on the material's top or the machine bed (Job Setup). Curves such as rounded profile
+corners are written as arcs (G2/G3, helical when the tool ramps down), not as many short lines.
 After each spindle start the program pauses (M0) with a message until you press Continue, since the
 controller can't tell when the spindle is up to speed; Machine Setup › Spindle start can wait a set
 time (G4) instead, or go straight on.
@@ -65,7 +86,7 @@ SolidCraft then offers each plugin's new versions on its card in Preferences ›
 
 Carvepath needs a SolidCraft release newer than 0.54.1: it relies on three plugin fixes made
 after that release (folder fields in plugins with panels, panels that start hidden, and dialogs
-without a Preview box). On an older SolidCraft, the review screen refuses it.
+without a Preview box). On 0.54.1 or older, its commands fail.
 
 To install a .zip you built or downloaded instead, use **Install plugin…** in the same place,
 or the `plugin.install` command (with `"dry_run": true` first, then again with the `approval`
@@ -73,10 +94,9 @@ and `archive` hashes it returns).
 
 ## Export
 
-The commands appear as buttons in the Model tab's Plugins group. Export the program with
-**File › Export › Export G-code**, into a folder or a .zip. Each file is named after its
-toolpaths, as named when they were made ("Profile 1", unless you gave another name). The dialog's
-**Files** choice says how the toolpaths are split:
+Export the program with **File › Export › Export G-code**, into a folder or a .zip. Each file is
+named after its toolpaths, as named when they were made ("Profile 1", unless you gave another
+name). The dialog's **Files** choice says how the toolpaths are split:
 
 - **One per toolpath** (the default): `1 Profile 1.nc`, `2 Pocket 1.nc`, ...
 - **One per tool change**: a file for each run of one tool in cutting order, named after the
@@ -178,11 +198,11 @@ Every toolpath form is laid out the same way:
 3. **Tool**: a dropdown of tool numbers, only the Tool Database's tools this toolpath can use,
    starting with the tool picked in the Tool Database panel. Its hint names the tool.
 4. The toolpath's own settings.
-5. **Customizable Tool Settings**: the tool's sizes, speeds and feeds, filled from the library; change
-   one to override it for this toolpath. The heading folds away.
+5. **Customizable Tool Settings**: the tool's sizes, speeds and feeds, filled from the library;
+   change one to override it for this toolpath. Click the heading to fold it away.
 
-Lengths and feeds are in the Job Setup's units. G-code uses the library's tool number in `T.. M6` changes and
-names the tool in its comments. A Vectric `.vtdb` importer is planned.
+Lengths and feeds are in the Job Setup's units. G-code uses the library's tool number in
+`T.. M6` changes and names the tool in its comments. A Vectric `.vtdb` importer is planned.
 
 ## Build
 
@@ -190,15 +210,19 @@ names the tool in its comments. A Vectric `.vtdb` importer is planned.
 rustup target add wasm32-unknown-unknown
 cargo install wasm-tools
 ./tools/package.sh          # writes dist/carvepath.zip and dist/carvepath-exporter.zip
-cargo test -p carvepath-engine
+cargo test -p carvepath-engine -p carvepath-plugin -p carvepath-exporter
 ```
+
+A native `cargo build` of the two plugin crates fails at link time; only their wasm build (which
+`package.sh` makes) is meant to link. Bump the version in a plugin's `packaging/*/plugin.json`
+before packaging a change to it.
 
 | Folder | What it is |
 | --- | --- |
 | `crates/engine` | The toolpath engine, plain Rust with no SolidCraft dependency |
-| `crates/plugin` | The SolidCraft command plugin |
-| `crates/exporter` | The SolidCraft G-code exporter |
-| `packaging` | The two plugin manifests |
+| `crates/plugin` | The Carvepath plugin: commands, forms, setup and panels |
+| `crates/exporter` | The Export G-code plugin |
+| `packaging` | The two plugins' manifests, icons, and the panel layouts (`plugin/ui.json`) |
 | `tools` | Packaging, and a Python checker that simulates a program against a height map |
 
 ## Known limitations
@@ -220,9 +244,25 @@ These come from what SolidCraft's plugin interface allows today:
 Designs made with the earlier V-Carve plugin still open: Carvepath reads their toolpath list and
 kept images, and saves the list under its own name the next time it changes.
 
-**Always check a program before you run it on a machine.** Carvepath is new: preview the G-code
-in your controller, run the first pass of a new job in the air or in scrap, and keep a hand near
-the stop.
+## Disclaimer
+
+Carvepath is **alpha software**: an early release, still being tested and changed. Expect bugs,
+and expect files and settings to change between versions.
+
+It is provided **"as is", without warranty of any kind**, express or implied, including any
+warranty of merchantability, fitness for a particular purpose or non-infringement, as the MIT and
+Apache-2.0 licenses below say in full. **You use it entirely at your own risk.** The authors are
+not liable for any damage or loss that comes from using it, including damage to your machine,
+tools, material or workplace, and injury.
+
+CNC routers are dangerous machines. G-code from Carvepath, as from any CAM software, can be wrong:
+a wrong depth, feed, tool or position, or a move through a clamp. Before you run a program:
+
+- Check the setup it was made with: units, Z zero, XY datum, material size and the tools.
+- Preview the G-code in your controller or a G-code viewer, and check its depths and extents.
+- Run the first pass of a new job in the air or in scrap, at a low feed override.
+- Wear eye and hearing protection, keep clear of the cutter, and stay at the machine with a hand
+  near the stop.
 
 ## License
 
