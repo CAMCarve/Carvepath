@@ -1,7 +1,10 @@
 {
   "id": "carvepath",
   "name": "Carvepath",
-  "version": "0.28.0",
+  "version": "0.28.1",
+  "updates": {
+    "github": "CAMCarve/Carvepath"
+  },
   "description": "Cut your SolidCraft designs on a CNC router: set up the job and tools, add toolpaths, and export G-code.",
   "capabilities": [
     "commands@0.2",

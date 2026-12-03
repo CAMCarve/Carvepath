@@ -1,0 +1,58 @@
+# Changelog
+
+Carvepath is released as two SolidCraft plugins, each from its own repository: **Carvepath**
+(`CAMCarve/Carvepath`) and **Export G-code** (`CAMCarve/carvepath-gcode`). Both are built
+from this repository and released together.
+
+## Unreleased: first public release
+
+The first release for everyone. Install both plugins with **Preferences › Plugins › Install from
+URL…** (see the README). Carvepath needs a SolidCraft release newer than 0.54.1.
+
+### Toolpaths
+
+- Thirteen toolpaths from sketches, bodies and images: V-carve, Inlay, Profile, Pocket, Drilling,
+  Chamfer, Quick Engrave, Fluting, Prism, Thread Milling, 3D Roughing and 3D Finishing (from a body
+  or a grayscale image), and Photo V-carve.
+- Each toolpath's form says what it is for at the top, and its **Name** always shows the name it
+  will be saved as ("Profile 2").
+- The **Toolpaths** panel lists the design's toolpaths in cutting order. Double-click one to
+  reopen its form; Move up, Move down and Delete. Deleting a toolpath's drawing deletes the
+  toolpath.
+- Profile corners and arcs are written as G2/G3 arcs, helical where the tool ramps down. Pockets
+  stay down between rows and loops.
+
+### Job and Machine Setup
+
+- **Job Setup**: single or double sided, job size in mm or inches (fractions such as 3/4 work
+  everywhere), Z zero on the material or the bed, XY datum, flip direction, model position and
+  resolution. Switching units converts the lengths shown.
+- **Machine Setup**: rapid and plunge gaps, home position, G-code units, M0 or T.. M6 tool
+  changes, and how to start the spindle (pause for Continue, wait, or go on).
+- Double-sided jobs: a sketch on the underside cuts side 2, mirrored for the flip.
+
+### Tool Database
+
+- Tool databases are `.json` files in a folder you choose at install; each design uses its own.
+  **Setup › Tool Database** opens one, starts a new one from the starter set, or imports one from
+  any folder with **Browse…**.
+- The **Tool Database** panel lists the tools, with Find, New tool, Edit, Copy and Delete, and the
+  job's material and machine. **Edit Tool** holds a tool's exact geometry and its cutting data per
+  material and machine, in the tool's own units.
+- Toolpath forms offer only the tools that suit them, and fill in their sizes, speeds and feeds.
+
+### Export G-code
+
+- **File › Export › Export G-code** writes into a folder or a .zip: a file per toolpath, a file
+  per tool change, or one file for the whole job that pauses at each tool change.
+- Files are named after their toolpaths and numbered in cutting order: `1 Profile 1.nc`,
+  `2 Pocket 1.nc`. A double-sided job gets a set for each side.
+- Each file pauses after starting the spindle, names its tools in comments, and warns when a
+  toolpath cuts into the bed or runs off the material.
+
+### Dialogs and panels
+
+- No dialog has a Preview box: Carvepath's dialogs show their result when you Run them.
+- The Tool Database and Toolpaths panels stay out of the dock until you open them.
+
+See the README's **Known limitations** for what SolidCraft's plugin interface doesn't allow yet.

@@ -2,7 +2,7 @@
 
 Cut your [SolidCraft](https://github.com/tangency-labs/solidcraft) designs on a CNC router: set up
 the job and tools, add toolpaths, and export G-code. Carvepath is a SolidCraft plugin; the toolpaths
-are kept in the design and written out as one G-code program.
+are kept in the design and written out as G-code files, each named after its toolpaths.
 
 Carvepath is an independent project. It is not part of SolidCraft and is not endorsed by
 Tangency Labs or by any CAM vendor.
@@ -43,13 +43,35 @@ time (G4) instead, or go straight on.
 
 ## Install
 
-Carvepath is two plugins: `carvepath` (the toolpath commands) and `carvepath-gcode` (the
-G-code exporter). Build them (below), or take the .zip files from a release.
+Carvepath is two SolidCraft plugins, released from two repositories:
 
-Install each .zip with SolidCraft's `plugin.install` command (from the command search or over MCP):
-first with `"dry_run": true` to review it, then again with the `approval` and `archive` hashes
-that dry run returns. Image toolpaths read images from one folder you grant at install, named
-`images`.
+| Plugin | What it does | Install from |
+| --- | --- | --- |
+| **Carvepath** (`carvepath`) | The toolpath commands, Job and Machine Setup, the Tool Database and Toolpaths panels | `CAMCarve/Carvepath` |
+| **Export G-code** (`carvepath-gcode`) | File › Export › Export G-code | `CAMCarve/carvepath-gcode` |
+
+SolidCraft allows one kind of entry per plugin, so the exporter can't live inside Carvepath.
+Install both:
+
+1. In SolidCraft, open **Preferences › Plugins** and choose **Install from URL…**.
+2. Paste `CAMCarve/Carvepath` and choose **Review package**.
+3. The review screen asks for two folders. Choose them with **Browse…**:
+   - **images** (read): where Photo V-carve and image reliefs read their pictures from.
+   - **library** (read and write): where tool databases are kept, one `.json` file each.
+4. Choose **Install**.
+5. Repeat with `CAMCarve/carvepath-gcode`. It asks for no folders.
+
+SolidCraft then offers each plugin's new versions on its card in Preferences › Plugins.
+
+Carvepath needs a SolidCraft release newer than 0.54.1: it relies on three plugin fixes made
+after that release (folder fields in plugins with panels, panels that start hidden, and dialogs
+without a Preview box). On an older SolidCraft, the review screen refuses it.
+
+To install a .zip you built or downloaded instead, use **Install plugin…** in the same place,
+or the `plugin.install` command (with `"dry_run": true` first, then again with the `approval`
+and `archive` hashes it returns).
+
+## Export
 
 The commands appear as buttons in the Model tab's Plugins group. Export the program with
 **File › Export › Export G-code**, into a folder or a .zip. Each file is named after its
@@ -91,9 +113,9 @@ current values.
 - **Modeling resolution**: how finely 3D toolpaths sample their model.
 
 Double-sided jobs need no side switching: a toolpath whose sketch faces up cuts side 1, and one
-whose sketch is on the underside (facing down) cuts side 2. Export writes one side per file,
-with side 2 mirrored for the flip; pick the side in the export dialog. Export also warns when a toolpath cuts into the bed or runs off
-the material.
+whose sketch is on the underside (facing down) cuts side 2. Export writes a set of files for each
+side, with side 2 mirrored for the flip. It also warns, at the top of a side's first file, when a
+toolpath cuts into the bed or runs off the material.
 
 Toolpaths are always defined in design coordinates with Z0 on the face they cut, so changing the
 setup never means redoing them.
@@ -109,18 +131,30 @@ Every choice in both forms shows a small picture of each option.
 
 ## Tool Database
 
-**Tool Database** (in the **Setup** family) opens a panel holding exact tool geometry and cutting
-data. It is stored as `carvepath-tools.json` in a folder you grant at install (`library`), so it can
-be backed up, shared and edited outside SolidCraft. A starter library is written the first time.
+Tool databases hold exact tool geometry and cutting data. Each is a `.json` file in the
+**library** folder you chose at install, so it can be backed up, shared and edited outside
+SolidCraft. Each design records which database it uses.
 
-The panel docks along the bottom, in four columns side by side:
+**Setup › Tool Database** loads one for the design:
+
+- **Open** a database in the library folder by name. The hint lists the ones loaded before.
+- **New**, from the starter set of end mills, ball noses, V-bits, engravers and drills.
+- **Import** one from another folder: pick the folder with **Browse…** and name the file.
+  Carvepath copies it into the library folder (it won't overwrite a different file of that name).
+
+The **Tool Database** panel then shows that database. It stays hidden until one is loaded:
 
 - **The tool list**, in groups (End Mills, Ball Nose, Tapered Ball Nose, V-Bits, Engraving,
-  Drills), with each tool's number and diameter. Click a tool to edit it: it is marked » in the
-  list. Click a group to fold it. **Find** narrows the list as you type: every word must appear in
-  a tool's name, notes, group, type or number (`1/4" compression`, `T5`). **New tool**, **Copy** and **Delete** work on the tool being
-  edited. New tools and copies take the next free
-  tool number. Delete moves a tool to *Deleted tools*; deleting it from there removes it for good.
+  Drills), with each tool's number and diameter. Click a group to fold it. **Find** narrows the
+  list as you type: every word must appear in a tool's name, notes, group, type or number
+  (`1/4" compression`, `T5`).
+- **New tool**, **Edit**, **Copy** and **Delete**. New tools and copies take the next free tool
+  number. Delete moves a tool to *Deleted tools*; deleting it from there removes it for good.
+- **Material** and **Machine**: which cutting data the toolpath forms use. Type a new name to add
+  one; the choice is kept in the design.
+
+**Edit** (or double-clicking a tool) opens the **Edit Tool** dialog:
+
 - **Tool**: name, type, units, group (type a new group name to start a group) and tool number.
   Each tool's sizes and feeds are shown and typed in its own units: millimetres or inches (a
   tool named "1/4 in ..." starts in inches). Type decimals or fractions, with a unit to override
@@ -128,13 +162,15 @@ The panel docks along the bottom, in four columns side by side:
 - **Geometry**: diameter, angle, tip diameter, tip radius, corner radius, flutes and flute length.
   End mill, ball nose, bull nose, tapered ball nose, V-bit, drill and thread mill shapes are
   modelled exactly, so 3D finishing and V-carving use the real cutter profile.
-- **Cutting data** for a material and machine: pass depth, stepover, spindle rpm, feed and plunge,
-  with the chip load worked out (feed / (rpm × flutes)). Type a new material or machine name to
-  add one; the choice is kept in the design.
+- **Cutting data** for the material and machine: pass depth, stepover, spindle rpm, feed and
+  plunge, with the chip load worked out (feed / (rpm × flutes)).
+
+Apply saves only the fields you changed, so a size shown rounded keeps its exact value.
 
 Every toolpath form is laid out the same way:
 
-1. **Name** of the toolpath (empty: a new one, such as Profile 2; an existing name replaces it).
+1. **Name** of the toolpath, and of its G-code file. It shows the next free name (Profile 2)
+   until you type another; an existing toolpath's name replaces that toolpath.
 2. **What to cut**, picked in the view: closed profiles (Profile, Pocket, V-carve, Inlay, Chamfer,
    Prism), circles (Drilling, Thread Milling), lines (Fluting), or both (Quick Engrave); a body for
    3D toolpaths. Only what is picked is cut, each shape with its own holes, whatever else is in the
@@ -165,20 +201,28 @@ cargo test -p carvepath-engine
 | `packaging` | The two plugin manifests |
 | `tools` | Packaging, and a Python checker that simulates a program against a height map |
 
-## Status
+## Known limitations
 
-Carvepath needs SolidCraft 0.51.1 or later. Next, in this order:
+These come from what SolidCraft's plugin interface allows today:
 
-1. Move to SolidCraft's official plugin interface and keep toolpaths in the design's own plugin
-   storage, which ends today's size limits on kept images.
-2. A docked toolpath panel, then a Carvepath workspace with its own ribbon tabs once SolidCraft
-   ships plugin workspaces.
-3. Toolpaths drawn in the 3D view instead of as 3D sketches.
+- **Toolpaths are drawn as 3D sketches** in the browser ("Profile 1 toolpath"), not as an overlay
+  in the 3D view: plugins can't draw in the view yet.
+- **Dropdowns can't list the design's own names**, such as its toolpaths, so the export dialog
+  takes toolpath names as typed text.
+- **Panels open 320 px tall** and don't grow to fit their content; drag them taller.
+- **Panels refresh only when a Carvepath command runs**, not after other edits to the design.
+- **Form sections always start unfolded.**
+- **A ribbon command always opens a dialog**, even one with no fields (Toolpaths).
+- **A design's toolpath forms can't remember a toolpath by anything but its name**: renaming a
+  toolpath in its form makes a copy.
+- **Rotary jobs** and a Vectric `.vtdb` tool importer are planned, not built.
 
-Designs made with the earlier V-Carve plugin still open: Carvepath reads their toolpath list and kept
-images, and saves the list under its own name the next time it changes.
+Designs made with the earlier V-Carve plugin still open: Carvepath reads their toolpath list and
+kept images, and saves the list under its own name the next time it changes.
 
-Always check a program before you run it on a machine.
+**Always check a program before you run it on a machine.** Carvepath is new: preview the G-code
+in your controller, run the first pass of a new job in the air or in scrap, and keep a hand near
+the stop.
 
 ## License
 
