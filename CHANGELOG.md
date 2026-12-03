@@ -46,7 +46,7 @@ your own risk. Check every program before you run it (see the README's Disclaime
 
 ### Export G-code
 
-- **File › Export › Export G-code** writes into a folder or a .zip: a file per toolpath, a file
+- The **Export G-code** button (also in File › Export) writes into a folder or a .zip: a file per toolpath, a file
   per tool change, or one file for the whole job that pauses at each tool change.
 - Files are named after their toolpaths and numbered in cutting order: `1 Profile 1.nc`,
   `2 Pocket 1.nc`. A double-sided job gets a set for each side.

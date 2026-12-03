@@ -14,7 +14,7 @@ Tangency Labs or by any CAM vendor.
 
 ## Where the commands are
 
-In SolidCraft's **Model** tab, the **Plugins** group holds Carvepath's four families and a button:
+In SolidCraft's **Model** tab, the **Plugins** group holds Carvepath's four families and two buttons:
 
 | Family | Commands |
 | --- | --- |
@@ -23,14 +23,14 @@ In SolidCraft's **Model** tab, the **Plugins** group holds Carvepath's four fami
 | **Carve** | V-carve, Inlay, Quick Engrave, Fluting, Prism, Photo V-carve |
 | **Relief** | 3D Roughing, 3D Finishing |
 | **Toolpaths** (button) | The Toolpaths panel |
+| **Export G-code** (button) | Writes the G-code files |
 
-Every command is also in the **Plugins** menu. The G-code goes out through **File › Export ›
-Export G-code**.
+Every command is also in the **Plugins** menu, and Export G-code is also in **File › Export**.
 
 ## Toolpaths
 
 The **Toolpaths** button opens a panel (it stays out of the way until then): the design's
-toolpaths in cutting order (the order File › Export writes them), each with its type, tool and
+toolpaths in cutting order (the order Export G-code writes them), each with its type, tool and
 depth. Double-click a toolpath (or click it, then **Edit**) to reopen its form filled in as it was
 made; **Apply** replaces it, keeping its place in the list (a new name makes a copy instead). Click
 a toolpath, then **Move up**, **Move down** or **Delete** (which also removes its drawing).
@@ -69,7 +69,7 @@ Carvepath is two SolidCraft plugins, released from two repositories:
 | Plugin | What it does | Install from |
 | --- | --- | --- |
 | **Carvepath** (`carvepath`) | The toolpath commands, Job and Machine Setup, the Tool Database and Toolpaths panels | `CAMCarve/Carvepath` |
-| **Export G-code** (`carvepath-exporter`) | File › Export › Export G-code | `CAMCarve/carvepath-exporter` |
+| **Export G-code** (`carvepath-exporter`) | The Export G-code button (also File › Export) | `CAMCarve/carvepath-exporter` |
 
 SolidCraft allows one kind of entry per plugin, so the exporter can't live inside Carvepath.
 Install both:
@@ -94,9 +94,9 @@ and `archive` hashes it returns).
 
 ## Export
 
-Export the program with **File › Export › Export G-code**, into a folder or a .zip. Each file is
-named after its toolpaths, as named when they were made ("Profile 1", unless you gave another
-name). The dialog's **Files** choice says how the toolpaths are split:
+Export the program with the **Export G-code** button (or **File › Export**), into a folder or a
+.zip. Each file is named after its toolpaths, as named when they were made ("Profile 1", unless
+you gave another name). The dialog's **Files** choice says how the toolpaths are split:
 
 - **One per toolpath** (the default): `1 Profile 1.nc`, `2 Pocket 1.nc`, ...
 - **One per tool change**: a file for each run of one tool in cutting order, named after the
@@ -115,7 +115,7 @@ be exported.
 
 The **Setup** family holds what every toolpath shares, in two forms with no setting in both:
 **Job Setup** is the material and where it is; **Machine Setup** is the machine and the G-code.
-Both are kept in the design and used by File › Export, and reopening either shows the design's
+Both are kept in the design and used by Export G-code, and reopening either shows the design's
 current values.
 
 **Job Setup**, in the same sections as Vectric's:
