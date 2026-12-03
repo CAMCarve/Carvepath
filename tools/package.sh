@@ -10,7 +10,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 target=wasm32-unknown-unknown
-build=(cargo build --release --target "$target" -p carvepath-plugin -p carvepath-gcode)
+build=(cargo build --release --target "$target" -p carvepath-plugin -p carvepath-exporter)
 if rustup target list --installed 2>/dev/null | grep -qx "$target"; then
   "${build[@]}"
 else
@@ -18,9 +18,9 @@ else
 fi
 
 out=target/$target/release
-rm -rf dist && mkdir -p dist/carvepath dist/carvepath-gcode
+rm -rf dist && mkdir -p dist/carvepath dist/carvepath-exporter
 wasm-tools component new "$out/carvepath_plugin.wasm" -o dist/carvepath/carvepath.wasm
-wasm-tools component new "$out/carvepath_gcode.wasm" -o dist/carvepath-gcode/carvepath-gcode.wasm
+wasm-tools component new "$out/carvepath_exporter.wasm" -o dist/carvepath-exporter/carvepath-exporter.wasm
 # ui.json holds the panels the plugin declares, layouts included. The manifest's runtime.ui names
 # the same panels with each layout in its own file (layouts/<panel id>.json, outside the 64 KiB),
 # written here from ui.json, so the two can't drift.
@@ -46,11 +46,11 @@ python3 -c "import json,sys; json.dump(json.load(open(sys.argv[1])), open(sys.ar
 test "$(wc -c < dist/carvepath/plugin.json)" -le 65536 || { echo "dist/carvepath/plugin.json is over 64 KiB" >&2; exit 1; }
 echo "dist/carvepath/plugin.json: $(wc -c < dist/carvepath/plugin.json | tr -d ' ') of 65536 bytes"
 cp -r packaging/plugin/icons dist/carvepath/
-cp packaging/exporter/plugin.json dist/carvepath-gcode/
-cp -r packaging/exporter/icons dist/carvepath-gcode/
+cp packaging/exporter/plugin.json dist/carvepath-exporter/
+cp -r packaging/exporter/icons dist/carvepath-exporter/
 
 # The manifest names its component; refuse to package a mismatch.
-for p in carvepath carvepath-gcode; do
+for p in carvepath carvepath-exporter; do
   module=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['runtime']['module'])" "dist/$p/plugin.json")
   test -f "dist/$p/$module" || { echo "dist/$p/plugin.json names $module, which was not built" >&2; exit 1; }
   extra=(); for d in icons layouts; do [ -d "dist/$p/$d" ] && extra+=("$d"); done

@@ -18,7 +18,7 @@ jobs:
       - run: cargo test -p carvepath-engine
       - run: cargo test --release -p carvepath-engine
       # The plugins' own tests (form reading, file names, the zip writer) run natively.
-      - run: cargo test -p carvepath-plugin -p carvepath-gcode
+      - run: cargo test -p carvepath-plugin -p carvepath-exporter
       - run: cargo clippy --workspace --all-targets -- -D warnings
 
   plugins:

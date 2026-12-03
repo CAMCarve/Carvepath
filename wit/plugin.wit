@@ -453,7 +453,7 @@ world carvepath {
     export ui-provider;
 }
 
-world carvepath-gcode {
+world carvepath-exporter {
     import commands;
     export formats-provider;
 }

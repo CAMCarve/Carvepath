@@ -48,7 +48,7 @@ Carvepath is two SolidCraft plugins, released from two repositories:
 | Plugin | What it does | Install from |
 | --- | --- | --- |
 | **Carvepath** (`carvepath`) | The toolpath commands, Job and Machine Setup, the Tool Database and Toolpaths panels | `CAMCarve/Carvepath` |
-| **Export G-code** (`carvepath-gcode`) | File › Export › Export G-code | `CAMCarve/carvepath-exporter` |
+| **Export G-code** (`carvepath-exporter`) | File › Export › Export G-code | `CAMCarve/carvepath-exporter` |
 
 SolidCraft allows one kind of entry per plugin, so the exporter can't live inside Carvepath.
 Install both:
@@ -189,7 +189,7 @@ names the tool in its comments. A Vectric `.vtdb` importer is planned.
 ```
 rustup target add wasm32-unknown-unknown
 cargo install wasm-tools
-./tools/package.sh          # writes dist/carvepath.zip and dist/carvepath-gcode.zip
+./tools/package.sh          # writes dist/carvepath.zip and dist/carvepath-exporter.zip
 cargo test -p carvepath-engine
 ```
 

@@ -1,7 +1,7 @@
 {
-  "id": "carvepath-gcode",
+  "id": "carvepath-exporter",
   "name": "Export G-code",
-  "version": "0.17.5",
+  "version": "0.18.0",
   "updates": {
     "github": "CAMCarve/carvepath-exporter"
   },
@@ -11,7 +11,7 @@
     "commands@0.2"
   ],
   "runtime": {
-    "module": "carvepath-gcode.wasm",
+    "module": "carvepath-exporter.wasm",
     "commands": [
       "document.inspect",
       "sketch.inspect",

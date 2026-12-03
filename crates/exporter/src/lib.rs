@@ -4,7 +4,7 @@
 //! per toolpath, per run of a tool, or one for the whole job, each named after its toolpaths.
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo))]
 
-wit_bindgen::generate!({ world: "carvepath-gcode", path: "../../wit" });
+wit_bindgen::generate!({ world: "carvepath-exporter", path: "../../wit" });
 
 use craft::plugin::commands;
 use craft::plugin::types::{CommandFailure, FieldFailure, PluginError};
