@@ -4,6 +4,22 @@ Carvepath is released as two SolidCraft plugins, each from its own repository: *
 (`CAMCarve/Carvepath`) and **Export G-code** (`CAMCarve/carvepath-exporter`). Both are built
 from this repository and released together.
 
+## 0.1.1: fixes from the toolpath test set
+
+Fixes found while making a test shape for every toolpath. Programs made with 0.1.0 should be
+made again: open each V-carve, Inlay, Chamfer, Prism or Photo V-carve toolpath and Apply.
+
+- V-carve, Inlay, Chamfer, Prism and Photo V-carve take the V-bit's diameter from the tool
+  database. Before, their depth check took every V-bit as 3.175 mm wide and warned, wrongly,
+  that a wider bit couldn't reach the depth.
+- An Inlay with Part "both" cuts the plug beside the pocket, on its right, instead of over it.
+- A tool that isn't in the tool database (such as a thread mill made with no library tool) is
+  no longer given a tool number that could be another tool's. The program says it isn't in the
+  database, and with M6 tool changes it pauses for the tool to be loaded by hand.
+- 3D Roughing and Finishing read a curved solid as triangles at full detail. Before, its mesh
+  could be refused and the body read slowly by rays at a coarser spacing, with a note that called
+  the solid's faces triangles.
+
 ## 0.1.0: first public release
 
 The first release for everyone. Install both plugins with **Preferences › Plugins › Install from
