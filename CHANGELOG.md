@@ -4,6 +4,15 @@ Carvepath is released as two SolidCraft plugins, each from its own repository: *
 (`CAMCarve/Carvepath`) and **Export G-code** (`CAMCarve/carvepath-exporter`). Both are built
 from this repository and released together.
 
+## 0.1.2: 3D toolpath drawings in the material
+
+- 3D Roughing and 3D Finishing toolpaths made from a body are drawn from the top of the material
+  (the design's XY plane, the G-code's Z0), like every other toolpath and the Job material box.
+  Before, they were drawn from the top of the body, so a body modelled on the XY plane had its
+  toolpath drawn above the material. The G-code is unchanged. Model a relief sunk into the
+  material (its top at Z0) for its drawing to lie over it; open each 3D toolpath and Apply to
+  redraw it.
+
 ## 0.1.1: fixes from the toolpath test set
 
 Fixes found while making a test shape for every toolpath. Programs made with 0.1.0 should be
