@@ -439,7 +439,7 @@ fn save_relief(t: &Toolpath, p: &Value, form: &Value) -> Result<Value, PluginErr
     let body = pick_body(p)?;
     let (src, tool_d) = kind.relief().map(|(s, d)| (s.clone(), d)).ok_or_else(|| bad("body", "this toolpath is not made from a body"))?;
     let (rm, mut values) = read_model(&body, &src, tool_d)?;
-    let (mut hm, top) = (rm.map, rm.top);
+    let mut hm = rm.map;
     // The Job Setup's model position lowers the model in the material.
     let mut st = read_setup()?;
     if record_model_thickness(&mut st, setup::model_depth(&hm) - src.top_offset) {
@@ -453,8 +453,9 @@ fn save_relief(t: &Toolpath, p: &Value, form: &Value) -> Result<Value, PluginErr
     let shown = if flag(p, "preview", true) {
         let light = for_drawing(&def, ((hm.nx.max(hm.ny) - 1) as f64) * hm.d);
         let shown = compute_relief(&light, &hm).map_err(|e| bad("settings", e.to_string()))?;
-        // Toolpath Z0 is the stock top: the model's top (plus any offset).
-        Some((relief::thin_for_preview(&shown, 12_000), Plane::xy(top[2] + src.top_offset + gap)))
+        // Toolpath Z0 is the top of the material, the design's XY plane, as for every other
+        // toolpath and the Job material drawing (the G-code's Z0).
+        Some((relief::thin_for_preview(&shown, 12_000), Plane::xy(0.0)))
     } else {
         None
     };
