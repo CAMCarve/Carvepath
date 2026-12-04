@@ -1,7 +1,7 @@
 {
   "id": "carvepath",
   "name": "Carvepath",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "updates": {
     "github": "CAMCarve/Carvepath"
   },
@@ -2317,7 +2317,7 @@
       "workspaces": []
     }
   },
-  "min_host_version": "0.54.0",
+  "min_host_version": "0.55.0",
   "$defs": {
     "units": {
       "type": "string",

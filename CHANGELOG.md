@@ -4,6 +4,13 @@ Carvepath is released as two SolidCraft plugins, each from its own repository: *
 (`CAMCarve/Carvepath`) and **Export G-code** (`CAMCarve/carvepath-exporter`). Both are built
 from this repository and released together.
 
+## 0.1.3: SolidCraft 0.55.0
+
+- Carvepath now asks for SolidCraft 0.55.0 or newer, the first release with the plugin fixes it
+  relies on: folder fields in plugins with panels (Tool Database Import), panels that start
+  hidden, and dialogs without a Preview box. Older releases refuse to install it, instead of
+  installing it and failing on every command. Export G-code is unchanged.
+
 ## 0.1.2: 3D toolpath drawings in the material
 
 - 3D Roughing and 3D Finishing toolpaths made from a body are drawn from the top of the material
