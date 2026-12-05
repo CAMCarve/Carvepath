@@ -4,7 +4,7 @@ Carvepath is released as two SolidCraft plugins, each from its own repository: *
 (`CAMCarve/Carvepath`) and **Export G-code** (`CAMCarve/carvepath-exporter`). Both are built
 from this repository and released together.
 
-## Unreleased
+## 0.2.1: cut time estimates and travel moves
 
 - New: each G-code file says how long it takes under its title ("Estimated 2 min 07 s cut
   time"), and the Toolpaths panel has a **Time** column. The estimate times cutting moves (arcs
