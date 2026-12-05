@@ -1720,6 +1720,25 @@ pub fn thread_mill(circles: &[(P2, f64)], p: &ThreadParams) -> Result<Operation,
 
 // ------------------------------------------------------- direction ticks ----
 
+/// Passes' points (each as drawn) joined into one line by the moves the machine makes between them:
+/// straight up to `safe_z`, across at that height, and down to the next pass's start. A pass
+/// starting where the last ended needs no move.
+pub fn joined_by_travel(passes: &[Vec<[f64; 3]>], safe_z: f64) -> Vec<[f64; 3]> {
+    let mut out: Vec<[f64; 3]> = Vec::new();
+    for pass in passes.iter().filter(|p| !p.is_empty()) {
+        if let (Some(&last), Some(&first)) = (out.last(), pass.first()) {
+            let same = (0..3).all(|i| (last[i] - first[i]).abs() < 1e-9);
+            if !same {
+                let up = safe_z.max(last[2]).max(first[2]);
+                out.push([last[0], last[1], up]);
+                out.push([first[0], first[1], up]);
+            }
+        }
+        out.extend_from_slice(pass);
+    }
+    out
+}
+
 /// A pass's points for a preview, with a small arrowhead ("tick") drawn into the line every
 /// `spacing` mm of feed travel, pointing the way the tool moves. Each tick is a detour from the
 /// path: tip, one wing, back to the tip, the other wing, back to the tip, so the pass still draws

@@ -203,23 +203,30 @@ fn draw_preview(name: &str, ops: &[Operation], plane: &Plane) -> Result<Value, P
     let total: f64 = ops.iter().map(|o| o.cut_length()).sum();
     let spacing = (total / 600.0).max(20.0);
     let mut budget = 600usize;
-    for op in ops {
-        let size = (op.tool.diameter * 0.5).clamp(1.5, 5.0);
-        for pass in &op.passes {
-            // Distinct consecutive points only (a 3D line needs length).
-            let mut pts: Vec<[f64; 3]> = Vec::new();
-            for q in carvepath_engine::ops::with_direction_ticks(pass, spacing, size, &mut budget) {
-                let w = plane.to_world(q);
-                if pts.last().is_none_or(|l| (0..3).any(|i| (l[i] - w[i]).abs() > 1e-6)) {
-                    pts.push(w);
-                }
-            }
-            // sketch.line3d takes at most 500 points: draw long passes in
-            // chunks that share their joining point.
-            for chunk in chunks_sharing_ends(&pts, 500) {
-                run("sketch.line3d", json!({ "points": chunk }))?;
-                lines += chunk.len() - 1;
-            }
+    let passes: Vec<Vec<[f64; 3]>> = ops
+        .iter()
+        .flat_map(|op| {
+            let size = (op.tool.diameter * 0.5).clamp(1.5, 5.0);
+            op.passes.iter().map(move |pass| (pass, size))
+        })
+        .map(|(pass, size)| carvepath_engine::ops::with_direction_ticks(pass, spacing, size, &mut budget))
+        .collect();
+    // The whole toolpath as the tool goes: passes joined by the moves between them, up to the
+    // clearance height (Z1) and across, so the order and the travel show.
+    let safe_z = read_setup()?.machine.unwrap_or_default().safe_z;
+    // Distinct consecutive points only (a 3D line needs length).
+    let mut pts: Vec<[f64; 3]> = Vec::new();
+    for q in carvepath_engine::ops::joined_by_travel(&passes, safe_z) {
+        let w = plane.to_world(q);
+        if pts.last().is_none_or(|l| (0..3).any(|i| (l[i] - w[i]).abs() > 1e-6)) {
+            pts.push(w);
+        }
+    }
+    // sketch.line3d takes at most 500 points: draw it in chunks that share their joining point.
+    if pts.len() >= 2 {
+        for chunk in chunks_sharing_ends(&pts, 500) {
+            run("sketch.line3d", json!({ "points": chunk }))?;
+            lines += chunk.len() - 1;
         }
     }
     run("sketch.finish", json!({}))?;

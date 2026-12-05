@@ -15,6 +15,9 @@ from this repository and released together.
 - A toolpath's time in the panel is worked out when it is made; run it again after changing the
   Machine Setup's spindle wait. For toolpaths made before this release, the ribbon's
   **Toolpaths** button works their times out (without changing the design).
+- A toolpath's drawing now shows the moves between its passes: up to the clearance height (Z1),
+  across and down, so a toolpath cutting many shapes shows the order they are cut in and the
+  travel between them. Toolpaths made before keep their old drawing until they are run again.
 
 ## 0.2.0: G-code for more controllers
 

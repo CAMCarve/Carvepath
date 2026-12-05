@@ -600,3 +600,25 @@ fn a_pocket_never_links_across_an_island() {
     }
     }
 }
+
+#[test]
+fn passes_are_joined_by_the_moves_between_them() {
+    use carvepath_engine::ops::joined_by_travel;
+    let a = vec![[0.0, 0.0, -1.0], [10.0, 0.0, -1.0]];
+    let b = vec![[10.0, 0.0, -2.0], [0.0, 0.0, -2.0]];
+    let c = vec![[0.0, 0.0, -2.0], [0.0, 5.0, -2.0]];
+    let far = vec![[50.0, 50.0, -1.0], [60.0, 50.0, -1.0]];
+    let line = joined_by_travel(&[a, b, c, Vec::new(), far], 5.0);
+    assert_eq!(
+        line,
+        vec![
+            [0.0, 0.0, -1.0], [10.0, 0.0, -1.0],
+            // Up to Z1 and down again, over the same spot.
+            [10.0, 0.0, 5.0], [10.0, 0.0, 5.0], [10.0, 0.0, -2.0], [0.0, 0.0, -2.0],
+            // Starts where the last ended: no move.
+            [0.0, 0.0, -2.0], [0.0, 5.0, -2.0],
+            // Up, across at Z1, down.
+            [0.0, 5.0, 5.0], [50.0, 50.0, 5.0], [50.0, 50.0, -1.0], [60.0, 50.0, -1.0],
+        ]
+    );
+}
