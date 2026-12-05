@@ -203,6 +203,25 @@ impl Heightmap {
         self.z.iter().copied().fold(f64::MAX, f64::min)
     }
 
+    /// The map grown by a border at least `margin` mm wide on every side, at the floor height.
+    /// A body's map ends at the body's box, so without one the tool's centre never leaves the
+    /// box and its far side can't come down beside the body: a band as wide as the tool's
+    /// radius is left standing round the body's sides.
+    pub fn with_border(&self, margin: f64) -> Heightmap {
+        let k = (margin.max(0.0) / self.d).ceil() as usize;
+        if k == 0 {
+            return self.clone();
+        }
+        let (nx, ny) = (self.nx + 2 * k, self.ny + 2 * k);
+        let mut z = vec![self.floor; nx * ny];
+        for (j, row) in self.z.chunks(self.nx).enumerate() {
+            let at = (j + k) * nx + k;
+            z[at..at + self.nx].copy_from_slice(row);
+        }
+        let shift = k as f64 * self.d;
+        Heightmap { nx, ny, x0: self.x0 - shift, y0: self.y0 - shift, d: self.d, floor: self.floor, z }
+    }
+
     /// Where the tool's tip may go: at each grid point, the lowest tip height
     /// at which the tool (grown by `allowance`) doesn't cut into the surface.
     pub fn compensate(&self, tool: &Tool, allowance: f64) -> Heightmap {

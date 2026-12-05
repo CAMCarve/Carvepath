@@ -385,9 +385,13 @@ pub fn compute(def: &ToolpathDef, sketch: &Sketch) -> Result<Vec<Operation>, Err
 
 /// Compute a 3D toolpath from its model's height map (machine coordinates).
 pub fn compute_relief(def: &ToolpathDef, hm: &crate::relief::Heightmap) -> Result<Vec<Operation>, Error> {
+    // The tool runs past the body's box, so its edge comes down beside the body and cuts the
+    // body's sides to the floor. Its reach (radius and allowance) only touches the body's edge;
+    // another radius gives roughing a band of floor wide enough to clear round it.
+    let border = |tool: &crate::ops::Tool, allowance: f64| hm.with_border(tool.diameter + allowance.max(0.0) + 2.0 * hm.d);
     let mut op = match &def.kind {
-        Kind::Roughing3d(p) => crate::relief::roughing(hm, p),
-        Kind::Finishing3d(p) => crate::relief::finishing(hm, p),
+        Kind::Roughing3d(p) => crate::relief::roughing(&border(&p.tool, p.allowance), p),
+        Kind::Finishing3d(p) => crate::relief::finishing(&border(&p.tool, p.allowance), p),
         _ => return err(format!("{} is not a 3D toolpath", def.name)),
     }
     .map_err(|e| Error(format!("{}: {}", def.name, e.0)))?;

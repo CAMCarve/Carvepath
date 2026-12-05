@@ -303,3 +303,51 @@ fn height_maps_survive_encoding() {
     // Newest first; as many as fit the budget (two of these 240 KB maps).
     assert_eq!(keys, vec!["k5"]); // newest only: the budget holds one big map
 }
+
+/// A block that fills its map, as a body's map does (the map ends at the body's box): top at
+/// -2 over 20 x 20 mm, sides dropping to the floor at -8 just outside the map.
+fn block_filling_its_map() -> Heightmap {
+    Heightmap { nx: 201, ny: 201, x0: 0.0, y0: 0.0, d: 0.1, floor: -8.0, z: vec![-2.0; 201 * 201] }
+}
+
+fn def_for(kind: carvepath_engine::job::Kind) -> carvepath_engine::job::ToolpathDef {
+    carvepath_engine::job::ToolpathDef { name: "3D".into(), sketch: "Relief".into(), profiles: vec![], curves: vec![], drawn: None, form: None, kind }
+}
+
+/// Where the tool's centre goes while cutting, and the deepest cut with the centre just past
+/// `band` mm (the tool's reach) outside the map, where the tool no longer touches the block.
+fn reach(op: &carvepath_engine::ops::Operation, band: f64) -> ([f64; 4], f64) {
+    let mut b = [f64::MAX, f64::MIN, f64::MAX, f64::MIN];
+    let mut outside = 0.0_f64;
+    for m in op.passes.iter().flat_map(|p| p.moves.iter()).filter(|m| !m.rapid && m.to[2] < 0.0) {
+        let [x, y, z] = m.to;
+        b = [b[0].min(x), b[1].max(x), b[2].min(y), b[3].max(y)];
+        if (-(band + 1.0)..-(band + 1e-6)).contains(&x) && (0.0..=20.0).contains(&y) {
+            outside = outside.min(z);
+        }
+    }
+    (b, outside)
+}
+
+#[test]
+fn a_bodys_sides_are_cut_down_to_the_floor_all_round() {
+    use carvepath_engine::job::{compute_relief, Kind};
+    let hm = block_filling_its_map();
+    let finish = FinishParams { tool: Tool { kind: ToolKind::BallNose, diameter: 3.175, stepover: 0.1, ..Tool::default() }, ..Default::default() };
+    let rough = RoughParams { tool: Tool { diameter: 6.35, pass_depth: 3.0, stepover: 0.4, ..Tool::default() }, allowance: 0.3, ..Default::default() };
+    for (kind, r, depth) in [(Kind::Finishing3d(finish.clone()), 1.5875, -8.0), (Kind::Roughing3d(rough.clone()), 3.175 + 0.3, -7.7)] {
+        let op = compute_relief(&def_for(kind), &hm).unwrap().remove(0);
+        let ([x0, x1, y0, y1], outside) = reach(&op, r);
+        // The centre goes at least a tool radius (and the allowance) past the box on every side.
+        for (got, want) in [(x0, -r), (-x1, -20.0 - r), (y0, -r), (-y1, -20.0 - r)] {
+            assert!(got <= want + 1e-9, "{}: reaches {got}, needs {want}", op.name);
+        }
+        // Beside the block the tool comes down to the floor (plus the allowance), so its side is cut.
+        assert!((outside - depth).abs() < 1e-6, "{}: deepest beside the block {outside}", op.name);
+        // And it never cuts into the block: over the block's middle it stays on the top (plus the allowance).
+        let top = depth + 6.0;
+        for m in op.passes.iter().flat_map(|p| p.moves.iter()).filter(|m| (5.0..=15.0).contains(&m.to[0]) && (5.0..=15.0).contains(&m.to[1])) {
+            assert!(m.to[2] >= top - 1e-6, "{}: into the block at {:?}", op.name, m.to);
+        }
+    }
+}
