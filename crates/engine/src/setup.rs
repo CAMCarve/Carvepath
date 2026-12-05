@@ -523,6 +523,15 @@ pub struct Syntax {
 }
 
 impl Syntax {
+    /// The line that waits `s` seconds, with `places` decimals where it is written in seconds.
+    pub fn dwell_code(&self, s: f64, places: usize) -> String {
+        match self.dwell {
+            Dwell::PSeconds => format!("G4 P{s:.places$}"),
+            Dwell::PMillis => format!("G4 P{:.0}", s * 1000.0),
+            Dwell::SSeconds => format!("G4 S{s:.places$}"),
+        }
+    }
+
     /// GRBL, as Carvepath has always written it. Buildbotics and LinuxCNC read it too.
     pub const GRBL: Syntax = Syntax {
         comment: Comment::Paren,

@@ -746,8 +746,8 @@ fn job_setup_fields(s: &setup::Setup, values: &Value) -> Value {
 fn dialect_hint(d: setup::Dialect) -> &'static str {
     match d {
         setup::Dialect::Grbl => "What Carvepath has always written; tested on a Buildbotics controller",
-        setup::Dialect::Mach => "Dwells (G4 P) are in seconds: Mach's and UCCNC's General Config must read them so. T.. M6 is followed by G43 H..",
-        setup::Dialect::Masso => "Dwells (G04 P) in milliseconds; with T.. M6, Masso measures each tool",
+        setup::Dialect::Mach => "T.. M6 is followed by G43 H... Waits are written as G4 P in seconds, so set Mach's or UCCNC's General Config to read dwells in seconds",
+        setup::Dialect::Masso => "With T.. M6, Masso measures each tool. Waits are written as G4 P in milliseconds, converted from the seconds you type",
         setup::Dialect::LinuxCnc => "T.. M6 is followed by G43 H.., the tool table's length",
         setup::Dialect::Marlin => "No tool changer (M6): tool changes pause. Arcs need ARC_SUPPORT, and M3 the spindle feature",
     }
@@ -769,6 +769,10 @@ fn machine_setup_fields(s: &setup::Setup, values: &Value) -> Value {
     // The controller chosen in the form, else the saved one.
     let dialect = values.get("post").and_then(|v| serde_json::from_value::<setup::Dialect>(v.clone()).ok()).unwrap_or(m.dialect);
     o["post"] = json!({ "default": word(m.dialect), "hint": dialect_hint(dialect) });
+    // The wait is typed in seconds whatever the controller: show how it will be written.
+    let wait = values.get("spindle_delay_s").and_then(|v| v.as_f64().or_else(|| v.as_str().and_then(|t| t.trim().parse().ok()))).unwrap_or(m.spindle_delay_s);
+    let unit = if dialect.syntax().dwell == setup::Dwell::PMillis { "milliseconds" } else { "seconds" };
+    o["spindle_delay_s"]["hint"] = json!(format!("Written as {} ({unit}, for {})", dialect.syntax().dwell_code(wait, 1), dialect.name()));
     if !dialect.syntax().m6 {
         o["tool_change"] = json!({ "default": "pause", "choices": ["pause"] });
     }

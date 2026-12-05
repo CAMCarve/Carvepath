@@ -207,7 +207,7 @@ Machine Setup › Controller picks the G-code's dialect:
 | --- | --- | --- |
 | GRBL, grblHAL, FluidNC, Buildbotics | `.nc` | The default, and what earlier versions wrote |
 | Mach3, Mach4, UCCNC | `.tap` | `G43 H..` after `T.. M6`. Dwells (`G4 P`) are in seconds, so set the General Config to read them in seconds |
-| Masso | `.nc` | Dwells in milliseconds; `T.. M6` lets Masso measure the tool |
+| Masso | `.nc` | Dwells written in milliseconds (the Wait is still typed in seconds); `T.. M6` lets Masso measure the tool |
 | LinuxCNC | `.ngc` | `G43 H..` after `T.. M6`; ends with `M2` |
 | Marlin (MPCNC, LowRider) | `.gcode` | `;` comments, one command a line, `M117` messages, no `M6` (tool changes pause) and no `M30`. Arcs need Marlin's `ARC_SUPPORT`, and `M3` its spindle feature |
 

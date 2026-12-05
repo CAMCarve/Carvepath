@@ -1109,12 +1109,8 @@ impl Out<'_> {
     }
     /// Wait `s` seconds, written with `places` decimals.
     fn dwell(&mut self, s: f64, places: usize) {
-        use crate::setup::Dwell;
-        match self.syntax.dwell {
-            Dwell::PSeconds => self.line(&format!("G4 P{s:.places$}")),
-            Dwell::PMillis => self.line(&format!("G4 P{:.0}", s * 1000.0)),
-            Dwell::SSeconds => self.line(&format!("G4 S{s:.places$}")),
-        }
+        let code = self.syntax.dwell_code(s, places);
+        self.line(&code);
     }
 }
 
