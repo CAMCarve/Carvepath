@@ -1919,6 +1919,21 @@
         "model_group": false
       },
       {
+        "name": "toolpath-redraw",
+        "kind": "command",
+        "effect": "edit",
+        "slots": [],
+        "dialog_hook": false,
+        "input_schema": {
+          "x-solidcraft-preview": false,
+          "type": "object",
+          "properties": {},
+          "description": "Make the picked toolpath again from its settings and the design as it is now, and redraw it with the moves between its passes",
+          "additionalProperties": true
+        },
+        "model_group": false
+      },
+      {
         "name": "toolpaths-manage",
         "kind": "command",
         "effect": "edit",

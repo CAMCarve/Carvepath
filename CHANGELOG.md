@@ -4,6 +4,12 @@ Carvepath is released as two SolidCraft plugins, each from its own repository: *
 (`CAMCarve/Carvepath`) and **Export G-code** (`CAMCarve/carvepath-exporter`). Both are built
 from this repository and released together.
 
+## Unreleased
+
+- New: **Redraw** in the Toolpaths panel makes the picked toolpath again from its settings and
+  redraws it, with the moves between passes and its time. Use it on toolpaths made before 0.2.1
+  (Edit then OK does nothing when no value changed).
+
 ## 0.2.1: cut time estimates and travel moves
 
 - New: each G-code file says how long it takes under its title ("Estimated 2 min 07 s cut

@@ -828,6 +828,23 @@ impl exports::craft::plugin::dialog_provider::Guest for Plugin {
     }
 }
 
+/// A toolpath form applied, as its dialog's OK does (and the Toolpaths panel's Redraw, with the
+/// form a toolpath was made with): read in the job's units, kept with the toolpath, saved.
+fn apply_toolpath_form(t: &Toolpath, mut p: Value) -> Result<Value, PluginError> {
+    // Toolpath forms are always in the job's units.
+    if let Some(j) = read_setup()?.job {
+        p["units"] = json!(word(j.units));
+    } else if text(&p, "units").is_none() {
+        p["units"] = json!("mm");
+    }
+    // The form as filled in, with the units it was read in, kept with the toolpath so
+    // Edit can reopen it (in the job's units then).
+    let filled = json!({ "entry": t.entry, "params": p.clone() });
+    // Lengths and feeds in inches become mm; the rest of the plugin works in mm.
+    form::to_mm(t.entry, &mut p);
+    save(t, &p, &filled)
+}
+
 /// Make or replace a toolpath from its form. `form`: the form as filled in, kept with the
 /// toolpath for Edit.
 fn save(t: &Toolpath, p: &Value, form: &Value) -> Result<Value, PluginError> {
@@ -842,7 +859,7 @@ fn save(t: &Toolpath, p: &Value, form: &Value) -> Result<Value, PluginError> {
 impl exports::craft::plugin::entry::Guest for Plugin {
     fn execute(entry: String, params: String) -> Result<String, PluginError> {
         begin_run();
-        let mut p: Value = if params.trim().is_empty() {
+        let p: Value = if params.trim().is_empty() {
             json!({})
         } else {
             serde_json::from_str(&params).map_err(|e| bad("params", format!("not JSON: {e}")))?
@@ -851,18 +868,7 @@ impl exports::craft::plugin::entry::Guest for Plugin {
             return Err(bad("params", "must be a JSON object"));
         }
         if let Some(t) = form::toolpath(&entry) {
-            // Toolpath forms are always in the job's units.
-            if let Some(j) = read_setup()?.job {
-                p["units"] = json!(word(j.units));
-            } else if text(&p, "units").is_none() {
-                p["units"] = json!("mm");
-            }
-            // The form as filled in, with the units it was read in, kept with the toolpath so
-            // Edit can reopen it (in the job's units then).
-            let filled = json!({ "entry": entry, "params": p.clone() });
-            // Lengths and feeds in inches become mm; the rest of the plugin works in mm.
-            form::to_mm(t.entry, &mut p);
-            let out = save(t, &p, &filled)?;
+            let out = apply_toolpath_form(t, p)?;
             // Whatever changed the toolpaths or the setup shows in the Toolpaths panel.
             toolpaths_panel::refresh_quietly();
             if !in_preview() {
@@ -877,6 +883,7 @@ impl exports::craft::plugin::entry::Guest for Plugin {
             "toolpaths" => toolpaths_panel::open()?,
             "toolpath-up" | "toolpath-down" | "toolpath-delete" => toolpaths_panel::action(&entry)?,
             "toolpath-edit" => toolpaths_panel::edit(&p)?,
+            "toolpath-redraw" => toolpaths_panel::redraw()?,
             "job-setup" => job_setup(&p)?,
             // Setup › Tool Database loads a tool database for the design and shows the panel.
             tooldb::LOAD_FORM => tooldb::load(&p)?,

@@ -143,6 +143,11 @@
          "entry": "toolpath-edit"
         },
         {
+         "label": "Redraw",
+         "icon": null,
+         "entry": "toolpath-redraw"
+        },
+        {
          "label": "Move up",
          "icon": null,
          "entry": "toolpath-up"

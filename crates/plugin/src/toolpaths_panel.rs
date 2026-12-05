@@ -201,6 +201,42 @@ pub fn action(entry: &str) -> Result<Value, PluginError> {
     Ok(json!({ "note": note }))
 }
 
+/// Redraw: make the picked toolpath again from the form it was made with, as Edit then OK would
+/// (OK runs nothing when no value changed), so its drawing, time and cut follow the design as it
+/// is now. Its drawing is turned on.
+pub fn redraw() -> Result<Value, PluginError> {
+    if crate::in_preview() {
+        return Ok(json!({ "note": "redraws the toolpath picked in the Toolpaths panel" }));
+    }
+    let job = crate::read_job()?;
+    let Some(name) = selected().filter(|s| job.toolpaths.iter().any(|t| &t.name == s)) else {
+        return Err(crate::bad("toolpath", "pick a toolpath in the Toolpaths list first"));
+    };
+    let Some(t) = job.toolpaths.iter().find(|t| t.name == name) else {
+        return Err(crate::bad("toolpath", format!("no toolpath called '{name}'")));
+    };
+    let form = t.form.as_ref();
+    let (Some(entry), Some(params)) = (form.and_then(|f| f["entry"].as_str()), form.map(|f| &f["params"])) else {
+        return Err(crate::bad(
+            "toolpath",
+            format!("{name} was made before Carvepath kept toolpath settings, so it can't be redrawn: make it again with the same name to replace it"),
+        ));
+    };
+    let Some(tp) = crate::form::toolpath(entry) else {
+        return Err(crate::bad("toolpath", format!("{name}: unknown toolpath type {entry}")));
+    };
+    // In the job's units now, as Edit reopens it.
+    let mut params = params.clone();
+    let units = crate::read_setup()?.job.map_or(setup::JobUnits::Mm, |j| j.units);
+    crate::form::in_units(entry, &mut params, units);
+    params["preview"] = json!(true);
+    params["name"] = json!(name);
+    let out = crate::apply_toolpath_form(tp, params)?;
+    refresh()?;
+    ui::show_panel(PANEL, true)?;
+    Ok(json!({ "redrawn": name, "preview": out["preview"] }))
+}
+
 /// Reopen a toolpath's form filled in as it was made; Apply replaces the toolpath. The toolpath is
 /// the double-clicked row, else the one picked in the list.
 pub fn edit(p: &Value) -> Result<Value, PluginError> {
