@@ -742,19 +742,37 @@ fn job_setup_fields(s: &setup::Setup, values: &Value) -> Value {
     o
 }
 
-fn machine_setup_fields(s: &setup::Setup) -> Value {
+/// What to know about each controller's G-code, shown under the Controller field.
+fn dialect_hint(d: setup::Dialect) -> &'static str {
+    match d {
+        setup::Dialect::Grbl => "What Carvepath has always written; tested on a Buildbotics controller",
+        setup::Dialect::Mach => "Dwells (G4 P) are in seconds: Mach's and UCCNC's General Config must read them so. T.. M6 is followed by G43 H..",
+        setup::Dialect::Masso => "Dwells (G04 P) in milliseconds; with T.. M6, Masso measures each tool",
+        setup::Dialect::LinuxCnc => "T.. M6 is followed by G43 H.., the tool table's length",
+        setup::Dialect::Marlin => "No tool changer (M6): tool changes pause. Arcs need ARC_SUPPORT, and M3 the spindle feature",
+    }
+}
+
+fn machine_setup_fields(s: &setup::Setup, values: &Value) -> Value {
     let d = |v: Value| json!({ "default": v });
     let j = s.job.unwrap_or_default();
     let m = s.machine.unwrap_or_default();
     let k = j.units.mm();
     let l = |v: f64| d(json!((v / k * 10000.0).round() / 10000.0));
     // The job's units, for the lengths; set in the Job Setup, so not shown here.
-    json!({
+    let mut o = json!({
         "units": { "default": word(j.units), "value": word(j.units), "visible": false },
         "safe_z": l(m.safe_z), "plunge_gap": l(m.plunge_gap.unwrap_or(m.safe_z.min(2.0))),
         "home_x": l(m.home_x), "home_y": l(m.home_y), "home_z": l(m.home_z), "return_home": d(json!(m.return_home)),
         "output_units": d(json!(word(m.units))), "tool_change": d(json!(word(m.tool_change))), "spindle_delay_s": d(json!(m.spindle_delay_s)), "spindle_start": d(json!(word(m.spindle_start()))),
-    })
+    });
+    // The controller chosen in the form, else the saved one.
+    let dialect = values.get("post").and_then(|v| serde_json::from_value::<setup::Dialect>(v.clone()).ok()).unwrap_or(m.dialect);
+    o["post"] = json!({ "default": word(m.dialect), "hint": dialect_hint(dialect) });
+    if !dialect.syntax().m6 {
+        o["tool_change"] = json!({ "default": "pause", "choices": ["pause"] });
+    }
+    o
 }
 
 /// A toolpath form's values: in the Job Setup's units (not a choice of its own), with its lengths'
@@ -786,7 +804,7 @@ impl exports::craft::plugin::dialog_provider::Guest for Plugin {
         let s = read_setup()?;
         let out = match (entry.as_str(), form::toolpath(&entry)) {
             ("job-setup", _) => job_setup_fields(&s, &values),
-            ("material-setup", _) => machine_setup_fields(&s),
+            ("material-setup", _) => machine_setup_fields(&s, &values),
             (tooldb::EDIT_FORM, _) => tooldb::editor_hook(&values),
             (tooldb::LOAD_FORM, _) => tooldb::load_hook(&s, &values),
             (_, Some(t)) => toolpath_fields(t, &s, &values),

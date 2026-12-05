@@ -320,7 +320,7 @@
         "input_schema": {
           "x-solidcraft-preview": false,
           "type": "object",
-          "description": "Set the safe heights, the home position, G-code units and how the spindle starts and tools are changed.",
+          "description": "Set the safe heights, the home position, the controller the G-code is for, its units and how the spindle starts and tools are changed.",
           "x-solidcraft-field-order": "declared",
           "x-solidcraft-icon": "icons/material-setup.svg",
           "properties": {
@@ -382,6 +382,35 @@
               "default": true,
               "description": "Finish the program at the home position"
             },
+            "post": {
+              "type": "string",
+              "title": "Controller",
+              "default": "grbl",
+              "oneOf": [
+                {
+                  "const": "grbl",
+                  "title": "GRBL, grblHAL, FluidNC, Buildbotics (.nc)"
+                },
+                {
+                  "const": "mach",
+                  "title": "Mach3, Mach4, UCCNC (.tap)"
+                },
+                {
+                  "const": "masso",
+                  "title": "Masso (.nc)"
+                },
+                {
+                  "const": "linux_cnc",
+                  "title": "LinuxCNC (.ngc)"
+                },
+                {
+                  "const": "marlin",
+                  "title": "Marlin: MPCNC, LowRider (.gcode)"
+                }
+              ],
+              "description": "The controller the G-code is written for: its comments, pauses, dwells, tool changes and file extension",
+              "x-solidcraft-section": "Post Processor"
+            },
             "output_units": {
               "type": "string",
               "title": "G-code units",
@@ -396,8 +425,7 @@
                   "title": "Inches (G20)"
                 }
               ],
-              "description": "Units the G-code is written in; the Job Setup's units are what you type sizes in",
-              "x-solidcraft-section": "Post Processor"
+              "description": "Units the G-code is written in; the Job Setup's units are what you type sizes in"
             },
             "tool_change": {
               "type": "string",

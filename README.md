@@ -201,7 +201,21 @@ what is written. A double-sided job gets a set of files for each side (`side 1 -
 the post come from the Job and Machine Setup and each toolpath; a design with no toolpaths can't
 be exported.
 
-The G-code is for GRBL and LinuxCNC style controllers, in millimetres or inches (Machine Setup),
+Machine Setup › Controller picks the G-code's dialect:
+
+| Controller | Files | What differs |
+| --- | --- | --- |
+| GRBL, grblHAL, FluidNC, Buildbotics | `.nc` | The default, and what earlier versions wrote |
+| Mach3, Mach4, UCCNC | `.tap` | `G43 H..` after `T.. M6`. Dwells (`G4 P`) are in seconds, so set the General Config to read them in seconds |
+| Masso | `.nc` | Dwells in milliseconds; `T.. M6` lets Masso measure the tool |
+| LinuxCNC | `.ngc` | `G43 H..` after `T.. M6`; ends with `M2` |
+| Marlin (MPCNC, LowRider) | `.gcode` | `;` comments, one command a line, `M117` messages, no `M6` (tool changes pause) and no `M30`. Arcs need Marlin's `ARC_SUPPORT`, and `M3` its spindle feature |
+
+Only GRBL output has been run on a machine (a Onefinity with the Buildbotics controller). The
+others follow each controller's documentation: check a program in the air before cutting, and
+please report what you find.
+
+The G-code is in millimetres or inches (Machine Setup),
 with Z0 on the material's top or the machine bed (Job Setup). Curves such as rounded profile
 corners are written as arcs (G2/G3, helical when the tool ramps down), not as many short lines.
 After each spindle start the program pauses (M0) with a message until you press Continue, since the

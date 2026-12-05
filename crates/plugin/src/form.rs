@@ -494,6 +494,7 @@ pub fn machine_setup_from_form(p: &Value, job: &setup::JobSetup, base: &setup::M
         tool_change: choice(p, "tool_change", &word(base.tool_change), "pause, m6")?,
         spindle_delay_s: num(p, "spindle_delay_s", base.spindle_delay_s)?,
         spindle_start: Some(choice(p, "spindle_start", &word(base.spindle_start()), "pause, wait, none")?),
+        dialect: choice(p, "post", &word(base.dialect), "grbl, mach, masso, linux_cnc, marlin")?,
         ..*base
     };
     m.check().map_err(|e| bad("machine", e))?;
@@ -610,5 +611,24 @@ mod tests {
         let mut r = json!({ "depth": 6.0 });
         in_units("drill", &mut r, In);
         assert_eq!(r, json!({ "units": "in", "depth": 6.0 }), "no units kept: taken as the job's");
+    }
+
+    #[test]
+    fn machine_setup_reads_the_controller_and_refuses_m6_on_marlin() {
+        let job = setup::JobSetup::default();
+        let base = setup::MachineSetup::default();
+        assert_eq!(machine_setup_from_form(&json!({}), &job, &base).unwrap().dialect, setup::Dialect::Grbl, "unset: the saved one");
+        // Every controller the form offers is one the engine knows.
+        let manifest: Value = serde_json::from_str(include_str!("../../../packaging/plugin/plugin.json")).unwrap();
+        let entries = manifest["runtime"]["entries"].as_array().unwrap();
+        let form = entries.iter().find(|c| c["name"] == "material-setup").unwrap();
+        let offered: Vec<&str> = form["input_schema"]["properties"]["post"]["oneOf"].as_array().unwrap().iter().map(|o| o["const"].as_str().unwrap()).collect();
+        assert_eq!(offered.len(), setup::Dialect::ALL.len());
+        for (c, d) in offered.iter().zip(setup::Dialect::ALL) {
+            assert_eq!(*c, word(d));
+            let tool_change = if d.syntax().m6 { "m6" } else { "pause" };
+            assert_eq!(machine_setup_from_form(&json!({ "post": c, "tool_change": tool_change }), &job, &base).unwrap().dialect, d);
+        }
+        assert!(machine_setup_from_form(&json!({ "post": "marlin", "tool_change": "m6" }), &job, &base).is_err());
     }
 }

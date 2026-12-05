@@ -149,12 +149,8 @@ fn program(ops: &[Operation], warnings: &[String], title: &str, setup: &Setup, s
     // Without a Machine Setup: 5 mm clearance, as a new Machine Setup starts with.
     let safe_z = carvepath_engine::setup::MachineSetup::default().safe_z;
     let post = carvepath_engine::setup::Post::for_side(setup, safe_z, side);
-    let mut out = String::new();
-    for w in warnings {
-        out.push_str(&format!("( WARNING: {} )\n", w.replace(['(', ')'], "")));
-    }
-    out.push_str(&carvepath_engine::ops::job_gcode_post(ops, title, &post, only));
-    out
+    let notes: Vec<String> = warnings.iter().map(|w| format!("WARNING: {w}")).collect();
+    carvepath_engine::ops::job_gcode_notes(ops, title, &post, only, &notes)
 }
 
 /// How an export splits the toolpaths into files.
@@ -181,8 +177,9 @@ fn split_of(options: &Value) -> Result<Split, PluginError> {
 /// operations in it, by index. `ops` holds each
 /// operation's toolpath and tool, in cutting order. Names sort in running order when `numbered`
 /// (and a side has more than one file), start "side 2 - " on a double-sided job's second side,
-/// and repeat only with " (2)" after them (a toolpath can use two tools).
-fn file_plan(ops: &[(&str, String)], split: Split, job_name: &str, numbered: bool, side: Option<Side>) -> Vec<(String, String, Vec<usize>)> {
+/// and repeat only with " (2)" after them (a toolpath can use two tools). They end in `.extension`,
+/// the controller's.
+fn file_plan(ops: &[(&str, String)], split: Split, job_name: &str, numbered: bool, side: Option<Side>, extension: &str) -> Vec<(String, String, Vec<usize>)> {
     // Runs of operations that share a file, in cutting order.
     let mut runs: Vec<Vec<usize>> = Vec::new();
     for (i, (toolpath, tool)) in ops.iter().enumerate() {
@@ -222,10 +219,10 @@ fn file_plan(ops: &[(&str, String)], split: Split, job_name: &str, numbered: boo
         };
         let number = if numbered { format!("{:0width$} ", k + 1) } else { String::new() };
         let stem = format!("{prefix}{number}{}", file_safe(&base));
-        let mut name = format!("{stem}.nc");
+        let mut name = format!("{stem}.{extension}");
         let mut again = 2;
         while taken.iter().any(|t| t.eq_ignore_ascii_case(&name)) {
-            name = format!("{stem} ({again}).nc");
+            name = format!("{stem} ({again}).{extension}");
             again += 1;
         }
         taken.push(name.clone());
@@ -250,11 +247,12 @@ fn export_files(st: &Stored, options: &Value) -> Result<Vec<(String, String)>, P
     let (all, _) = job_ops(st, options)?;
     let double = setup.job.is_some_and(|j| j.double_sided());
     let sides: &[Side] = if double { &[Side::One, Side::Two] } else { &[Side::One] };
+    let extension = setup.machine.unwrap_or_default().dialect.syntax().extension;
     let mut files = Vec::new();
     for &side in sides {
         let (ops, names, warnings) = side_ops(&all, side, setup);
         let keyed: Vec<(&str, String)> = ops.iter().zip(&names).map(|(o, n)| (n.as_str(), o.tool.name())).collect();
-        let plan = file_plan(&keyed, split, &job_name, numbered && split != Split::Job, double.then_some(side));
+        let plan = file_plan(&keyed, split, &job_name, numbered && split != Split::Job, double.then_some(side), extension);
         let count = plan.len();
         for (k, (name, holds, run)) in plan.into_iter().enumerate() {
             let part: Vec<Operation> = run.iter().filter_map(|&i| ops.get(i).cloned()).collect();
@@ -356,7 +354,7 @@ mod tests {
 
     fn plan(ops: &[(&str, &str)], split: Split, numbered: bool, side: Option<Side>) -> Vec<(String, String, Vec<usize>)> {
         let keyed: Vec<(&str, String)> = ops.iter().map(|(n, t)| (*n, t.to_string())).collect();
-        file_plan(&keyed, split, "Sign", numbered, side)
+        file_plan(&keyed, split, "Sign", numbered, side, "nc")
     }
     fn names(p: &[(String, String, Vec<usize>)]) -> Vec<&str> {
         p.iter().map(|(n, _, _)| n.as_str()).collect()
@@ -390,6 +388,15 @@ mod tests {
         assert_eq!(p[0].2, [0, 1, 2, 3]);
         assert_eq!(names(&plan(JOB, Split::Toolpath, true, Some(Side::Two)))[0], "side 2 - 1 Profile 1.nc");
         assert!(plan(&[], Split::Toolpath, true, None).is_empty());
+    }
+
+    #[test]
+    fn files_take_the_controller_s_extension() {
+        let keyed: Vec<(&str, String)> = JOB.iter().map(|(n, t)| (*n, t.to_string())).collect();
+        let p = file_plan(&keyed[..2], Split::Toolpath, "Sign", true, None, "tap");
+        assert_eq!(names(&p), ["1 Profile 1.tap", "2 Pocket 1.tap"]);
+        let again = file_plan(&keyed[2..], Split::Tool, "Sign", false, None, "gcode");
+        assert_eq!(names(&again), ["V-carve 1.gcode", "V-carve 1 (2).gcode"]);
     }
 
     #[test]

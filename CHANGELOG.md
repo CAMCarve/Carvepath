@@ -4,6 +4,15 @@ Carvepath is released as two SolidCraft plugins, each from its own repository: *
 (`CAMCarve/Carvepath`) and **Export G-code** (`CAMCarve/carvepath-exporter`). Both are built
 from this repository and released together.
 
+## Unreleased
+
+- New: Machine Setup › Controller writes G-code for GRBL (as before), Mach3/Mach4/UCCNC,
+  Masso, LinuxCNC or Marlin, with each one's comments, pauses, dwells, tool changes and file
+  extension. Only GRBL has been tested on a machine so far; see the README.
+- Fixed: brackets in tool and design names ("60deg V-bit (0.2 mm flat tip)") were written inside
+  G-code comments, where GRBL, which has no nested comments, would read the rest of the line as
+  code. They are now left out of comments.
+
 ## 0.1.5: 3D toolpaths cut the body's sides
 
 - Fixed: 3D Roughing and 3D Finishing from a body stopped at the body's box, so the tool never
