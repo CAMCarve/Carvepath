@@ -67,7 +67,14 @@ fn programs() -> Vec<(&'static str, String)> {
     let m6_wait = MachineSetup { tool_change: ToolChange::M6, spindle_start: Some(SpindleStart::Wait), spindle_delay_s: 2.5, ..MachineSetup::default() };
     let numbered = Syntax { comment: Comment::Semicolon, pause: Pause::M0Text, dwell: Dwell::PMillis, line_numbers: true, percent: true, end: "M2" };
     let s_dwell = Syntax { dwell: Dwell::SSeconds, ..Syntax::GRBL };
+    // Names with brackets: a design's, a toolpath's and built-in tool names ("(r1)").
+    let bracketed = vec![
+        Operation { name: "Pocket (deep)".into(), tool: Tool { kind: ToolKind::BullNose, diameter: 6.0, corner_radius: 1.0, ..Tool::default() }, ..ops[1].clone() },
+        Operation { tool: Tool { kind: ToolKind::VBit, angle_deg: 60.0, tip_diameter: 0.2, ..Tool::default() }, ..ops[3].clone() },
+    ];
+    let m6 = MachineSetup { tool_change: ToolChange::M6, ..MachineSetup::default() };
     vec![
+        ("brackets", job_gcode_post(&bracketed, "Sign (draft 2)", &post(m6, ZZero::Surface), None)),
         ("plain", job_gcode(&ops, "Golden job", 5.0, None)),
         ("no-setup", job_gcode_post(&ops, "Golden job", &Post::from_setup(&Setup::default(), 5.0), None)),
         ("m6-inch-wait", job_gcode_post(&ops, "Golden job", &post(m6_inch, ZZero::Surface), None)),
