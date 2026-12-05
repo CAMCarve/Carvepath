@@ -2,6 +2,7 @@ target/
 *.wasm
 *.zip
 *.nc
+!crates/engine/tests/data/gcode/*.nc
 dist/
 CLAUDE.md
 .DS_Store

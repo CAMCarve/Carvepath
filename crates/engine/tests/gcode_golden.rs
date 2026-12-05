@@ -1,0 +1,95 @@
+//! The G-code writer's whole output, compared with files in `tests/data/gcode/`.
+//! The job exercises every branch of `job_gcode_post`: arcs, rapids inside a pass, plunges
+//! with and without Z2, the same tool at another speed, tool changes (pause and M6, with and
+//! without a tool number), the drill dwell, home moves, inches and Z0 on the bed.
+//! After a deliberate change of output, run with `CARVEPATH_BLESS=1` to rewrite the files,
+//! and review the diff.
+
+use carvepath_engine::ops::{job_gcode, job_gcode_post, Move, Operation, Pass, Tool, ToolKind};
+use carvepath_engine::setup::{JobSetup, MachineSetup, Post, Setup, SpindleStart, ToolChange, Units, ZZero};
+
+fn cut(pts: impl IntoIterator<Item = [f64; 3]>) -> Vec<Move> {
+    pts.into_iter().map(|to| Move { to, rapid: false }).collect()
+}
+
+fn job() -> Vec<Operation> {
+    let end_mill = Tool { kind: ToolKind::EndMill, diameter: 6.0, number: Some(1), ..Tool::default() };
+    // A circle at one depth, fine enough to become arcs (G2/G3), then lines with a rapid hop and a vertical step down.
+    let circle = cut((0..=180).map(|i| {
+        let a = i as f64 / 180.0 * std::f64::consts::TAU;
+        [50.0 + 10.0 * a.cos(), 50.0 + 10.0 * a.sin(), -2.0]
+    }));
+    let mut lines = cut([[0.0, 0.0, -1.5], [20.0, 0.0, -1.5]]);
+    lines.push(Move { to: [20.0, 0.0, 1.0], rapid: true });
+    lines.push(Move { to: [20.0, 10.0, 1.0], rapid: true });
+    lines.extend(cut([[20.0, 10.0, -3.0], [0.0, 10.0, -3.0]]));
+    let profile = Operation { name: "Profile (1)".into(), tool: end_mill.clone(), passes: vec![Pass { moves: circle }, Pass { moves: lines }], dwell_s: 0.0 };
+    // The same tool at another speed, its pass starting with a rapid.
+    let mut start = vec![Move { to: [5.0, 5.0, 0.5], rapid: true }];
+    start.extend(cut([[5.0, 5.0, -1.0], [15.0, 5.0, -1.0]]));
+    let pocket = Operation { name: "Pocket 1".into(), tool: Tool { rpm: 16000.0, ..end_mill }, passes: vec![Pass { moves: start }], dwell_s: 0.0 };
+    // A drill with a dwell at the bottom of the hole.
+    let drill = Operation {
+        name: "Drill 1".into(),
+        tool: Tool { kind: ToolKind::Drill, diameter: 3.0, number: Some(3), ..Tool::default() },
+        passes: vec![Pass { moves: cut([[30.0, 30.0, -1.0], [30.0, 30.0, -4.0]]) }],
+        dwell_s: 0.5,
+    };
+    // A tool that isn't in the tool database: no number.
+    let vcarve = Operation {
+        name: "V-carve 1".into(),
+        tool: Tool { kind: ToolKind::VBit, angle_deg: 60.0, ..Tool::default() },
+        passes: vec![Pass { moves: cut([[0.0, 0.0, -0.5], [10.0, 10.0, -1.25]]) }],
+        dwell_s: 0.0,
+    };
+    vec![profile, pocket, drill, vcarve]
+}
+
+fn post(machine: MachineSetup, z_zero: ZZero) -> Post {
+    let job = JobSetup { thickness: 12.0, z_zero, ..JobSetup::default() };
+    Post::from_setup(&Setup { job: Some(job), machine: Some(machine), ..Setup::default() }, 5.0)
+}
+
+fn programs() -> Vec<(&'static str, String)> {
+    let ops = job();
+    let m6_inch = MachineSetup {
+        units: Units::Inch,
+        tool_change: ToolChange::M6,
+        plunge_gap: Some(2.0),
+        spindle_start: Some(SpindleStart::Wait),
+        spindle_delay_s: 4.0,
+        home_x: 10.0,
+        home_y: 20.0,
+        ..MachineSetup::default()
+    };
+    let pause_bed = MachineSetup { return_home: false, spindle_start: Some(SpindleStart::None), ..MachineSetup::default() };
+    vec![
+        ("plain", job_gcode(&ops, "Golden job", 5.0, None)),
+        ("no-setup", job_gcode_post(&ops, "Golden job", &Post::from_setup(&Setup::default(), 5.0), None)),
+        ("m6-inch-wait", job_gcode_post(&ops, "Golden job", &post(m6_inch, ZZero::Surface), None)),
+        ("pause-bed", job_gcode_post(&ops, "Golden job", &post(pause_bed, ZZero::Bed), None)),
+        ("no-arcs", job_gcode_post(&ops, "Golden job", &Post { arcs: false, ..Post::plain(5.0) }, None)),
+        ("only-drill", job_gcode(&ops, "Golden job", 5.0, Some("3 mm drill"))),
+    ]
+}
+
+#[test]
+fn the_writer_s_output_matches_the_golden_files() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/gcode");
+    let bless = std::env::var_os("CARVEPATH_BLESS").is_some();
+    let mut wrong = Vec::new();
+    for (name, program) in programs() {
+        let path = dir.join(format!("{name}.nc"));
+        if bless {
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(&path, &program).unwrap();
+            continue;
+        }
+        let want = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e} (run with CARVEPATH_BLESS=1)", path.display()));
+        if program != want {
+            let line = program.lines().zip(want.lines()).position(|(a, b)| a != b).unwrap_or(program.lines().count().min(want.lines().count()));
+            wrong.push(format!("{name}.nc differs from line {}", line + 1));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
+}
