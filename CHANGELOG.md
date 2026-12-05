@@ -4,6 +4,14 @@ Carvepath is released as two SolidCraft plugins, each from its own repository: *
 (`CAMCarve/Carvepath`) and **Export G-code** (`CAMCarve/carvepath-exporter`). Both are built
 from this repository and released together.
 
+## 0.1.4: arcs turn the right way
+
+- Fixed: an arc in the G-code could be written turning the wrong way (G2 for G3, or the other
+  way round), so the controller went the long way round its circle. 3D Roughing was hit most:
+  its gentle arcs became circles up to 143 mm across, cut into the work outside the toolpath.
+  The direction now comes from the way the whole arc turns about its centre. Programs made with
+  earlier versions should be exported again, above all 3D Roughing.
+
 ## 0.1.3: SolidCraft 0.55.0
 
 - Carvepath now asks for SolidCraft 0.55.0 or newer, the first release with the plugin fixes it
