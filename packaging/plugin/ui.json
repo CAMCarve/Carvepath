@@ -185,6 +185,11 @@
           "key": "depth",
           "label": "Depth",
           "unit": null
+         },
+         {
+          "key": "time",
+          "label": "Time",
+          "unit": null
          }
         ],
         "select": "single",

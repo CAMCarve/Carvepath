@@ -681,6 +681,18 @@ impl Post {
     }
 }
 
+/// How long `ops` (in design coordinates, one side's) take as a G-code file of their own, as the
+/// exporter writes it with this setup.
+pub fn estimate_ops(ops: &[Operation], setup: &Setup) -> crate::estimate::Estimate {
+    let mut placed = ops.to_vec();
+    if let Some(j) = &setup.job {
+        place(&mut placed, j);
+    }
+    let post = Post::from_setup(setup, MachineSetup::default().safe_z);
+    let program = crate::ops::job_gcode_post(&placed, "", &post, None);
+    crate::estimate::estimate(&program, &post.syntax, crate::estimate::RAPID)
+}
+
 /// How deep a height map's model goes below the material top (its deepest point), mm.
 pub fn model_depth(hm: &crate::relief::Heightmap) -> f64 {
     hm.z.iter().copied().chain(std::iter::once(hm.floor)).map(|z| -z).fold(0.0, f64::max)

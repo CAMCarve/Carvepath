@@ -40,7 +40,8 @@ fn without_a_setup_the_program_is_unchanged_but_for_the_spindle_pause() {
     let with_setup = job_gcode_post(&ops, "t", &post, None);
     let pause = "(MSG, Spindle starting at 18000 RPM: press Continue once it is up to speed)\nM0\n";
     assert!(with_setup.contains(pause), "{with_setup}");
-    assert_eq!(with_setup.replacen(pause, "", 1), job_gcode(&ops, "t", 5.0, None));
+    let no_estimate = |g: &str| g.lines().filter(|l| !l.starts_with("( Estimated ")).collect::<Vec<_>>().join("\n");
+    assert_eq!(no_estimate(&with_setup.replacen(pause, "", 1)), no_estimate(&job_gcode(&ops, "t", 5.0, None)));
 }
 
 #[test]

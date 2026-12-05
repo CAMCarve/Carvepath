@@ -47,11 +47,13 @@ pub fn refresh() -> Result<(), PluginError> {
         data.push(d(row("type"), UiValue::Text(t.kind.label().into())));
         data.push(d(row("tool"), UiValue::Text(tool_text)));
         data.push(d(row("depth"), UiValue::Text(depth)));
+        let time = job.time(&t.name).map(carvepath_engine::estimate::duration_text).unwrap_or_default();
+        data.push(d(row("time"), UiValue::Text(time)));
     }
     if job.toolpaths.is_empty() {
         data.push(d("/toolpaths/0/id".into(), UiValue::Text(format!("none#{rev}"))));
         data.push(d("/toolpaths/0/name".into(), UiValue::Text("No toolpaths yet: add one from Cut, Carve or Relief".into())));
-        for k in ["type", "tool", "depth"] {
+        for k in ["type", "tool", "depth", "time"] {
             data.push(d(format!("/toolpaths/0/{k}"), UiValue::Text(String::new())));
         }
     }

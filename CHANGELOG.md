@@ -4,6 +4,17 @@ Carvepath is released as two SolidCraft plugins, each from its own repository: *
 (`CAMCarve/Carvepath`) and **Export G-code** (`CAMCarve/carvepath-exporter`). Both are built
 from this repository and released together.
 
+## Unreleased
+
+- New: each G-code file says how long it takes under its title ("Estimated 2 min 07 s cut
+  time"), and the Toolpaths panel has a **Time** column. The estimate times cutting moves (arcs
+  included) at the tool's feed and plunge rates, and dwells as written. Moves between cuts are
+  timed at a typical hobby router's rapid speeds (500 in/min across, 118 in/min up and down).
+  It leaves out acceleration, so busy toolpaths such as V-carving run longer, and the time you
+  take at pauses and tool changes.
+- A toolpath's time in the panel is worked out when it is made; run it again after changing the
+  Machine Setup's spindle wait.
+
 ## 0.2.0: G-code for more controllers
 
 - New: Machine Setup › Controller writes G-code for GRBL (as before), Mach3/Mach4/UCCNC,

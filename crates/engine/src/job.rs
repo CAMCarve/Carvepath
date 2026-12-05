@@ -237,6 +237,10 @@ pub struct Job {
     pub version: u32,
     #[serde(default)]
     pub toolpaths: Vec<ToolpathDef>,
+    /// How long each toolpath takes, seconds, as a G-code file of its own: worked out when it was
+    /// made, with the Machine Setup of then. By toolpath name.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub seconds: std::collections::BTreeMap<String, f64>,
 }
 
 impl Job {
@@ -258,12 +262,20 @@ impl Job {
             }
             keep
         });
+        for n in &gone {
+            self.seconds.remove(n);
+        }
         gone
     }
     pub fn remove(&mut self, name: &str) -> bool {
         let n = self.toolpaths.len();
         self.toolpaths.retain(|t| t.name != name);
+        self.seconds.remove(name);
         n != self.toolpaths.len()
+    }
+    /// How long a toolpath takes as a file of its own, seconds, if that was worked out.
+    pub fn time(&self, name: &str) -> Option<f64> {
+        self.toolpaths.iter().any(|t| t.name == name).then(|| self.seconds.get(name).copied()).flatten()
     }
     /// Move a toolpath to a 0-based position in the list.
     pub fn move_to(&mut self, name: &str, position: usize) -> bool {

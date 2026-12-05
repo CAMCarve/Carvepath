@@ -299,9 +299,12 @@ fn new_def(job: &Job, kind: Kind, p: &Value, sketch: String, profiles: Vec<usize
 
 /// Save `def` in the design's list together with `values` (images or models it keeps, the setup)
 /// in one write, then draw it (`shown`, in `plane`'s coordinates) or delete an earlier drawing.
-fn store(job: &mut Job, def: ToolpathDef, mut values: Map<String, Value>, shown: Option<(Vec<Operation>, Plane)>) -> Result<Value, PluginError> {
+/// Save a toolpath, with how long its `ops` take as a file of their own, and draw it (`shown`)
+/// or remove its drawing.
+fn store(job: &mut Job, def: ToolpathDef, ops: &[Operation], mut values: Map<String, Value>, shown: Option<(Vec<Operation>, Plane)>) -> Result<Value, PluginError> {
     let name = def.name.clone();
     job.upsert(def);
+    job.seconds.insert(name.clone(), setup::estimate_ops(ops, &read_setup()?).seconds);
     values.extend(job_values(job));
     set_metadata(values)?;
     match shown {
@@ -388,7 +391,7 @@ fn save_image_toolpath(t: &Toolpath, p: &Value, form: &Value) -> Result<Value, P
         None
     };
     let name = def.name.clone();
-    let preview = store(&mut job, def, values, shown)?;
+    let preview = store(&mut job, def, &ops, values, shown)?;
     Ok(json!({
         "saved": name,
         "image": { "file": place.image, "kept_pixels": [g.w, g.h], "size_mm": [place.width, (place.height(&g) * 1000.0).round() / 1000.0], "at": [place.x, place.y] },
@@ -460,7 +463,7 @@ fn save_relief(t: &Toolpath, p: &Value, form: &Value) -> Result<Value, PluginErr
         None
     };
     let name = def.name.clone();
-    let preview = store(&mut job, def, values, shown)?;
+    let preview = store(&mut job, def, &ops, values, shown)?;
     let read_by = match rm.by {
         relief::ReadBy::Mesh => "mesh",
         relief::ReadBy::Rays => "rays (kept in the design for export)",
@@ -533,7 +536,7 @@ fn save_toolpath(t: &Toolpath, p: &Value, form: &Value) -> Result<Value, PluginE
     let ops = compute(&def, &sketch).map_err(|e| bad("settings", e.to_string()))?;
     let name = def.name.clone();
     let shown = flag(p, "preview", true).then(|| (ops.clone(), plane));
-    let preview = store(&mut job, def, Map::new(), shown)?;
+    let preview = store(&mut job, def, &ops, Map::new(), shown)?;
     Ok(json!({
         "saved": name,
         "sketch": sketch.name,

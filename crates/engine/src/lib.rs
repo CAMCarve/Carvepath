@@ -20,6 +20,7 @@ use spade::{ConstrainedDelaunayTriangulation, Point2, Triangulation};
 use std::collections::{HashMap, HashSet};
 
 pub mod clearing;
+pub mod estimate;
 pub mod ops;
 pub mod job;
 pub mod relief;

@@ -264,3 +264,33 @@ fn a_sketch_plane_maps_to_the_world_and_knows_its_side() {
     assert_eq!(Plane::xy(4.0).to_world([0.0, 0.0, -1.0]), [0.0, 0.0, 3.0]);
     assert!(Plane::of_sketch(&serde_json::json!({ "world_plane": { "origin": [0.0, 0.0] } })).is_none());
 }
+
+#[test]
+fn each_toolpath_keeps_its_time_until_it_goes() {
+    use carvepath_engine::setup::{estimate_ops, Setup};
+    let em = Tool { diameter: 3.0, pass_depth: 2.0, ..Tool::default() };
+    let def = |name: &str| ToolpathDef { name: name.into(), sketch: "Lettering".into(), profiles: Vec::new(), curves: Vec::new(), drawn: Some(true), form: None, kind: Kind::Profile(ProfileParams { tool: em.clone(), depth: 4.0, ..ProfileParams::default() }) };
+    let ops = compute(&def("A"), &ob()).unwrap();
+    // At least the cutting at the feed rate.
+    let fast = estimate_ops(&ops, &Setup::default()).seconds;
+    let cut: f64 = ops.iter().flat_map(|o| o.passes.iter()).flat_map(|p| p.moves.windows(2)).filter(|w| !w[1].rapid).map(|w| {
+        let d = [w[1].to[0] - w[0].to[0], w[1].to[1] - w[0].to[1], w[1].to[2] - w[0].to[2]];
+        d[0].hypot(d[1]).hypot(d[2])
+    }).sum::<f64>() / em.feed.max(1.0) * 60.0;
+    assert!(fast > 1.0 && fast >= cut * 0.9, "{fast} {cut}");
+
+    let mut job = Job::default();
+    for n in ["A", "B", "C"] {
+        job.upsert(def(n));
+        job.seconds.insert(n.into(), fast);
+    }
+    let back: Job = serde_json::from_str(&serde_json::to_string(&job).unwrap()).unwrap();
+    assert_eq!(back.time("B"), Some(fast));
+    job.remove("A");
+    assert_eq!(job.drop_undrawn(&["C toolpath".into()]), vec!["B".to_string()]);
+    assert_eq!((job.time("A"), job.time("B"), job.time("C")), (None, None, Some(fast)));
+    assert_eq!(job.seconds.len(), 1);
+    // Designs saved before times were kept read as having none.
+    let old: Job = serde_json::from_str(r#"{"version":1,"toolpaths":[]}"#).unwrap();
+    assert!(old.seconds.is_empty());
+}
