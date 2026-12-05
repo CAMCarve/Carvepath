@@ -4,7 +4,7 @@ Carvepath is released as two SolidCraft plugins, each from its own repository: *
 (`CAMCarve/Carvepath`) and **Export G-code** (`CAMCarve/carvepath-exporter`). Both are built
 from this repository and released together.
 
-## Unreleased
+## 0.2.3: foldable Job and Machine Setup sections
 
 - Job Setup and Machine Setup's section headings fold away their fields when clicked, as the
   toolpath forms' already do. Sections start open each time a dialog opens.
