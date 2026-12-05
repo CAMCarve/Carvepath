@@ -4,3 +4,4 @@ target/
 *.nc
 dist/
 CLAUDE.md
+.DS_Store
