@@ -4,6 +4,13 @@ Carvepath is released as two SolidCraft plugins, each from its own repository: *
 (`CAMCarve/Carvepath`) and **Export G-code** (`CAMCarve/carvepath-exporter`). Both are built
 from this repository and released together.
 
+## 0.1.5: 3D toolpaths cut the body's sides
+
+- Fixed: 3D Roughing and 3D Finishing from a body stopped at the body's box, so the tool never
+  came down beside it and a band as wide as the tool's radius was left standing round the
+  body's sides. They now run past the box by a tool diameter and cut the sides down to the
+  floor. Programs made with earlier versions should be exported again.
+
 ## 0.1.4: arcs turn the right way
 
 - Fixed: an arc in the G-code could be written turning the wrong way (G2 for G3, or the other
