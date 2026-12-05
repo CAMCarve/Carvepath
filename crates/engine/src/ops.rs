@@ -1666,7 +1666,7 @@ pub fn with_direction_ticks(pass: &Pass, spacing: f64, size: f64, budget: &mut u
 // ------------------------------------------------------------- arc fitting ----
 
 /// The longest arc starting at `pts[0]`: how many points it covers after the start, its centre
-/// (XY) and whether it turns counter-clockwise. Every point of a run lies within `tol` mm of one
+/// (XY) and whether it turns counter-clockwise about that centre. Every point of a run lies within `tol` mm of one
 /// circle, turning one way by less than half a turn a step, with a depth that is the start's or
 /// changes steadily with the angle turned (a helix, as a ramp makes), and each chord
 /// between neighbours bows less than `tol` from the arc, so the arc is the path the points
@@ -1678,10 +1678,10 @@ pub fn fit_arc(pts: &[[f64; 3]], tol: f64, min_steps: usize, max_r: f64) -> Opti
     let mut e = min_steps;
     while e < pts.len() {
         let Some((c, r)) = circle_through(p0, pts[e / 2], pts[e]) else { break };
-        if r > max_r || !run_is_arc(&pts[..=e], c, r, tol) {
-            break;
-        }
-        let ccw = cross_turn(p0, pts[1], pts[2]) > 0.0;
+        // The way the run goes round the centre, not the bend of its first three points: on a
+        // gentle arc those can bend the other way within the tolerance, and the wrong G2/G3 makes
+        // the controller go the long way round the circle.
+        let Some(ccw) = (r <= max_r).then(|| run_turn(&pts[..=e], c, r, tol)).flatten() else { break };
         best = Some((e, c, ccw));
         e += 1;
     }
@@ -1702,11 +1702,9 @@ fn circle_through(a: [f64; 3], b: [f64; 3], c: [f64; 3]) -> Option<([f64; 2], f6
     r.is_finite().then_some(([a[0] + ux, a[1] + uy], r))
 }
 
-fn cross_turn(a: [f64; 3], b: [f64; 3], c: [f64; 3]) -> f64 {
-    (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])
-}
-
-fn run_is_arc(run: &[[f64; 3]], c: [f64; 2], r: f64, tol: f64) -> bool {
+/// Whether `run` traces an arc of the circle `c`, `r` (see [`fit_arc`]): `Some(true)` when it
+/// turns counter-clockwise about `c`, `Some(false)` clockwise, `None` when it is no such arc.
+fn run_turn(run: &[[f64; 3]], c: [f64; 2], r: f64, tol: f64) -> Option<bool> {
     let angle = |p: [f64; 3]| (p[1] - c[1]).atan2(p[0] - c[0]);
     let mut swept = 0.0;
     let mut sign = 0.0;
@@ -1716,7 +1714,7 @@ fn run_is_arc(run: &[[f64; 3]], c: [f64; 2], r: f64, tol: f64) -> bool {
     for w in run.windows(2) {
         let (p, q) = (w[0], w[1]);
         if ((q[0] - c[0]).hypot(q[1] - c[1]) - r).abs() > tol {
-            return false;
+            return None;
         }
         let mut d = angle(q) - angle(p);
         if d > std::f64::consts::PI {
@@ -1726,20 +1724,21 @@ fn run_is_arc(run: &[[f64; 3]], c: [f64; 2], r: f64, tol: f64) -> bool {
         }
         // Each step turns the same way, by a visible amount.
         if d.abs() < 1e-9 || (sign != 0.0 && d.signum() != sign) {
-            return false;
+            return None;
         }
         sign = d.signum();
         // The chord's bow from the arc (its sagitta) stays within tolerance.
         if r * (1.0 - (d.abs() / 2.0).cos()) > tol {
-            return false;
+            return None;
         }
         swept += d.abs();
         turned.push(swept);
     }
     if swept >= std::f64::consts::TAU - 1e-3 {
-        return false;
+        return None;
     }
     // Depth: level, or changing in step with the angle (a helix); anything else stays lines.
     let (z0, z1) = (run[0][2], run[run.len() - 1][2]);
-    run.iter().zip(&turned).all(|(p, t)| (p[2] - (z0 + (z1 - z0) * t / swept)).abs() <= 1e-4)
+    let helical = run.iter().zip(&turned).all(|(p, t)| (p[2] - (z0 + (z1 - z0) * t / swept)).abs() <= 1e-4);
+    helical.then_some(sign > 0.0)
 }

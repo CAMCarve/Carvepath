@@ -419,6 +419,26 @@ fn points_along_a_circle_are_one_arc_turning_their_way() {
 }
 
 #[test]
+fn a_nearly_straight_arc_turns_the_way_its_points_go_round_the_centre() {
+    // A gentle arc, as 3D roughing makes: 2 degrees of a 71.6 mm circle, counter-clockwise. Its
+    // second point lies 4 µm inside the circle (within the tolerance), so the first three points
+    // alone bend clockwise. G2 here would send the controller 358 degrees the long way round.
+    let mut gentle = arc_points([0.0, 0.0], 71.6, 88.0, 90.0, 8, -1.0);
+    let a = 88.25_f64.to_radians();
+    gentle[1] = [(71.6 - 0.004) * a.cos(), (71.6 - 0.004) * a.sin(), -1.0];
+    let (e, _, ccw) = fit_arc(&gentle, ARC_TOLERANCE_MM, ARC_MIN_STEPS, ARC_MAX_RADIUS_MM).unwrap();
+    assert_eq!(e, 8);
+    assert!(ccw, "counter-clockwise round the centre: G3");
+    let mut back = gentle.clone();
+    back.reverse();
+    // Reversed, the nudged point is second from the end; nudge the new second point outward
+    // (the same flip for a clockwise run).
+    let a = 89.75_f64.to_radians();
+    back[1] = [(71.6 + 0.004) * a.cos(), (71.6 + 0.004) * a.sin(), -1.0];
+    assert!(!fit_arc(&back, ARC_TOLERANCE_MM, ARC_MIN_STEPS, ARC_MAX_RADIUS_MM).unwrap().2, "clockwise: G2");
+}
+
+#[test]
 fn a_steady_ramp_around_a_circle_is_one_helical_arc() {
     let mut helix = arc_points([0.0, 0.0], 5.0, 0.0, 180.0, 72, 0.0);
     for (i, p) in helix.iter_mut().enumerate() {
