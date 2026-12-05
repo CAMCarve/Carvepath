@@ -10,7 +10,7 @@ jobs:
     name: Tests and clippy
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
@@ -25,7 +25,7 @@ jobs:
     name: Build the plugin packages
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
@@ -34,7 +34,7 @@ jobs:
         with:
           tool: wasm-tools
       - run: ./tools/package.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: carvepath-plugins
           path: dist/*.zip

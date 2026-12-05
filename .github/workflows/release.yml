@@ -25,7 +25,7 @@ jobs:
     name: Build and release both plugins
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Check the tag against the manifests and the changelog
         id: version
@@ -62,7 +62,7 @@ jobs:
 
       - name: Get a token for the exporter's repository
         id: app
-        uses: actions/create-github-app-token@v1
+        uses: actions/create-github-app-token@v3
         with:
           app-id: ${{ vars.RELEASE_APP_ID }}
           private-key: ${{ secrets.RELEASE_APP_KEY }}
