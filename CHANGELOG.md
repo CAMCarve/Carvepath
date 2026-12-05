@@ -4,7 +4,7 @@ Carvepath is released as two SolidCraft plugins, each from its own repository: *
 (`CAMCarve/Carvepath`) and **Export G-code** (`CAMCarve/carvepath-exporter`). Both are built
 from this repository and released together.
 
-## Unreleased
+## 0.2.0: G-code for more controllers
 
 - New: Machine Setup › Controller writes G-code for GRBL (as before), Mach3/Mach4/UCCNC,
   Masso, LinuxCNC or Marlin, with each one's comments, pauses, dwells, tool changes and file
