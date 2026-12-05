@@ -6,7 +6,7 @@
 //! and review the diff.
 
 use carvepath_engine::ops::{job_gcode, job_gcode_post, Move, Operation, Pass, Tool, ToolKind};
-use carvepath_engine::setup::{JobSetup, MachineSetup, Post, Setup, SpindleStart, ToolChange, Units, ZZero};
+use carvepath_engine::setup::{Comment, Dwell, JobSetup, MachineSetup, Pause, Post, Setup, SpindleStart, Syntax, ToolChange, Units, ZZero};
 
 fn cut(pts: impl IntoIterator<Item = [f64; 3]>) -> Vec<Move> {
     pts.into_iter().map(|to| Move { to, rapid: false }).collect()
@@ -63,6 +63,10 @@ fn programs() -> Vec<(&'static str, String)> {
         ..MachineSetup::default()
     };
     let pause_bed = MachineSetup { return_home: false, spindle_start: Some(SpindleStart::None), ..MachineSetup::default() };
+    // The spellings no controller uses yet, for the dialects to come.
+    let m6_wait = MachineSetup { tool_change: ToolChange::M6, spindle_start: Some(SpindleStart::Wait), spindle_delay_s: 2.5, ..MachineSetup::default() };
+    let numbered = Syntax { comment: Comment::Semicolon, pause: Pause::M0Text, dwell: Dwell::PMillis, line_numbers: true, percent: true, end: "M2" };
+    let s_dwell = Syntax { dwell: Dwell::SSeconds, ..Syntax::GRBL };
     vec![
         ("plain", job_gcode(&ops, "Golden job", 5.0, None)),
         ("no-setup", job_gcode_post(&ops, "Golden job", &Post::from_setup(&Setup::default(), 5.0), None)),
@@ -70,6 +74,8 @@ fn programs() -> Vec<(&'static str, String)> {
         ("pause-bed", job_gcode_post(&ops, "Golden job", &post(pause_bed, ZZero::Bed), None)),
         ("no-arcs", job_gcode_post(&ops, "Golden job", &Post { arcs: false, ..Post::plain(5.0) }, None)),
         ("only-drill", job_gcode(&ops, "Golden job", 5.0, Some("3 mm drill"))),
+        ("semicolon-numbered-ms", job_gcode_post(&ops, "Golden job", &Post { syntax: numbered, ..post(m6_wait, ZZero::Surface) }, None)),
+        ("dwell-s", job_gcode_post(&ops, "Golden job", &Post { syntax: s_dwell, ..post(MachineSetup::default(), ZZero::Surface) }, None)),
     ]
 }
 

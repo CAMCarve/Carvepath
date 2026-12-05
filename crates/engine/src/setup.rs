@@ -488,6 +488,56 @@ pub struct Post {
     pub plunge_z: Option<f64>,
     /// Write a run of moves along a circle as one arc (G2/G3) rather than many short lines.
     pub arcs: bool,
+    /// How the controller wants it spelled: comments, pauses, dwells, line numbers.
+    pub syntax: Syntax,
+}
+
+/// The parts of a G-code program that differ between controllers. The writer reads only this.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Syntax {
+    pub comment: Comment,
+    pub pause: Pause,
+    pub dwell: Dwell,
+    /// Number each line of code (N10, N20, ...); comment lines are not numbered.
+    pub line_numbers: bool,
+    /// A `%` line first and last.
+    pub percent: bool,
+    /// The program's last line: `M30` or `M2`.
+    pub end: &'static str,
+}
+
+impl Syntax {
+    /// GRBL, as Carvepath has always written it. Buildbotics and LinuxCNC read it too.
+    pub const GRBL: Syntax = Syntax { comment: Comment::Paren, pause: Pause::MsgM0, dwell: Dwell::PSeconds, line_numbers: false, percent: false, end: "M30" };
+}
+
+/// How a comment is written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Comment {
+    /// `( text )`
+    Paren,
+    /// `; text`
+    Semicolon,
+}
+
+/// How the program stops for the operator.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pause {
+    /// `(MSG, text)` then `M0`: controllers that show MSG comments show the text.
+    MsgM0,
+    /// `M0 text` (Marlin shows it on its screen).
+    M0Text,
+}
+
+/// How a dwell of some seconds is written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Dwell {
+    /// `G4 P<seconds>`
+    PSeconds,
+    /// `G4 P<milliseconds>`
+    PMillis,
+    /// `G4 S<seconds>`
+    SSeconds,
 }
 
 impl Post {
@@ -509,7 +559,7 @@ impl Post {
     }
     /// The program as Carvepath has always written it: mm, Z0 on the material top, no home moves.
     pub fn plain(safe_z: f64) -> Post {
-        Post { safe_z, home: None, return_home: false, units: Units::Mm, tool_change: ToolChange::Pause, spindle_delay_s: 0.0, spindle_start: SpindleStart::None, z_zero: ZZero::Surface, surface_z: 0.0, plunge_z: None, arcs: true }
+        Post { safe_z, home: None, return_home: false, units: Units::Mm, tool_change: ToolChange::Pause, spindle_delay_s: 0.0, spindle_start: SpindleStart::None, z_zero: ZZero::Surface, surface_z: 0.0, plunge_z: None, arcs: true, syntax: Syntax::GRBL }
     }
     /// From the design's setup; `fallback_safe_z` when there is no Machine Setup.
     pub fn from_setup(setup: &Setup, fallback_safe_z: f64) -> Post {
@@ -530,6 +580,7 @@ impl Post {
                 surface_z: dz,
                 plunge_z: m.plunge_gap.map(|g| g + dz),
                 arcs: true,
+                syntax: Syntax::GRBL,
             },
         }
     }
