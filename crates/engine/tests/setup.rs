@@ -213,3 +213,21 @@ fn the_model_placement_is_the_job_setups_with_older_designs_read_from_the_machin
     // No Job Setup: no material to place a model in.
     assert_eq!(Setup::default().model_gap_above(10.0), None);
 }
+
+#[test]
+fn the_post_s_dialect_defaults_to_grbl_and_marlin_has_no_m6() {
+    use carvepath_engine::setup::Dialect;
+    // A Machine Setup saved before the dialect existed loads as GRBL, as it was written then.
+    let mut old = serde_json::to_value(MachineSetup::default()).unwrap();
+    old.as_object_mut().unwrap().remove("dialect");
+    let m: MachineSetup = serde_json::from_value(old).unwrap();
+    assert_eq!(m.dialect, Dialect::Grbl);
+    // Marlin has no M6: refused in the setup, and a pause if one gets through.
+    let marlin = MachineSetup { dialect: Dialect::Marlin, tool_change: ToolChange::M6, ..MachineSetup::default() };
+    assert!(marlin.check().unwrap_err().contains("Marlin has no tool change"), "{:?}", marlin.check());
+    let post = Post::from_setup(&Setup { machine: Some(marlin), ..Setup::default() }, 5.0);
+    assert_eq!(post.tool_change, ToolChange::Pause);
+    for d in Dialect::ALL.into_iter().filter(|d| *d != Dialect::Marlin) {
+        assert!(MachineSetup { dialect: d, tool_change: ToolChange::M6, ..MachineSetup::default() }.check().is_ok(), "{d:?}");
+    }
+}

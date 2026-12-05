@@ -6,7 +6,7 @@
 //! and review the diff.
 
 use carvepath_engine::ops::{job_gcode, job_gcode_post, Move, Operation, Pass, Tool, ToolKind};
-use carvepath_engine::setup::{Comment, Dwell, JobSetup, MachineSetup, Pause, Post, Setup, SpindleStart, Syntax, ToolChange, Units, ZZero};
+use carvepath_engine::setup::{Comment, Dialect, Dwell, JobSetup, MachineSetup, Pause, Post, Setup, SpindleStart, Syntax, ToolChange, Units, ZZero};
 
 fn cut(pts: impl IntoIterator<Item = [f64; 3]>) -> Vec<Move> {
     pts.into_iter().map(|to| Move { to, rapid: false }).collect()
@@ -65,8 +65,14 @@ fn programs() -> Vec<(&'static str, String)> {
     let pause_bed = MachineSetup { return_home: false, spindle_start: Some(SpindleStart::None), ..MachineSetup::default() };
     // The spellings no controller uses yet, for the dialects to come.
     let m6_wait = MachineSetup { tool_change: ToolChange::M6, spindle_start: Some(SpindleStart::Wait), spindle_delay_s: 2.5, ..MachineSetup::default() };
-    let numbered = Syntax { comment: Comment::Semicolon, pause: Pause::M0Text, dwell: Dwell::PMillis, line_numbers: true, percent: true, end: "M2" };
+    let numbered = Syntax { comment: Comment::Semicolon, pause: Pause::M117M0, dwell: Dwell::PMillis, line_numbers: true, percent: true, end: Some("M2"), ..Syntax::GRBL };
     let s_dwell = Syntax { dwell: Dwell::SSeconds, ..Syntax::GRBL };
+    // Each controller, with its tool changes (M6 where there is one) and a spindle wait.
+    let dialect = |d: Dialect| {
+        let tool_change = if d.syntax().m6 { ToolChange::M6 } else { ToolChange::Pause };
+        let m = MachineSetup { dialect: d, tool_change, spindle_start: Some(SpindleStart::Wait), spindle_delay_s: 2.5, ..MachineSetup::default() };
+        job_gcode_post(&ops, "Golden job", &post(m, ZZero::Surface), None)
+    };
     // Names with brackets: a design's, a toolpath's and built-in tool names ("(r1)").
     let bracketed = vec![
         Operation { name: "Pocket (deep)".into(), tool: Tool { kind: ToolKind::BullNose, diameter: 6.0, corner_radius: 1.0, ..Tool::default() }, ..ops[1].clone() },
@@ -82,6 +88,11 @@ fn programs() -> Vec<(&'static str, String)> {
         ("no-arcs", job_gcode_post(&ops, "Golden job", &Post { arcs: false, ..Post::plain(5.0) }, None)),
         ("only-drill", job_gcode(&ops, "Golden job", 5.0, Some("3 mm drill"))),
         ("semicolon-numbered-ms", job_gcode_post(&ops, "Golden job", &Post { syntax: numbered, ..post(m6_wait, ZZero::Surface) }, None)),
+        ("grbl", dialect(Dialect::Grbl)),
+        ("mach", dialect(Dialect::Mach)),
+        ("masso", dialect(Dialect::Masso)),
+        ("linux-cnc", dialect(Dialect::LinuxCnc)),
+        ("marlin", dialect(Dialect::Marlin)),
         ("dwell-s", job_gcode_post(&ops, "Golden job", &Post { syntax: s_dwell, ..post(MachineSetup::default(), ZZero::Surface) }, None)),
     ]
 }

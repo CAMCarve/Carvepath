@@ -289,6 +289,9 @@ pub struct MachineSetup {
     /// existed): wait when a wait was set, else pause.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spindle_start: Option<SpindleStart>,
+    /// The controller the G-code is written for. Setups from before it existed: GRBL.
+    #[serde(default)]
+    pub dialect: Dialect,
 }
 
 impl MachineSetup {
@@ -314,6 +317,7 @@ impl Default for MachineSetup {
             tool_change: ToolChange::Pause,
             spindle_delay_s: 0.0,
             spindle_start: None,
+            dialect: Dialect::Grbl,
         }
     }
 }
@@ -347,6 +351,9 @@ impl MachineSetup {
         }
         if !(self.home_x.is_finite() && self.home_y.is_finite()) {
             return Err("the home position must be numbers".into());
+        }
+        if self.tool_change == ToolChange::M6 && !self.dialect.syntax().m6 {
+            return Err(format!("{} has no tool change command (M6): choose Pause for tool changes", self.dialect.name()));
         }
         if !(self.spindle_delay_s.is_finite() && (0.0..=600.0).contains(&self.spindle_delay_s)) {
             return Err("the spindle wait must be 0 to 600 seconds".into());
@@ -502,13 +509,91 @@ pub struct Syntax {
     pub line_numbers: bool,
     /// A `%` line first and last.
     pub percent: bool,
-    /// The program's last line: `M30` or `M2`.
-    pub end: &'static str,
+    /// The program's last line: `M30` or `M2`; `None`: none (Marlin's M30 deletes a file).
+    pub end: Option<&'static str>,
+    /// One command a line: `G21` and `G90` on lines of their own, and no `G17` (Marlin runs
+    /// only a line's first command, and knows G17 only in some builds).
+    pub one_code_per_line: bool,
+    /// The controller has an `M6` tool change; without one, tool changes are pauses.
+    pub m6: bool,
+    /// After `T.. M6`, `G43 H..` applies the tool table's length for that tool.
+    pub tool_offset: bool,
+    /// The extension of its files, without the dot.
+    pub extension: &'static str,
 }
 
 impl Syntax {
     /// GRBL, as Carvepath has always written it. Buildbotics and LinuxCNC read it too.
-    pub const GRBL: Syntax = Syntax { comment: Comment::Paren, pause: Pause::MsgM0, dwell: Dwell::PSeconds, line_numbers: false, percent: false, end: "M30" };
+    pub const GRBL: Syntax = Syntax {
+        comment: Comment::Paren,
+        pause: Pause::MsgM0,
+        dwell: Dwell::PSeconds,
+        line_numbers: false,
+        percent: false,
+        end: Some("M30"),
+        one_code_per_line: false,
+        m6: true,
+        tool_offset: false,
+        extension: "nc",
+    };
+}
+
+/// The controller the G-code is written for (Machine Setup › Post).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Dialect {
+    /// GRBL, grblHAL, FluidNC and Buildbotics (Onefinity, Shapeoko, LongMill, X-Carve).
+    #[default]
+    Grbl,
+    /// Mach3, Mach4 and UCCNC.
+    Mach,
+    /// Masso G3.
+    Masso,
+    LinuxCnc,
+    /// Marlin (MPCNC, LowRider).
+    Marlin,
+}
+
+impl Dialect {
+    pub const ALL: [Dialect; 5] = [Dialect::Grbl, Dialect::Mach, Dialect::Masso, Dialect::LinuxCnc, Dialect::Marlin];
+
+    /// Its name in messages.
+    pub fn name(self) -> &'static str {
+        match self {
+            Dialect::Grbl => "GRBL",
+            Dialect::Mach => "Mach",
+            Dialect::Masso => "Masso",
+            Dialect::LinuxCnc => "LinuxCNC",
+            Dialect::Marlin => "Marlin",
+        }
+    }
+
+    /// How its G-code is spelled. Taken from each controller's documentation; only GRBL (on a
+    /// Buildbotics controller) has been run on a machine.
+    pub fn syntax(self) -> Syntax {
+        let g = Syntax::GRBL;
+        match self {
+            Dialect::Grbl => g,
+            // G4 P is seconds or milliseconds by a General Config checkbox (Mach3, UCCNC): seconds,
+            // as NIST's G-code has it. A tool's length comes from the tool table with G43 H.
+            Dialect::Mach => Syntax { tool_offset: true, extension: "tap", ..g },
+            // G04 P is milliseconds. M6 measures the new tool and sets its offset itself, so no G43.
+            Dialect::Masso => Syntax { dwell: Dwell::PMillis, ..g },
+            // M6 loads the tool; G43 H applies its length from the tool table.
+            Dialect::LinuxCnc => Syntax { tool_offset: true, end: Some("M2"), extension: "ngc", ..g },
+            // ; comments, M117 messages, G4 P in milliseconds, one command a line, no M6 or M30.
+            Dialect::Marlin => Syntax {
+                comment: Comment::Semicolon,
+                pause: Pause::M117M0,
+                dwell: Dwell::PMillis,
+                end: None,
+                one_code_per_line: true,
+                m6: false,
+                extension: "gcode",
+                ..g
+            },
+        }
+    }
 }
 
 /// How a comment is written.
@@ -525,8 +610,9 @@ pub enum Comment {
 pub enum Pause {
     /// `(MSG, text)` then `M0`: controllers that show MSG comments show the text.
     MsgM0,
-    /// `M0 text` (Marlin shows it on its screen).
-    M0Text,
+    /// `M117 text` (a message on the screen) then `M0`. Marlin's `M0 text` would read a
+    /// message starting `S2`... or `P5`... as a time-out.
+    M117M0,
 }
 
 /// How a dwell of some seconds is written.
@@ -573,14 +659,14 @@ impl Post {
                 home: Some([m.home_x, m.home_y, m.home_z + dz]),
                 return_home: m.return_home,
                 units: m.units,
-                tool_change: m.tool_change,
+                tool_change: if m.dialect.syntax().m6 { m.tool_change } else { ToolChange::Pause },
                 spindle_delay_s: m.spindle_delay_s,
                 spindle_start: m.spindle_start(),
                 z_zero,
                 surface_z: dz,
                 plunge_z: m.plunge_gap.map(|g| g + dz),
                 arcs: true,
-                syntax: Syntax::GRBL,
+                syntax: m.dialect.syntax(),
             },
         }
     }
