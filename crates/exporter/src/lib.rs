@@ -9,9 +9,8 @@ wit_bindgen::generate!({ world: "carvepath-exporter", path: "../../wit" });
 use craft::plugin::commands;
 use craft::plugin::types::{CommandFailure, FieldFailure, PluginError};
 use serde_json::{json, Value};
-use carvepath_engine::job::{Job, Plane};
+use carvepath_engine::job::Job;
 use carvepath_engine::ops::Operation;
-use carvepath_engine::parse_sketch;
 use carvepath_engine::setup::{Setup, Side};
 
 struct Exporter;
@@ -61,7 +60,6 @@ type SideOps = Vec<(Operation, Side, String)>;
 /// axes; and the toolpath names asked for.
 fn job_ops(st: &Stored, options: &Value) -> Result<(SideOps, Vec<String>), PluginError> {
     let Stored { job, meta, setup, .. } = st;
-    use carvepath_engine::job::{compute, to_machine};
     let wanted: Vec<String> = options
         .get("toolpaths")
         .and_then(Value::as_str)
@@ -75,48 +73,12 @@ fn job_ops(st: &Stored, options: &Value) -> Result<(SideOps, Vec<String>), Plugi
     }
     // Operations with the side they cut: from the sketch's facing (up: side 1, down: side 2).
     let mut ops: SideOps = Vec::new();
-    let detail = setup.job.map_or(1.0, |j| j.resolution.detail());
-    // Height maps already read in this export: (body, placement, tool) -> map.
-    let mut models: std::collections::HashMap<String, carvepath_engine::relief::Heightmap> = std::collections::HashMap::new();
+    let mut models = carvepath_engine::job::Models::new();
     for def in job.toolpaths.iter().filter(|t| wanted.is_empty() || wanted.contains(&t.name)) {
-        let def = &carvepath_engine::job::with_model_gap(&carvepath_engine::job::with_detail(def, detail), setup);
-        let one = |o: Vec<Operation>| o.into_iter().map(|o| (o, Side::One, def.name.clone())).collect::<Vec<_>>();
-        if let Some(place) = def.kind.image() {
-            let key = carvepath_engine::image::image_key(&place.image);
-            let g = carvepath_engine::image::kept_image(meta, &key).ok_or_else(|| {
-                bad("toolpaths", format!("{}: the image '{}' isn't kept in the design; run the toolpath's command again to read it", def.name, place.image))
-            })?;
-            ops.extend(one(carvepath_engine::job::compute_image(def, &g).map_err(|e| bad("toolpaths", e.to_string()))?));
-            continue;
-        }
-        if let Some((src, tool_d)) = def.kind.relief() {
-            let key = format!("{}|{}|{}", def.sketch, serde_json::to_string(src).unwrap_or_default(), tool_d);
-            let mut hm = match models.get(&key) {
-                Some(hm) => hm.clone(),
-                None => {
-                    let hm = carvepath_engine::relief::read_body(src, &def.sketch, tool_d, meta, |cmd, params| {
-                        run(cmd, params).map_err(|e| carvepath_engine::Error(format!("{cmd}: {e:?}")))
-                    })
-                    .map_err(|e| bad("toolpaths", format!("{} ({}): {}", def.name, def.sketch, e.0)))?
-                    .map;
-                    models.insert(key, hm.clone());
-                    hm
-                }
-            };
-            // The Job Setup's model position lowers the model in the material.
-            let gap = carvepath_engine::setup::gap_for_map(&hm, src.top_offset, setup);
-            carvepath_engine::setup::lower_model(&mut hm, gap);
-            let o = carvepath_engine::job::compute_relief(def, &hm).map_err(|e| bad("toolpaths", e.to_string()))?;
-            ops.extend(one(o));
-            continue;
-        }
-        let inspected = run("sketch.inspect", json!({ "sketch": def.sketch }))?;
-        let sketch = parse_sketch(&inspected.to_string()).map_err(|e| bad("sketch", format!("{}: {e}", def.name)))?;
-        let mut o = compute(def, &sketch).map_err(|e| bad("toolpaths", e.to_string()))?;
-        let plane = Plane::of_sketch(&inspected).ok_or_else(|| bad("sketch", format!("{}: no world plane", def.sketch)))?;
-        to_machine(&mut o, plane.origin, plane.x_dir, plane.y_dir).map_err(|e| bad("sketch", format!("{} ({}): {e}", def.name, def.sketch)))?;
-        // A sketch facing down (on the underside) is cut from side 2.
-        let side = if plane.faces_down() { Side::Two } else { Side::One };
+        let (o, side) = carvepath_engine::job::rebuild(def, meta, setup, &mut models, |cmd, params| {
+            run(cmd, params).map_err(|e| carvepath_engine::Error(format!("{cmd}: {e:?}")))
+        })
+        .map_err(|e| bad("toolpaths", e.0))?;
         ops.extend(o.into_iter().map(|o| (o, side, def.name.clone())));
     }
     let double = setup.job.is_some_and(|j| j.double_sided());

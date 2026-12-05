@@ -562,3 +562,53 @@ pub fn clear_tool_for(params: &Params, feed: f64, plunge: f64, rpm: f64) -> Opti
         ..Tool::default()
     })
 }
+
+/// Height maps already read, by body, placement and tool: toolpaths cutting the same body read
+/// it once.
+pub type Models = std::collections::HashMap<String, crate::relief::Heightmap>;
+
+/// One toolpath's operations, rebuilt from the design as it is now, as the exporter writes them:
+/// from its sketch (`sketch.inspect` through `run`), its body (read through `run`, or the map kept
+/// in `meta`) or its image kept in `meta`. Sketch toolpaths are turned to the machine's axes.
+/// Returns them with the side they cut (a sketch facing down cuts side 2).
+pub fn rebuild(
+    def: &ToolpathDef,
+    meta: &serde_json::Value,
+    setup: &crate::setup::Setup,
+    models: &mut Models,
+    mut run: impl FnMut(&str, serde_json::Value) -> Result<serde_json::Value, Error>,
+) -> Result<(Vec<Operation>, crate::setup::Side), Error> {
+    use crate::setup::Side;
+    let detail = setup.job.map_or(1.0, |j| j.resolution.detail());
+    let def = &with_model_gap(&with_detail(def, detail), setup);
+    if let Some(place) = def.kind.image() {
+        let key = crate::image::image_key(&place.image);
+        let Some(g) = crate::image::kept_image(meta, &key) else {
+            return err(format!("{}: the image '{}' isn't kept in the design; run the toolpath's command again to read it", def.name, place.image));
+        };
+        return Ok((compute_image(def, &g)?, Side::One));
+    }
+    if let Some((src, tool_d)) = def.kind.relief() {
+        let key = format!("{}|{}|{}", def.sketch, serde_json::to_string(src).unwrap_or_default(), tool_d);
+        let mut hm = match models.get(&key) {
+            Some(hm) => hm.clone(),
+            None => {
+                let hm = crate::relief::read_body(src, &def.sketch, tool_d, meta, &mut run).map_err(|e| Error(format!("{} ({}): {}", def.name, def.sketch, e.0)))?.map;
+                models.insert(key, hm.clone());
+                hm
+            }
+        };
+        // The Job Setup's model position lowers the model in the material.
+        let gap = crate::setup::gap_for_map(&hm, src.top_offset, setup);
+        crate::setup::lower_model(&mut hm, gap);
+        return Ok((compute_relief(def, &hm)?, Side::One));
+    }
+    let inspected = run("sketch.inspect", serde_json::json!({ "sketch": def.sketch }))?;
+    let sketch = crate::parse_sketch(&inspected.to_string()).map_err(|e| Error(format!("{}: {e}", def.name)))?;
+    let mut o = compute(def, &sketch)?;
+    let Some(plane) = Plane::of_sketch(&inspected) else {
+        return err(format!("{}: no world plane", def.sketch));
+    };
+    to_machine(&mut o, plane.origin, plane.x_dir, plane.y_dir).map_err(|e| Error(format!("{} ({}): {e}", def.name, def.sketch)))?;
+    Ok((o, if plane.faces_down() { Side::Two } else { Side::One }))
+}

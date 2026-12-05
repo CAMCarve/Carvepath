@@ -13,7 +13,8 @@ from this repository and released together.
   It leaves out acceleration, so busy toolpaths such as V-carving run longer, and the time you
   take at pauses and tool changes.
 - A toolpath's time in the panel is worked out when it is made; run it again after changing the
-  Machine Setup's spindle wait.
+  Machine Setup's spindle wait. For toolpaths made before this release, the ribbon's
+  **Toolpaths** button works their times out (without changing the design).
 
 ## 0.2.0: G-code for more controllers
 

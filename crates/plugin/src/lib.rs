@@ -304,7 +304,7 @@ fn new_def(job: &Job, kind: Kind, p: &Value, sketch: String, profiles: Vec<usize
 fn store(job: &mut Job, def: ToolpathDef, ops: &[Operation], mut values: Map<String, Value>, shown: Option<(Vec<Operation>, Plane)>) -> Result<Value, PluginError> {
     let name = def.name.clone();
     job.upsert(def);
-    job.seconds.insert(name.clone(), setup::estimate_ops(ops, &read_setup()?).seconds);
+    job.seconds.insert(name.clone(), setup::estimate_ops(ops, &read_setup()?, setup::Side::One).seconds);
     values.extend(job_values(job));
     set_metadata(values)?;
     match shown {

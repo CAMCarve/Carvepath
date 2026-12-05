@@ -15,6 +15,58 @@ const SELECTED_KEY: &str = "selected-toolpath";
 const REV_KEY: &str = "toolpaths-panel-rev";
 /// Per-user: how many rows the last redraw wrote, to clear left-over rows.
 const ROWS_KEY: &str = "toolpaths-panel-rows";
+/// Per-user: times worked out for toolpaths that have none kept in their design (made before
+/// times were kept), by `fingerprint`, newest last. Kept here, not in the design, so opening the
+/// panel never changes the design.
+const TIMES_KEY: &str = "toolpath-times";
+/// How many worked-out times to keep.
+const TIMES_KEPT: usize = 500;
+
+/// A toolpath's settings with the setup it is cut with: the same fingerprint, the same time.
+fn fingerprint(def: &carvepath_engine::job::ToolpathDef, st: &setup::Setup) -> String {
+    // FNV-1a: stable across runs and builds, unlike std's hasher.
+    let text = format!("{}|{}", serde_json::to_string(def).unwrap_or_default(), serde_json::to_string(st).unwrap_or_default());
+    let h = text.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
+    format!("{h:016x}")
+}
+
+/// A toolpath's time: kept in the design when it was made, else worked out by the Toolpaths button.
+fn time_of(job: &carvepath_engine::job::Job, def: &carvepath_engine::job::ToolpathDef, st: &setup::Setup, times: &[(String, f64)]) -> Option<f64> {
+    job.time(&def.name).or_else(|| {
+        let key = fingerprint(def, st);
+        times.iter().rev().find(|(k, _)| *k == key).map(|(_, s)| *s)
+    })
+}
+
+/// Work out the times the panel has none for, by rebuilding those toolpaths from the design as the
+/// exporter does: sketch toolpaths first, then images and bodies (the slow ones). Each time is
+/// kept as soon as it is known; a toolpath that can't be rebuilt is left without one.
+fn fill_missing_times() -> Result<(), PluginError> {
+    let job = crate::read_job()?;
+    let st = crate::read_setup()?;
+    let mut times: Vec<(String, f64)> = stored(TIMES_KEY).unwrap_or_default();
+    let mut missing: Vec<&carvepath_engine::job::ToolpathDef> = job.toolpaths.iter().filter(|t| time_of(&job, t, &st, &times).is_none()).collect();
+    if missing.is_empty() {
+        return Ok(());
+    }
+    missing.sort_by_key(|t| t.kind.relief().is_some() || t.kind.image().is_some());
+    let doc = crate::doc()?;
+    let meta = &doc["metadata"];
+    let mut models = carvepath_engine::job::Models::new();
+    for def in missing {
+        let rebuilt = carvepath_engine::job::rebuild(def, meta, &st, &mut models, |cmd, params| {
+            crate::run(cmd, params).map_err(|e| carvepath_engine::Error(format!("{cmd}: {e:?}")))
+        });
+        let Ok((ops, side)) = rebuilt else { continue };
+        let seconds = setup::estimate_ops(&ops, &st, side).seconds;
+        times.retain(|(k, _)| *k != fingerprint(def, &st));
+        times.push((fingerprint(def, &st), seconds));
+        let drop = times.len().saturating_sub(TIMES_KEPT);
+        times.drain(..drop);
+        store(TIMES_KEY, &times)?;
+    }
+    Ok(())
+}
 
 fn selected() -> Option<String> {
     stored(SELECTED_KEY)
@@ -31,6 +83,7 @@ pub fn refresh() -> Result<(), PluginError> {
     let st = crate::read_setup()?;
     let u = st.job.map_or(setup::JobUnits::Mm, |j| j.units);
     let sel = selected().filter(|s| job.toolpaths.iter().any(|t| &t.name == s));
+    let times: Vec<(String, f64)> = stored(TIMES_KEY).unwrap_or_default();
     let rev = next_rev(REV_KEY);
     let mut data = Vec::new();
     for (i, t) in job.toolpaths.iter().enumerate() {
@@ -47,7 +100,7 @@ pub fn refresh() -> Result<(), PluginError> {
         data.push(d(row("type"), UiValue::Text(t.kind.label().into())));
         data.push(d(row("tool"), UiValue::Text(tool_text)));
         data.push(d(row("depth"), UiValue::Text(depth)));
-        let time = job.time(&t.name).map(carvepath_engine::estimate::duration_text).unwrap_or_default();
+        let time = time_of(&job, t, &st, &times).map(carvepath_engine::estimate::duration_text).unwrap_or_default();
         data.push(d(row("time"), UiValue::Text(time)));
     }
     if job.toolpaths.is_empty() {
@@ -82,8 +135,19 @@ pub fn open() -> Result<Value, PluginError> {
     }
     refresh()?;
     ui::show_panel(PANEL, true)?;
+    // Toolpaths made before times were kept: worked out now, then shown.
+    fill_missing_times()?;
+    refresh()?;
     let job = crate::read_job()?;
-    Ok(json!({ "toolpaths": job.toolpaths.iter().map(|t| t.name.clone()).collect::<Vec<_>>() }))
+    let st = crate::read_setup()?;
+    let times: Vec<(String, f64)> = stored(TIMES_KEY).unwrap_or_default();
+    // As the panel shows them, for scripts.
+    let list: Vec<Value> = job
+        .toolpaths
+        .iter()
+        .map(|t| json!({ "name": t.name, "time": time_of(&job, t, &st, &times).map(carvepath_engine::estimate::duration_text) }))
+        .collect();
+    Ok(json!({ "toolpaths": list }))
 }
 
 /// A click in the list picks that toolpath.

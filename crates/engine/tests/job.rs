@@ -267,12 +267,12 @@ fn a_sketch_plane_maps_to_the_world_and_knows_its_side() {
 
 #[test]
 fn each_toolpath_keeps_its_time_until_it_goes() {
-    use carvepath_engine::setup::{estimate_ops, Setup};
+    use carvepath_engine::setup::{estimate_ops, Setup, Side};
     let em = Tool { diameter: 3.0, pass_depth: 2.0, ..Tool::default() };
     let def = |name: &str| ToolpathDef { name: name.into(), sketch: "Lettering".into(), profiles: Vec::new(), curves: Vec::new(), drawn: Some(true), form: None, kind: Kind::Profile(ProfileParams { tool: em.clone(), depth: 4.0, ..ProfileParams::default() }) };
     let ops = compute(&def("A"), &ob()).unwrap();
     // At least the cutting at the feed rate.
-    let fast = estimate_ops(&ops, &Setup::default()).seconds;
+    let fast = estimate_ops(&ops, &Setup::default(), Side::One).seconds;
     let cut: f64 = ops.iter().flat_map(|o| o.passes.iter()).flat_map(|p| p.moves.windows(2)).filter(|w| !w[1].rapid).map(|w| {
         let d = [w[1].to[0] - w[0].to[0], w[1].to[1] - w[0].to[1], w[1].to[2] - w[0].to[2]];
         d[0].hypot(d[1]).hypot(d[2])

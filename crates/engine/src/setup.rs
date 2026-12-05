@@ -681,14 +681,14 @@ impl Post {
     }
 }
 
-/// How long `ops` (in design coordinates, one side's) take as a G-code file of their own, as the
-/// exporter writes it with this setup.
-pub fn estimate_ops(ops: &[Operation], setup: &Setup) -> crate::estimate::Estimate {
+/// How long `ops` (in design coordinates, cutting `side`) take as a G-code file of their own, as
+/// the exporter writes it with this setup.
+pub fn estimate_ops(ops: &[Operation], setup: &Setup, side: Side) -> crate::estimate::Estimate {
     let mut placed = ops.to_vec();
     if let Some(j) = &setup.job {
-        place(&mut placed, j);
+        place_side(&mut placed, j, side);
     }
-    let post = Post::from_setup(setup, MachineSetup::default().safe_z);
+    let post = Post::for_side(setup, MachineSetup::default().safe_z, side);
     let program = crate::ops::job_gcode_post(&placed, "", &post, None);
     crate::estimate::estimate(&program, &post.syntax, crate::estimate::RAPID)
 }
