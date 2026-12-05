@@ -1193,6 +1193,11 @@ mod tests {
         assert!(!entries.is_empty());
         for entry in entries {
             assert_eq!(entry["input_schema"]["x-solidcraft-preview"], json!(false), "{}: no dialog has a Preview box", entry["name"]);
+            // A dialog with section headings lets them fold.
+            let props = entry["input_schema"]["properties"].as_object().cloned().unwrap_or_default();
+            if props.values().any(|f| f.get("x-solidcraft-section").is_some()) {
+                assert_eq!(entry["input_schema"]["x-solidcraft-sections"], json!("collapsible"), "{}: its sections fold", entry["name"]);
+            }
         }
         for id in [PANEL, "toolpaths"] {
             let panel = manifest["runtime"]["ui"]["panels"].as_array().and_then(|a| a.iter().find(|p| p["id"] == id)).cloned().unwrap_or(Value::Null);

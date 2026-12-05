@@ -65,6 +65,7 @@
           "type": "object",
           "description": "Set the material size, units, where X, Y and Z zero are, and the sides of a double-sided job.",
           "x-solidcraft-field-order": "declared",
+          "x-solidcraft-sections": "collapsible",
           "properties": {
             "job_type": {
               "type": "string",
@@ -322,6 +323,7 @@
           "type": "object",
           "description": "Set the safe heights, the home position, the controller the G-code is for, its units and how the spindle starts and tools are changed.",
           "x-solidcraft-field-order": "declared",
+          "x-solidcraft-sections": "collapsible",
           "x-solidcraft-icon": "icons/material-setup.svg",
           "properties": {
             "units": {
