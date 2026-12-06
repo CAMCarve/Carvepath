@@ -14,6 +14,11 @@ from this repository and released together.
   stopping, instead of lifting straight up and plunging again. The tab keeps its full thickness
   over its whole length, and its ramps are outside that length, no steeper than lets the tool go
   down at its plunge rate.
+- New: **Keep tabs off corners and curves** (on for new toolpaths) moves each tab onto the nearest
+  straight stretch of the cut long enough to hold it, ramps included, where it is easier to clean
+  up. A tab moves at most half the room its neighbours leave it, so the count and the spacing
+  hold; where no straight stretch is in reach (a circle), it stays where it was. Toolpaths made
+  before keep their tabs where they were.
 - A shape too short for all its tabs now gets as many as fit, and one too short for any gets a
   warning that it will cut free. Before, such a shape silently got no tabs at all. The warnings
   show in the toolpath's result and as comments at the top of the G-code.

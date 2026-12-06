@@ -525,6 +525,9 @@ pub struct ProfileParams {
     /// One tab every this far along each loop, mm (0: `tabs` per loop instead).
     pub tab_spacing: f64,
     pub tab_shape: TabShape,
+    /// Move each tab, where there is room, onto a straight stretch of the cut, off corners and
+    /// curves, where it is easier to clean up.
+    pub tab_avoid_corners: bool,
     /// Tab length along the cut (the material left), mm.
     pub tab_length: f64,
     /// Tab thickness (height left above the bottom of the cut), mm.
@@ -547,6 +550,7 @@ impl Default for ProfileParams {
             tabs: 0,
             tab_spacing: 0.0,
             tab_shape: TabShape::Flat,
+            tab_avoid_corners: false,
             tab_length: 6.0,
             tab_thickness: 1.5,
             final_pass: 0.0,
@@ -639,11 +643,7 @@ pub fn profile(regions: &[Region], p: &ProfileParams) -> Result<Operation, Error
     };
     // As many as fit with some cut between them: a loop too short for all of them gets fewer.
     let fit = |perimeter: f64| -> usize { wanted(perimeter).min(((perimeter / span).ceil() as usize).saturating_sub(1)) };
-    let even_tabs = |ring: &[P2]| -> Vec<P2> {
-        let perimeter = ring_length(ring);
-        let n = fit(perimeter);
-        (0..n).map(|k| point_at(ring, perimeter * (k as f64 + 0.5) / n as f64)).collect()
-    };
+    let even_tabs = |ring: &[P2]| -> Vec<P2> { tab_centres(ring, fit(ring_length(ring)), span, p.tab_avoid_corners) };
     let with_tabs = |pts: Vec<[f64; 3]>, perimeter: f64, intervals: &[(f64, f64)]| match p.tab_shape {
         TabShape::Flat => apply_tabs(&pts, perimeter, intervals, tab_top),
         TabShape::Ramped => apply_ramped_tabs(&pts, perimeter, intervals, tab_top, slope),
@@ -703,6 +703,82 @@ pub fn profile(regions: &[Region], p: &ProfileParams) -> Result<Operation, Error
         warnings.push(format!("{had} room for fewer tabs than asked, as few as {fewest}"));
     }
     Ok(Operation { name: "Profile".into(), tool: p.tool.clone(), passes, dwell_s: 0.0, warnings })
+}
+
+/// Within this of a straight line, a stretch of a loop counts as straight, mm. Sketch lines stay
+/// exactly straight; an arc's first sample is further off than this even on a 25 mm radius
+/// (0.15 mm steps put it 0.00045 mm off), so a tab doesn't creep onto it.
+const STRAIGHT_TOL: f64 = 1e-4;
+
+/// The straight stretches of a closed ring, as arc-length intervals from its first point (the
+/// end may pass the perimeter when a stretch runs over the first point).
+fn straight_stretches(ring: &[P2]) -> Vec<(f64, f64)> {
+    let n = ring.len();
+    if n < 3 {
+        return Vec::new();
+    }
+    let at = |i: usize| ring[i % n];
+    let mut cum = vec![0.0; n + 1];
+    for i in 0..n {
+        cum[i + 1] = cum[i] + len2(at(i), at(i + 1));
+    }
+    // Start at the sharpest turn, so that no straight stretch is split by the starting point.
+    let turn = |i: usize| {
+        let (a, b, c) = (at(i + n - 1), at(i), at(i + 1));
+        let (u, v) = ([b[0] - a[0], b[1] - a[1]], [c[0] - b[0], c[1] - b[1]]);
+        (u[0] * v[1] - u[1] * v[0]).atan2(u[0] * v[0] + u[1] * v[1]).abs()
+    };
+    let start = (0..n).max_by(|&a, &b| turn(a).total_cmp(&turn(b))).unwrap_or(0);
+    // Arc length of the k-th point from `start`, measured from ring[0].
+    let s_of = |k: usize| {
+        let i = start + k;
+        if i <= n { cum[i] } else { cum[n] + cum[i - n] }
+    };
+    let off_line = |a: P2, b: P2, q: P2| {
+        let l = len2(a, b);
+        if l == 0.0 { len2(a, q) } else { ((b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0])).abs() / l }
+    };
+    let mut out = Vec::new();
+    let mut k0 = 0;
+    while k0 < n {
+        // Grow the stretch from point k0 while every point between stays on the line.
+        let mut k1 = k0 + 1;
+        while k1 < n && (k0 + 1..=k1).all(|k| off_line(at(start + k0), at(start + k1 + 1), at(start + k)) <= STRAIGHT_TOL) {
+            k1 += 1;
+        }
+        out.push((s_of(k0), s_of(k1)));
+        k0 = k1;
+    }
+    out
+}
+
+/// Where `n` tabs go on a closed ring: evenly spaced, and with `avoid_corners` each moved onto
+/// the nearest straight stretch that holds its whole `span`. A tab moves at most half the room
+/// its neighbours leave it, so tabs never meet; one with no such stretch in reach stays put.
+fn tab_centres(ring: &[P2], n: usize, span: f64, avoid_corners: bool) -> Vec<P2> {
+    let perimeter = ring_length(ring);
+    if n == 0 || perimeter <= 0.0 {
+        return Vec::new();
+    }
+    let even = (0..n).map(|k| perimeter * (k as f64 + 0.5) / n as f64);
+    if !avoid_corners {
+        return even.map(|s| point_at(ring, s)).collect();
+    }
+    let room: Vec<(f64, f64)> = straight_stretches(ring)
+        .into_iter()
+        .filter(|&(a, b)| b - a >= span)
+        .map(|(a, b)| (a + span / 2.0, b - span / 2.0))
+        .collect();
+    let reach = ((perimeter / n as f64 - span) / 2.0).max(0.0);
+    even.map(|s| {
+        let moved = room
+            .iter()
+            .flat_map(|&(a, b)| [-perimeter, 0.0, perimeter].map(|k| s.clamp(a + k, b + k)))
+            .min_by(|x, y| (x - s).abs().total_cmp(&(y - s).abs()))
+            .filter(|c| (c - s).abs() <= reach + 1e-9);
+        point_at(ring, moved.unwrap_or(s).rem_euclid(perimeter))
+    })
+    .collect()
 }
 
 fn ring_length(ring: &[P2]) -> f64 {

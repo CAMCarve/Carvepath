@@ -280,6 +280,8 @@ pub fn toolpath_kind_from_form(t: &Toolpath, p: &Value, detail: f64) -> Result<K
                 tabs: if by_spacing { 0 } else { num(p, "tabs", 0.0)?.max(0.0).round() as usize },
                 tab_spacing,
                 tab_shape: choice::<TabShape>(p, "tab_shape", "flat", "flat, ramped")?,
+                // Forms from before the setting keep their tabs where they were; new ones have it on.
+                tab_avoid_corners: flag(p, "tab_avoid_corners", false),
                 tab_length: num(p, "tab_length", d.tab_length)?,
                 tab_thickness: num(p, "tab_thickness", d.tab_thickness)?,
                 final_pass: num(p, "final_pass", d.final_pass)?,

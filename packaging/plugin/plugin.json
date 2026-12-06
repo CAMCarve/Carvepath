@@ -699,6 +699,12 @@
               "description": "Flat: the tool stops and lifts straight over each tab. Ramped: it rides up onto the tab and down the far side without stopping",
               "title": "Tab shape"
             },
+            "tab_avoid_corners": {
+              "type": "boolean",
+              "default": true,
+              "title": "Keep tabs off corners and curves",
+              "description": "Move each tab onto a straight stretch of the cut where there is one nearby, so it is easier to clean up"
+            },
             "tool_diameter": {
               "$ref": "#/$defs/tool_diameter",
               "description": "End mill diameter",

@@ -181,6 +181,68 @@ fn profile_ramped_tabs_with_a_ramped_entry_and_a_final_pass() {
         "the final pass only moves straight down on its way in");
 }
 
+/// The stretches of a pass held up over tabs (above `floor`), each as its points.
+fn tab_runs(ps: &Pass, floor: f64) -> Vec<Vec<[f64; 3]>> {
+    let mut runs: Vec<Vec<[f64; 3]>> = Vec::new();
+    let mut run = Vec::new();
+    for m in &ps.moves {
+        if m.to[2] > floor + 1e-6 {
+            run.push(m.to);
+        } else if !run.is_empty() {
+            runs.push(std::mem::take(&mut run));
+        }
+    }
+    if !run.is_empty() {
+        runs.push(run);
+    }
+    runs
+}
+
+#[test]
+fn profile_tabs_keep_off_corners_when_asked() {
+    // Outside the 40 x 20 plate with a 3 mm tool, the cut runs straight 1.5 mm out from each
+    // side and round an arc at each corner. Five tabs, evenly spaced, land two on the arcs.
+    let on_a_side = |q: [f64; 3]| {
+        let near = |a: f64, b: f64| (a - b).abs() < 1e-3;
+        ((near(q[0], -1.5) || near(q[0], 41.5)) && (-1e-3..=20.001).contains(&q[1]))
+            || ((near(q[1], -1.5) || near(q[1], 21.5)) && (-1e-3..=40.001).contains(&q[0]))
+    };
+    for shape in [TabShape::Flat, TabShape::Ramped] {
+        let p = ProfileParams { tool: end_mill(3.0), depth: 6.0, tabs: 5, tab_length: 3.0, tab_thickness: 1.0, tab_shape: shape, ramp_angle_deg: 0.0, ..ProfileParams::default() };
+        let last = |avoid: bool| profile(&rect_region(), &ProfileParams { tab_avoid_corners: avoid, ..p.clone() }).unwrap().passes.last().unwrap().clone();
+        let (before, after) = (tab_runs(&last(false), -6.0), tab_runs(&last(true), -6.0));
+        assert_eq!(before.len(), 5, "{shape:?}");
+        assert_eq!(after.len(), 5, "{shape:?}: every tab is kept");
+        assert!(before.iter().any(|r| !r.iter().all(|&q| on_a_side(q))), "{shape:?}: evenly spaced, some tab is on a corner");
+        for r in &after {
+            assert!(r.iter().all(|&q| on_a_side(q)), "{shape:?}: a tab (ramps and all) is on a corner: {r:?}");
+        }
+    }
+}
+
+#[test]
+fn profile_tabs_stay_put_where_there_is_no_straight_stretch() {
+    // A circle is curved all round: its tabs stay evenly spaced.
+    let circle: Vec<[f64; 2]> = (0..360).map(|k| { let a = (k as f64).to_radians(); [25.0 * a.cos(), 25.0 * a.sin()] }).collect();
+    let p = ProfileParams { tool: end_mill(3.0), depth: 6.0, tabs: 4, tab_length: 5.0, tab_thickness: 2.0, ramp_angle_deg: 0.0, ..ProfileParams::default() };
+    let region = vec![Region { outer: circle, holes: vec![] }];
+    let a = profile(&region, &p).unwrap();
+    let b = profile(&region, &ProfileParams { tab_avoid_corners: true, ..p.clone() }).unwrap();
+    assert_eq!(pts(&a), pts(&b));
+}
+
+#[test]
+fn profile_tabs_off_corners_on_a_big_sheet_part() {
+    // A 1200 x 600 mm part with tabs every 150 mm: placing them stays quick, and they all fit.
+    let regions = vec![Region { outer: rect(0.0, 0.0, 1200.0, 600.0), holes: vec![] }];
+    let p = ProfileParams { tool: end_mill(6.35), depth: 18.0, tab_spacing: 150.0, tab_avoid_corners: true, tab_shape: TabShape::Ramped, tab_length: 8.0, tab_thickness: 3.0, ramp_angle_deg: 0.0, ..ProfileParams::default() };
+    let started = std::time::Instant::now();
+    let op = profile(&regions, &p).unwrap();
+    assert!(started.elapsed().as_secs_f64() < 2.0, "{:?}", started.elapsed());
+    assert!(op.warnings.is_empty(), "{:?}", op.warnings);
+    assert_eq!(tab_runs(op.passes.last().unwrap(), -18.0).len(), 24);
+}
+
 #[test]
 fn profile_final_pass_leaves_a_skin_then_takes_it_off_at_full_depth() {
     let p = ProfileParams { tool: end_mill(3.0), depth: 6.0, ramp_angle_deg: 0.0, final_pass: 0.25, ..ProfileParams::default() };
@@ -806,3 +868,4 @@ fn passes_are_joined_by_the_moves_between_them() {
         ]
     );
 }
+
