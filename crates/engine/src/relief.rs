@@ -481,7 +481,7 @@ pub fn finishing(hm: &Heightmap, p: &FinishParams) -> Result<Operation, Error> {
         let pts = simplify(&raster(&zc, s, along_y), tol);
         passes.push(Pass { moves: pts.into_iter().map(|to| Move { to, rapid: false }).collect() });
     }
-    Ok(Operation { name: "3D Finishing".into(), tool: t.clone(), passes, dwell_s: 0.0 })
+    Ok(Operation { name: "3D Finishing".into(), tool: t.clone(), passes, warnings: Vec::new(), dwell_s: 0.0 })
 }
 
 // ---------------------------------------------------------------- roughing ----
@@ -722,7 +722,7 @@ pub fn roughing(hm: &Heightmap, p: &RoughParams) -> Result<Operation, Error> {
     if passes.is_empty() {
         return err("nothing to rough: the tool fits nowhere below the stock top");
     }
-    Ok(Operation { name: "3D Roughing".into(), tool: t.clone(), passes, dwell_s: 0.0 })
+    Ok(Operation { name: "3D Roughing".into(), tool: t.clone(), passes, warnings: Vec::new(), dwell_s: 0.0 })
 }
 
 /// A lighter copy of operations for drawing: each pass simplified until the

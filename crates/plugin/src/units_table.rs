@@ -10,6 +10,7 @@ pub const FIELDS: &[(&str, &str, f64, bool)] = &[
     ("profile", "depth", 6.0, false),
     ("profile", "allowance", 0.0, false),
     ("profile", "final_pass", 0.0, false),
+    ("profile", "tab_spacing", 150.0, false),
     ("profile", "tab_length", 6.0, false),
     ("profile", "tab_thickness", 1.5, false),
     ("profile", "tool_diameter", 3.175, false),
@@ -104,7 +105,7 @@ pub const FIELDS: &[(&str, &str, f64, bool)] = &[
 /// Every toolpath form's fields, for the dialog hook (a patch may only name declared fields).
 pub const PROPS: &[(&str, &[&str])] = &[
     ("v-carve", &["units", "name", "profiles", "tool", "max_depth", "flat_tool_diameter", "stepover", "stepdown", "floor_ridge", "ramp_angle_deg", "bit_angle_deg", "feed", "plunge_feed", "rpm", "preview"]),
-    ("profile", &["units", "name", "profiles", "tool", "depth", "side", "direction", "allowance", "final_pass", "ramp_angle_deg", "tabs", "tab_length", "tab_thickness", "tool_diameter", "pass_depth", "feed", "plunge_feed", "rpm", "preview"]),
+    ("profile", &["units", "name", "profiles", "tool", "depth", "side", "direction", "allowance", "final_pass", "ramp_angle_deg", "tab_placement", "tabs", "tab_spacing", "tab_length", "tab_thickness", "tab_shape", "tool_diameter", "pass_depth", "feed", "plunge_feed", "rpm", "preview"]),
     ("pocket", &["units", "name", "profiles", "tool", "depth", "style", "raster_angle_deg", "allowance", "final_pass", "ramp_angle_deg", "tool_diameter", "pass_depth", "stepover", "feed", "plunge_feed", "rpm", "preview"]),
     ("drilling", &["units", "name", "profiles", "tool", "depth", "peck", "full_retract", "dwell_s", "min_diameter", "max_diameter", "tool_diameter", "feed", "plunge_feed", "rpm", "preview"]),
     ("chamfer", &["units", "name", "profiles", "tool", "width", "side", "direction", "bit_angle_deg", "tip_diameter", "pass_depth", "feed", "plunge_feed", "rpm", "preview"]),

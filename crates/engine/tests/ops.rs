@@ -85,6 +85,102 @@ fn profile_tabs_hold_the_part() {
     assert!(op.passes[0].moves.iter().all(|m| (m.to[2] + 2.0).abs() < 1e-9));
 }
 
+/// Length of a pass's moves that stay at height `z`.
+fn length_at(ps: &Pass, z: f64) -> f64 {
+    ps.moves.windows(2).filter(|w| (w[0].to[2] - z).abs() < 1e-9 && (w[1].to[2] - z).abs() < 1e-9)
+        .map(|w| (w[1].to[0] - w[0].to[0]).hypot(w[1].to[1] - w[0].to[1])).sum()
+}
+
+#[test]
+fn profile_shapes_too_short_for_their_tabs_get_as_many_as_fit_and_a_warning() {
+    // Outside a 3 mm tool, each tab lifts the cut 12 + 3 = 15 mm. The 40 x 20 plate's cut is
+    // 129.4 mm round (room for 8), the 10 x 10 square's 49.4 (room for 3), the 1 x 1 square's
+    // 13.4 (none).
+    let regions = vec![
+        Region { outer: rect(0.0, 0.0, 40.0, 20.0), holes: vec![] },
+        Region { outer: rect(60.0, 0.0, 70.0, 10.0), holes: vec![] },
+        Region { outer: rect(80.0, 0.0, 81.0, 1.0), holes: vec![] },
+    ];
+    let p = ProfileParams { tool: end_mill(3.0), depth: 6.0, tabs: 4, tab_length: 12.0, tab_thickness: 2.0, ramp_angle_deg: 0.0, ..ProfileParams::default() };
+    let op = profile(&regions, &p).unwrap();
+    let lifted = |i: usize| length_at(&op.passes[i], -4.0);
+    assert!((lifted(2) - 4.0 * 15.0).abs() < 0.05, "the plate keeps its 4: {:.2}", lifted(2));
+    assert!((lifted(5) - 3.0 * 15.0).abs() < 0.05, "the square gets 3: {:.2}", lifted(5));
+    assert!(lifted(8) < 1e-9, "the small square gets none");
+    assert_eq!(op.warnings.len(), 2, "{:?}", op.warnings);
+    assert_eq!(op.warnings[0], "1 shape is too short for a tab and will cut free: each tab takes 15.0 mm of the cut");
+    assert_eq!(op.warnings[1], "1 shape has room for fewer tabs than asked, as few as 3");
+    // The warnings go wherever tool warnings go (the toolpath's reply and the G-code), named.
+    let named = carvepath_engine::setup::check_tools(std::slice::from_ref(&op));
+    assert_eq!(named[0], format!("Profile: {}", op.warnings[0]));
+    // Shapes with room for all their tabs give no warning.
+    let p = ProfileParams { tabs: 3, ..p };
+    assert!(profile(&regions[..2], &p).unwrap().warnings.is_empty());
+}
+
+#[test]
+fn profile_tabs_by_spacing_follow_each_shapes_size() {
+    // The plate's cut is 129.4 mm round: a tab every 30 mm gives 4 (129.4 / 30 = 4.3).
+    let tabs = |spacing: f64| {
+        let p = ProfileParams { tool: end_mill(3.0), depth: 6.0, tab_spacing: spacing, tab_length: 5.0, tab_thickness: 2.0, ramp_angle_deg: 0.0, ..ProfileParams::default() };
+        let op = profile(&rect_region(), &p).unwrap();
+        assert!(op.warnings.is_empty(), "{:?}", op.warnings);
+        length_at(&op.passes[2], -4.0) / 8.0
+    };
+    assert!((tabs(30.0) - 4.0).abs() < 0.01);
+    assert!((tabs(15.0) - 9.0).abs() < 0.01);
+    // However far apart, every shape gets one.
+    assert!((tabs(1000.0) - 1.0).abs() < 0.01);
+    // The count is ignored when spaced.
+    let p = ProfileParams { tool: end_mill(3.0), tabs: 7, tab_spacing: 30.0, tab_length: 5.0, tab_thickness: 2.0, ramp_angle_deg: 0.0, ..ProfileParams::default() };
+    assert!((length_at(&profile(&rect_region(), &p).unwrap().passes[2], -4.0) - 32.0).abs() < 0.05);
+}
+
+#[test]
+fn profile_ramped_tabs_ride_over_without_stopping() {
+    let tool = end_mill(3.0);
+    let flat = ProfileParams { tool: tool.clone(), depth: 6.0, tabs: 4, tab_length: 5.0, tab_thickness: 2.0, ramp_angle_deg: 0.0, ..ProfileParams::default() };
+    let ramped = ProfileParams { tab_shape: TabShape::Ramped, ..flat.clone() };
+    let (f, r) = (profile(&rect_region(), &flat).unwrap(), profile(&rect_region(), &ramped).unwrap());
+    let vertical = |ps: &Pass| ps.moves.windows(2).filter(|w| (w[0].to[0] - w[1].to[0]).hypot(w[0].to[1] - w[1].to[1]) < 1e-9 && (w[0].to[2] - w[1].to[2]).abs() > 1e-9).count();
+    assert_eq!(vertical(&f.passes[2]), 8, "flat tabs: up and down at each of 4 tabs");
+    assert_eq!(vertical(&r.passes[2]), 0, "ramped tabs: no stop to move in Z");
+    // The tab's full height is as long as a flat tab's.
+    assert!((length_at(&r.passes[2], -4.0) - 32.0).abs() < 0.05, "{:.3}", length_at(&r.passes[2], -4.0));
+    // The ramps go down no faster than the plunge rate (feed 1000, plunge 300 mm/min), and they
+    // are there: the steepest move is that steep.
+    let mut steepest: f64 = 0.0;
+    for w in r.passes[2].moves.windows(2) {
+        let (a, b) = (w[0].to, w[1].to);
+        let len = (b[0] - a[0]).hypot(b[1] - a[1]).hypot(b[2] - a[2]);
+        if len > 1e-9 {
+            steepest = steepest.max((a[2] - b[2]) / len * tool.feed);
+        }
+        assert!(b[2] >= -6.0 - 1e-9 && b[2] <= -4.0 + 1e-9, "{b:?}");
+    }
+    assert!((steepest - tool.plunge_feed).abs() < 1.0, "steepest descent {steepest:.1} mm/min");
+    assert!(r.passes[..2].iter().zip(&f.passes[..2]).all(|(a, b)| a.moves.len() == b.moves.len()), "passes above the tab top are untouched");
+    // The ramps take room: 5 + 3 mm on top plus 2 / 0.31 mm each side, 20.7 mm in all. A
+    // shape with too little room for 4 of those gets fewer.
+    let r = profile(&[Region { outer: rect(0.0, 0.0, 15.0, 15.0), holes: vec![] }], &ramped).unwrap();
+    assert!(r.warnings.iter().any(|w| w.contains("as few as 3")), "{:?}", r.warnings);
+}
+
+#[test]
+fn profile_ramped_tabs_with_a_ramped_entry_and_a_final_pass() {
+    let p = ProfileParams { tool: end_mill(3.0), depth: 6.0, tabs: 3, tab_shape: TabShape::Ramped, tab_length: 5.0, tab_thickness: 2.0, ramp_angle_deg: 3.0, final_pass: 0.3, ..ProfileParams::default() };
+    let op = profile(&rect_region(), &p).unwrap();
+    assert!(op.warnings.is_empty(), "{:?}", op.warnings);
+    for ps in &op.passes[2..] {
+        // Below the tab top only between tabs, and the tabs' full height is there on every pass.
+        assert!(ps.moves.iter().all(|m| m.to[2] >= -6.0 - 1e-9 && m.to[2] <= 0.0));
+        assert!(length_at(ps, -4.0) > 3.0 * 8.0 - 0.1, "{:.3}", length_at(ps, -4.0));
+    }
+    let last = op.passes.last().unwrap();
+    assert!(last.moves.windows(2).all(|w| (w[0].to[0] - w[1].to[0]).hypot(w[0].to[1] - w[1].to[1]) > 1e-9 || (w[0].to[2] - w[1].to[2]).abs() < 1e-9 || w[0].to[2] > -4.0 - 1e-9),
+        "the final pass only moves straight down on its way in");
+}
+
 #[test]
 fn profile_final_pass_leaves_a_skin_then_takes_it_off_at_full_depth() {
     let p = ProfileParams { tool: end_mill(3.0), depth: 6.0, ramp_angle_deg: 0.0, final_pass: 0.25, ..ProfileParams::default() };

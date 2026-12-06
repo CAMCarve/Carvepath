@@ -4,6 +4,22 @@ Carvepath is released as two SolidCraft plugins, each from its own repository: *
 (`CAMCarve/Carvepath`) and **Export G-code** (`CAMCarve/carvepath-exporter`). Both are built
 from this repository and released together.
 
+## Unreleased
+
+- New: Profile's tab settings have their own **Tabs** section.
+- New: **Place tabs › Spaced along the cut** puts a tab every **Tab spacing** along each shape
+  (at least one on every shape), so big shapes get more tabs than small ones in one toolpath.
+  **A number per shape** works as before.
+- New: **Tab shape › Ramped (3D)**: the tool rides up onto each tab and down the far side without
+  stopping, instead of lifting straight up and plunging again. The tab keeps its full thickness
+  over its whole length, and its ramps are outside that length, no steeper than lets the tool go
+  down at its plunge rate.
+- A shape too short for all its tabs now gets as many as fit, and one too short for any gets a
+  warning that it will cut free. Before, such a shape silently got no tabs at all. The warnings
+  show in the toolpath's result and as comments at the top of the G-code.
+- **Update Export G-code too.** An older one doesn't know the new settings: it cuts spaced tabs
+  as **no tabs at all**, so parts cut free, and ramped tabs as flat ones.
+
 ## 0.2.4: final passes and out-of-date toolpaths
 
 - New: Profile's **Final pass** (inside or outside cuts). The passes down leave this much on the

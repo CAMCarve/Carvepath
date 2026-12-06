@@ -6,7 +6,7 @@ use crate::craft::plugin::types::PluginError;
 use crate::units_table;
 use carvepath_engine::image::{self as img, ImagePlace, ImageRelief, PhotoParams};
 use carvepath_engine::job::{self, InlayPart, Kind};
-use carvepath_engine::ops::{self, Direction, PocketStyle, Side, Tool, ToolKind};
+use carvepath_engine::ops::{self, Direction, PocketStyle, Side, TabShape, Tool, ToolKind};
 use carvepath_engine::relief::{FinishParams, RasterDir, ReliefSource, RoughParams};
 use carvepath_engine::setup::{self, JobUnits};
 use carvepath_engine::Params;
@@ -263,6 +263,13 @@ pub fn toolpath_kind_from_form(t: &Toolpath, p: &Value, detail: f64) -> Result<K
         }
         "profile" => {
             let d = ops::ProfileParams::default();
+            // Spaced: the spacing (0 there would mean no tabs, so it must be positive). By count:
+            // the count, and no spacing. Forms from before the choice have only a count.
+            let by_spacing = one_of(p, "tab_placement", "count", &["count", "spacing"])? == "spacing";
+            let tab_spacing = if by_spacing { num(p, "tab_spacing", 150.0)? } else { 0.0 };
+            if by_spacing && (tab_spacing.is_nan() || tab_spacing <= 0.0) {
+                return Err(bad("tab_spacing", "must be more than 0"));
+            }
             Kind::Profile(ops::ProfileParams {
                 tool: tool_from(p, ToolKind::EndMill, &em)?,
                 depth: num(p, "depth", d.depth)?,
@@ -270,7 +277,9 @@ pub fn toolpath_kind_from_form(t: &Toolpath, p: &Value, detail: f64) -> Result<K
                 direction: choice::<Direction>(p, "direction", "climb", "climb, conventional")?,
                 allowance: num(p, "allowance", d.allowance)?,
                 ramp_angle_deg: num(p, "ramp_angle_deg", d.ramp_angle_deg)?,
-                tabs: num(p, "tabs", 0.0)?.max(0.0).round() as usize,
+                tabs: if by_spacing { 0 } else { num(p, "tabs", 0.0)?.max(0.0).round() as usize },
+                tab_spacing,
+                tab_shape: choice::<TabShape>(p, "tab_shape", "flat", "flat, ramped")?,
                 tab_length: num(p, "tab_length", d.tab_length)?,
                 tab_thickness: num(p, "tab_thickness", d.tab_thickness)?,
                 final_pass: num(p, "final_pass", d.final_pass)?,

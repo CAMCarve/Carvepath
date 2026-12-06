@@ -23,24 +23,24 @@ fn job() -> Vec<Operation> {
     lines.push(Move { to: [20.0, 0.0, 1.0], rapid: true });
     lines.push(Move { to: [20.0, 10.0, 1.0], rapid: true });
     lines.extend(cut([[20.0, 10.0, -3.0], [0.0, 10.0, -3.0]]));
-    let profile = Operation { name: "Profile (1)".into(), tool: end_mill.clone(), passes: vec![Pass { moves: circle }, Pass { moves: lines }], dwell_s: 0.0 };
+    let profile = Operation { name: "Profile (1)".into(), tool: end_mill.clone(), passes: vec![Pass { moves: circle }, Pass { moves: lines }], warnings: Vec::new(), dwell_s: 0.0 };
     // The same tool at another speed, its pass starting with a rapid.
     let mut start = vec![Move { to: [5.0, 5.0, 0.5], rapid: true }];
     start.extend(cut([[5.0, 5.0, -1.0], [15.0, 5.0, -1.0]]));
-    let pocket = Operation { name: "Pocket 1".into(), tool: Tool { rpm: 16000.0, ..end_mill }, passes: vec![Pass { moves: start }], dwell_s: 0.0 };
+    let pocket = Operation { name: "Pocket 1".into(), tool: Tool { rpm: 16000.0, ..end_mill }, passes: vec![Pass { moves: start }], warnings: Vec::new(), dwell_s: 0.0 };
     // A drill with a dwell at the bottom of the hole.
     let drill = Operation {
         name: "Drill 1".into(),
         tool: Tool { kind: ToolKind::Drill, diameter: 3.0, number: Some(3), ..Tool::default() },
         passes: vec![Pass { moves: cut([[30.0, 30.0, -1.0], [30.0, 30.0, -4.0]]) }],
-        dwell_s: 0.5,
+        warnings: Vec::new(), dwell_s: 0.5,
     };
     // A tool that isn't in the tool database: no number.
     let vcarve = Operation {
         name: "V-carve 1".into(),
         tool: Tool { kind: ToolKind::VBit, angle_deg: 60.0, ..Tool::default() },
         passes: vec![Pass { moves: cut([[0.0, 0.0, -0.5], [10.0, 10.0, -1.25]]) }],
-        dwell_s: 0.0,
+        warnings: Vec::new(), dwell_s: 0.0,
     };
     vec![profile, pocket, drill, vcarve]
 }

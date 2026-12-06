@@ -627,11 +627,47 @@
               "$ref": "#/$defs/ramp_angle_deg",
               "description": "Ramp-in angle along the path, degrees (0: plunge)"
             },
+            "tab_placement": {
+              "type": "string",
+              "default": "count",
+              "oneOf": [
+                {
+                  "const": "count",
+                  "title": "A number per shape"
+                },
+                {
+                  "const": "spacing",
+                  "title": "Spaced along the cut"
+                }
+              ],
+              "description": "A set number of tabs on every shape, or one every so far, so bigger shapes get more",
+              "title": "Place tabs",
+              "x-solidcraft-section": "Tabs"
+            },
             "tabs": {
               "type": "number",
               "default": 0,
               "description": "Holding tabs per closed shape (0: none)",
-              "title": "Tabs"
+              "title": "Tabs per shape",
+              "x-solidcraft-visible-when": {
+                "field": "tab_placement",
+                "in": [
+                  "count"
+                ]
+              }
+            },
+            "tab_spacing": {
+              "type": "number",
+              "default": 150,
+              "description": "One tab every this far along each shape, and at least one on every shape",
+              "x-solidcraft-unit-from": "units",
+              "title": "Tab spacing",
+              "x-solidcraft-visible-when": {
+                "field": "tab_placement",
+                "in": [
+                  "spacing"
+                ]
+              }
             },
             "tab_length": {
               "type": "number",
@@ -646,6 +682,22 @@
               "description": "Tab thickness above the bottom of the cut",
               "x-solidcraft-unit-from": "units",
               "title": "Tab thickness"
+            },
+            "tab_shape": {
+              "type": "string",
+              "default": "flat",
+              "oneOf": [
+                {
+                  "const": "flat",
+                  "title": "Flat"
+                },
+                {
+                  "const": "ramped",
+                  "title": "Ramped (3D)"
+                }
+              ],
+              "description": "Flat: the tool stops and lifts straight over each tab. Ramped: it rides up onto the tab and down the far side without stopping",
+              "title": "Tab shape"
             },
             "tool_diameter": {
               "$ref": "#/$defs/tool_diameter",

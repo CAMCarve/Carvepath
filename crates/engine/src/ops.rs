@@ -228,6 +228,10 @@ pub struct Operation {
     pub passes: Vec<Pass>,
     /// Pause at the bottom of each drilled hole, seconds.
     pub dwell_s: f64,
+    /// What the operation couldn't do as asked, for the user and the G-code's comments
+    /// (`setup::check_tools` puts the operation's name in front). No brackets.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
 }
 
 impl Operation {
@@ -390,6 +394,100 @@ fn apply_tabs(pass: &[[f64; 3]], perimeter: f64, intervals: &[(f64, f64)], tab_t
     out
 }
 
+/// The shape of a tab along the cut.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TabShape {
+    /// The tool stops, lifts straight up, crosses the tab and plunges again.
+    #[default]
+    Flat,
+    /// The tool ramps up onto the tab and down the far side without stopping.
+    Ramped,
+}
+
+/// The slope of a ramped tab's sides (rise over run): the steepest at which the tool, at its
+/// feed rate, goes down no faster than its plunge rate, and never steeper than 45°.
+fn tab_slope(tool: &Tool) -> f64 {
+    let r = (tool.plunge_feed / tool.feed).clamp(0.01, 1.0);
+    (r.asin().min(std::f64::consts::FRAC_PI_4)).tan()
+}
+
+/// Ramped tabs on a closed-loop pass: the cut is held up at `tab_top` within each interval
+/// (as `apply_tabs`), and on either side rises to it at `slope`, so the tool never stops.
+fn apply_ramped_tabs(pass: &[[f64; 3]], perimeter: f64, intervals: &[(f64, f64)], tab_top: f64, slope: f64) -> Vec<[f64; 3]> {
+    if intervals.is_empty() || pass.len() < 2 || perimeter <= 0.0 || slope <= 0.0 {
+        return pass.to_vec();
+    }
+    let deepest = pass.iter().map(|q| q[2]).fold(f64::MAX, f64::min);
+    // Beyond this far from a tab its ramp is below the whole pass.
+    let reach = ((tab_top - deepest) / slope).max(0.0);
+    let mut out: Vec<[f64; 3]> = Vec::new();
+    let mut s = 0.0;
+    for w in pass.windows(2) {
+        let (p0, p1) = (w[0], w[1]);
+        let l = len2([p0[0], p0[1]], [p1[0], p1[1]]);
+        // The tabs (as arc-length intervals on this lap or a neighbouring one) near this move.
+        let laps = ((s + l) / perimeter).floor() as i64 + 1;
+        let mut near: Vec<(f64, f64)> = Vec::new();
+        let mut cuts = vec![0.0, 1.0];
+        for k in -1..=laps {
+            for &(a, b) in intervals {
+                let (a, b) = (a + k as f64 * perimeter, b + k as f64 * perimeter);
+                if b + reach < s || a - reach > s + l {
+                    continue;
+                }
+                near.push((a, b));
+                if l > 0.0 {
+                    cuts.extend([a - reach, a, b, b + reach].into_iter().filter(|&e| e > s && e < s + l).map(|e| (e - s) / l));
+                }
+            }
+        }
+        if near.is_empty() {
+            for q in [p0, p1] {
+                if out.last() != Some(&q) {
+                    out.push(q);
+                }
+            }
+            s += l;
+            continue;
+        }
+        // The height along the move: the pass's, or a tab's where that is higher. Each is linear
+        // between the cuts, so the highest bends only where two of them cross.
+        let pass_z = |t: f64| p0[2] + (p1[2] - p0[2]) * t;
+        let tab_z = |(a, b): (f64, f64), t: f64| {
+            let x = s + l * t;
+            tab_top - slope * (a - x).max(x - b).max(0.0)
+        };
+        cuts.sort_by(|x, y| x.total_cmp(y));
+        let mut ts = cuts.clone();
+        for c in cuts.windows(2) {
+            let (t0, t1) = (c[0], c[1]);
+            if t1 - t0 < 1e-12 {
+                continue;
+            }
+            let lines: Vec<(f64, f64)> = std::iter::once((pass_z(t0), pass_z(t1))).chain(near.iter().map(|&iv| (tab_z(iv, t0), tab_z(iv, t1)))).collect();
+            for i in 0..lines.len() {
+                for j in i + 1..lines.len() {
+                    let (d0, d1) = (lines[i].0 - lines[j].0, lines[i].1 - lines[j].1);
+                    if d0 * d1 < 0.0 {
+                        ts.push(t0 + (t1 - t0) * d0 / (d0 - d1));
+                    }
+                }
+            }
+        }
+        ts.sort_by(|x, y| x.total_cmp(y));
+        for t in ts {
+            let z = near.iter().map(|&iv| tab_z(iv, t)).fold(pass_z(t), f64::max);
+            let q = [p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t, z];
+            if out.last().is_none_or(|&last: &[f64; 3]| (last[0] - q[0]).abs() > 1e-9 || (last[1] - q[1]).abs() > 1e-9 || (last[2] - q[2]).abs() > 1e-9) {
+                out.push(q);
+            }
+        }
+        s += l;
+    }
+    out
+}
+
 // ---------------------------------------------------------------- profile ----
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
@@ -422,8 +520,11 @@ pub struct ProfileParams {
     pub allowance: f64,
     /// Ramp-in angle along the path, degrees (0: plunge).
     pub ramp_angle_deg: f64,
-    /// Holding tabs per closed loop (0: none).
+    /// Holding tabs per closed loop (0: none), when `tab_spacing` is 0.
     pub tabs: usize,
+    /// One tab every this far along each loop, mm (0: `tabs` per loop instead).
+    pub tab_spacing: f64,
+    pub tab_shape: TabShape,
     /// Tab length along the cut (the material left), mm.
     pub tab_length: f64,
     /// Tab thickness (height left above the bottom of the cut), mm.
@@ -444,6 +545,8 @@ impl Default for ProfileParams {
             allowance: 0.0,
             ramp_angle_deg: 3.0,
             tabs: 0,
+            tab_spacing: 0.0,
+            tab_shape: TabShape::Flat,
             tab_length: 6.0,
             tab_thickness: 1.5,
             final_pass: 0.0,
@@ -501,7 +604,11 @@ pub fn profile(regions: &[Region], p: &ProfileParams) -> Result<Operation, Error
     if !(p.depth > 0.0) {
         return err("profile: depth must be positive");
     }
-    if p.tabs > 0 && !(p.tab_thickness > 0.0 && p.tab_thickness < p.depth && p.tab_length > 0.0) {
+    if !(p.tab_spacing >= 0.0) {
+        return err("profile: the tab spacing can't be negative");
+    }
+    let tabs_on = p.tabs > 0 || p.tab_spacing > 0.0;
+    if tabs_on && !(p.tab_thickness > 0.0 && p.tab_thickness < p.depth && p.tab_length > 0.0) {
         return err("profile: tabs need a length and a thickness less than the cut depth");
     }
     if !(p.final_pass >= 0.0) {
@@ -518,15 +625,31 @@ pub fn profile(regions: &[Region], p: &ProfileParams) -> Result<Operation, Error
     let d = if p.side == Side::On { 0.0 } else { r + p.allowance };
     let depths = pass_depths(p.depth, p.tool.pass_depth);
     let tab_top = -(p.depth - p.tab_thickness);
-    // Tabs evenly spaced; the lifted stretch is the tab plus the tool's width.
+    // Tabs evenly spaced; the lifted stretch is the tab plus the tool's width, and a ramped
+    // tab's ramps either side.
     let lift = p.tab_length + p.tool.diameter;
+    let slope = tab_slope(&p.tool);
+    let span = lift + if p.tab_shape == TabShape::Ramped { 2.0 * p.tab_thickness / slope } else { 0.0 };
+    let wanted = |perimeter: f64| -> usize {
+        if p.tab_spacing > 0.0 {
+            ((perimeter / p.tab_spacing).round() as usize).max(1)
+        } else {
+            p.tabs
+        }
+    };
+    // As many as fit with some cut between them: a loop too short for all of them gets fewer.
+    let fit = |perimeter: f64| -> usize { wanted(perimeter).min(((perimeter / span).ceil() as usize).saturating_sub(1)) };
     let even_tabs = |ring: &[P2]| -> Vec<P2> {
         let perimeter = ring_length(ring);
-        if p.tabs == 0 || perimeter <= lift * p.tabs as f64 {
-            return Vec::new();
-        }
-        (0..p.tabs).map(|k| point_at(ring, perimeter * (k as f64 + 0.5) / p.tabs as f64)).collect()
+        let n = fit(perimeter);
+        (0..n).map(|k| point_at(ring, perimeter * (k as f64 + 0.5) / n as f64)).collect()
     };
+    let with_tabs = |pts: Vec<[f64; 3]>, perimeter: f64, intervals: &[(f64, f64)]| match p.tab_shape {
+        TabShape::Flat => apply_tabs(&pts, perimeter, intervals, tab_top),
+        TabShape::Ramped => apply_ramped_tabs(&pts, perimeter, intervals, tab_top, slope),
+    };
+    // Loops with fewer tabs than asked (and the fewest any got), and loops with none.
+    let (mut fewer, mut fewest, mut bare) = (0, usize::MAX, 0);
     // Each outline is cut to full depth before the next. With a final pass, the passes down
     // follow an outline `last` further from the part, and the final pass the outline itself,
     // once at full depth. Tabs are placed on the final outline, and the passes down lift
@@ -535,6 +658,14 @@ pub fn profile(regions: &[Region], p: &ProfileParams) -> Result<Operation, Error
     for region in regions {
         let finals = side_loops(region, p.side, d, p.step);
         let tabs: Vec<P2> = finals.iter().flat_map(|(ring, _)| even_tabs(ring)).collect();
+        for (ring, _) in &finals {
+            let perimeter = ring_length(ring);
+            match (wanted(perimeter), fit(perimeter)) {
+                (w, 0) if w > 0 => bare += 1,
+                (w, n) if n < w => (fewer, fewest) = (fewer + 1, fewest.min(n)),
+                _ => {}
+            }
+        }
         let rough = if last > 0.0 { side_loops(region, p.side, d + last, p.step) } else { finals.clone() };
         let near = last + p.step + 1e-3;
         for (ring, material_inside) in rough {
@@ -544,7 +675,7 @@ pub fn profile(regions: &[Region], p: &ProfileParams) -> Result<Operation, Error
             let mut prev = 0.0;
             for &depth in &depths {
                 let pts = ramp_closed(&ring, -depth, -prev, p.ramp_angle_deg);
-                let pts = if !intervals.is_empty() && -depth < tab_top { apply_tabs(&pts, perimeter, &intervals, tab_top) } else { pts };
+                let pts = if !intervals.is_empty() && -depth < tab_top { with_tabs(pts, perimeter, &intervals) } else { pts };
                 passes.push(Pass::cut(simplify(&pts, 0.002)));
                 prev = depth;
             }
@@ -556,12 +687,22 @@ pub fn profile(regions: &[Region], p: &ProfileParams) -> Result<Operation, Error
                 let intervals = tab_intervals(&ring, &tabs, 1e-3, lift);
                 // Down the cleared slot beside the wall, then once round at full depth.
                 let pts = ramp_closed(&ring, -p.depth, -p.depth, 0.0);
-                let pts = if !intervals.is_empty() { apply_tabs(&pts, perimeter, &intervals, tab_top) } else { pts };
+                let pts = if !intervals.is_empty() { with_tabs(pts, perimeter, &intervals) } else { pts };
                 passes.push(Pass::cut(simplify(&pts, 0.002)));
             }
         }
     }
-    Ok(Operation { name: "Profile".into(), tool: p.tool.clone(), passes, dwell_s: 0.0 })
+    let mut warnings = Vec::new();
+    // No brackets: G-code comments can't hold them.
+    let shapes = |n: usize| if n == 1 { "1 shape is".to_string() } else { format!("{n} shapes are") };
+    if bare > 0 {
+        warnings.push(format!("{} too short for a tab and will cut free: each tab takes {span:.1} mm of the cut", shapes(bare)));
+    }
+    if fewer > 0 {
+        let had = if fewer == 1 { "1 shape has".to_string() } else { format!("{fewer} shapes have") };
+        warnings.push(format!("{had} room for fewer tabs than asked, as few as {fewest}"));
+    }
+    Ok(Operation { name: "Profile".into(), tool: p.tool.clone(), passes, dwell_s: 0.0, warnings })
 }
 
 fn ring_length(ring: &[P2]) -> f64 {
@@ -802,7 +943,7 @@ pub fn pocket(regions: &[Region], p: &PocketParams) -> Result<Operation, Error> 
     if passes.is_empty() {
         return err("pocket: the tool is too large for every selected area");
     }
-    Ok(Operation { name: "Pocket".into(), tool: p.tool.clone(), passes, dwell_s: 0.0 })
+    Ok(Operation { name: "Pocket".into(), tool: p.tool.clone(), passes, warnings: Vec::new(), dwell_s: 0.0 })
 }
 
 /// One piece of a pocket's cut at one depth: an open run or a closed loop.
@@ -982,7 +1123,7 @@ pub fn drill(circles: &[(P2, f64)], p: &DrillParams) -> Result<Operation, Error>
     }
     let mut tool = p.tool.clone();
     tool.kind = ToolKind::Drill;
-    Ok(Operation { name: "Drilling".into(), tool, passes, dwell_s: p.dwell_s })
+    Ok(Operation { name: "Drilling".into(), tool, passes, warnings: Vec::new(), dwell_s: p.dwell_s })
 }
 
 
@@ -1045,7 +1186,7 @@ pub fn chamfer(regions: &[Region], p: &ChamferParams) -> Result<Operation, Error
             }
         }
     }
-    Ok(Operation { name: "Chamfer".into(), tool, passes, dwell_s: 0.0 })
+    Ok(Operation { name: "Chamfer".into(), tool, passes, warnings: Vec::new(), dwell_s: 0.0 })
 }
 
 // ------------------------------------------------------------ V-carve ops ----
@@ -1058,13 +1199,13 @@ pub fn vcarve_operations(tp: &crate::Toolpath, p: &crate::Params, v_tool: &Tool,
             let (start, moves) = crate::ramp_loop(pass, p);
             Pass::cut(std::iter::once(start).chain(moves))
         }).collect();
-        ops.push(Operation { name: format!("{name} - clearing"), tool: ct.clone(), passes, dwell_s: 0.0 });
+        ops.push(Operation { name: format!("{name} - clearing"), tool: ct.clone(), passes, warnings: Vec::new(), dwell_s: 0.0 });
     }
     let passes = tp.passes.iter().map(|q| Pass::cut(q.iter().copied())).collect();
     let mut vt = v_tool.clone();
     vt.kind = ToolKind::VBit;
     vt.angle_deg = p.bit_angle_deg;
-    ops.push(Operation { name: name.to_string(), tool: vt, passes, dwell_s: 0.0 });
+    ops.push(Operation { name: name.to_string(), tool: vt, passes, warnings: Vec::new(), dwell_s: 0.0 });
     ops
 }
 
@@ -1560,7 +1701,7 @@ pub fn quick_engrave(paths: &[crate::Path], regions: &[Region], p: &EngraveParam
     if passes.is_empty() {
         return err("quick engrave: the sketch has no lines to engrave");
     }
-    Ok(Operation { name: "Quick Engrave".into(), tool: p.tool.clone(), passes, dwell_s: 0.0 })
+    Ok(Operation { name: "Quick Engrave".into(), tool: p.tool.clone(), passes, warnings: Vec::new(), dwell_s: 0.0 })
 }
 
 // ---------------------------------------------------------------- fluting ----
@@ -1652,7 +1793,7 @@ pub fn flute(paths: &[crate::Path], p: &FluteParams) -> Result<Operation, Error>
             passes.push(Pass::cut(simplify(&pass, 0.002)));
         }
     }
-    Ok(Operation { name: "Fluting".into(), tool: p.tool.clone(), passes, dwell_s: 0.0 })
+    Ok(Operation { name: "Fluting".into(), tool: p.tool.clone(), passes, warnings: Vec::new(), dwell_s: 0.0 })
 }
 
 // ------------------------------------------------------------------ prism ----
@@ -1701,7 +1842,7 @@ pub fn prism(regions: &[Region], p: &PrismParams) -> Result<Operation, Error> {
         let c = ChamferParams { tool: tool.clone(), width: h * t + tool.tip_diameter / 2.0, side: Side::Outside, direction: p.direction, step: p.step };
         passes.extend(chamfer(std::slice::from_ref(region), &c)?.passes);
     }
-    Ok(Operation { name: "Prism".into(), tool, passes, dwell_s: 0.0 })
+    Ok(Operation { name: "Prism".into(), tool, passes, warnings: Vec::new(), dwell_s: 0.0 })
 }
 
 // --------------------------------------------------------- thread milling ----
@@ -1818,7 +1959,7 @@ pub fn thread_mill(circles: &[(P2, f64)], p: &ThreadParams) -> Result<Operation,
     }
     let mut tool = p.tool.clone();
     tool.kind = ToolKind::ThreadMill;
-    Ok(Operation { name: "Thread Milling".into(), tool, passes, dwell_s: 0.0 })
+    Ok(Operation { name: "Thread Milling".into(), tool, passes, warnings: Vec::new(), dwell_s: 0.0 })
 }
 
 // ------------------------------------------------------- direction ticks ----

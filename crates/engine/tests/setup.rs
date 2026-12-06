@@ -6,7 +6,7 @@ fn op(name: &str, pts: &[[f64; 3]]) -> Operation {
         name: name.into(),
         tool: Tool { kind: ToolKind::EndMill, diameter: 6.0, ..Tool::default() },
         passes: vec![Pass { moves: pts.iter().map(|&to| Move { to, rapid: false }).collect() }],
-        dwell_s: 0.0,
+        warnings: Vec::new(), dwell_s: 0.0,
     }
 }
 

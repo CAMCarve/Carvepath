@@ -727,13 +727,16 @@ pub fn gap_for_map(hm: &crate::relief::Heightmap, top_offset: f64, setup: &Setup
 }
 
 /// Warnings about the tools themselves: a cut deeper than the tool can reach (its flute length,
-/// or for a V-bit the depth at which it is full width).
+/// or for a V-bit the depth at which it is full width). Then what each operation couldn't do
+/// as asked (a shape too short for its tabs).
 pub fn check_tools(ops: &[Operation]) -> Vec<String> {
     ops.iter()
-        .filter_map(|o| {
-            let max = o.tool.max_cut_depth()?;
-            let deepest = o.deepest();
-            (deepest > max + 1e-6).then(|| format!("{} cuts {:.2} mm deep; the {} only reaches {:.2} mm", o.name, deepest, o.tool.name(), max))
+        .flat_map(|o| {
+            let too_deep = o.tool.max_cut_depth().and_then(|max| {
+                let deepest = o.deepest();
+                (deepest > max + 1e-6).then(|| format!("{} cuts {:.2} mm deep; the {} only reaches {:.2} mm", o.name, deepest, o.tool.name(), max))
+            });
+            too_deep.into_iter().chain(o.warnings.iter().map(|w| format!("{}: {w}", o.name)))
         })
         .collect()
 }

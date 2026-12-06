@@ -278,7 +278,7 @@ fn summary(ops: &[Operation]) -> Value {
         "operation": o.name,
         "tool": o.tool.name(),
         "chip_load_mm": o.tool.chip_load().map(|c| (c * 10000.0).round() / 10000.0),
-        "warning": setup::check_tools(std::slice::from_ref(o)).into_iter().next(),
+        "warning": Some(setup::check_tools(std::slice::from_ref(o)).join("; ")).filter(|w| !w.is_empty()),
         "passes": o.passes.len(),
         "deepest_mm": (o.deepest() * 1000.0).round() / 1000.0,
         "cut_length_mm": (o.cut_length() * 10.0).round() / 10.0,

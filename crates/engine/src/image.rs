@@ -499,5 +499,5 @@ pub fn photo_vcarve(g: &Gray, p: &PhotoParams) -> Result<Operation, Error> {
     // The writer feeds down to a pass's first point: start at the hop height.
     let mut tool = p.tool.clone();
     tool.pass_depth = deep;
-    Ok(Operation { name: "Photo V-carve".into(), tool, passes: vec![Pass { moves }], dwell_s: 0.0 })
+    Ok(Operation { name: "Photo V-carve".into(), tool, passes: vec![Pass { moves }], warnings: Vec::new(), dwell_s: 0.0 })
 }
