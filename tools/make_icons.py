@@ -554,7 +554,7 @@ def _end_mill(ic, x, y, w=4.5, h=14, fill=None):
 def _badge(ic, kind):
     """A round badge in the lower right: + for new, x for delete."""
     cx, cy, r = 46, 46, 13
-    ic.ellipse(cx, cy, r, r, fill="#c8452f" if kind == "x" else A2, stroke=INK, w=2)
+    ic.ellipse(cx, cy, r, r, fill="#c06f00" if kind == "x" else A2, stroke=INK, w=2)
     if kind == "+":
         ic.line([(cx - 7, cy), (cx + 7, cy)], "#ffffff", 3.6)
         ic.line([(cx, cy - 7), (cx, cy + 7)], "#ffffff", 3.6)

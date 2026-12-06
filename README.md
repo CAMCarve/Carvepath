@@ -182,9 +182,10 @@ Deleting a toolpath's drawing ("<name> toolpath") from the browser deletes the t
 undoing that brings it back; the panel shows it at the next Carvepath command. Scripts can list,
 move, remove and clear toolpaths through the `toolpaths-manage` entry.
 
-Its **Time** column is each toolpath's cut time, and **Status** says whether it still matches the
-design: **Changed: Redraw** once its sketch or body, or the Job or Machine Setup, has changed
-since it was made. Click it, then **Redraw**, to make it again from its settings. Exported G-code
+Its **Time** column is each toolpath's cut time, and the **Total** row the whole job's. **Status**
+says whether a toolpath still matches the design: **Changed: Redraw** once its sketch or body, or
+the Job or Machine Setup, has changed since it was made. Click it, then **Redraw**, to make it
+again from its settings, or press **Redraw changed** for all of them. Exported G-code
 is always made from the design as it is; only the drawing and time go stale. The status is checked
 whenever a Carvepath command runs (press **Toolpaths** to check now), and is blank for toolpaths
 made before 0.2.4 until they are redrawn.

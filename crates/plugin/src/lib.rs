@@ -42,12 +42,15 @@ thread_local! {
     static DOC: RefCell<Option<Rc<Value>>> = const { RefCell::new(None) };
     /// Whether this run is a dialog's live preview (it can't change within a run).
     static PREVIEW: Cell<Option<bool>> = const { Cell::new(None) };
+    /// Host commands this run has made (a run may make 256).
+    static CALLS: Cell<usize> = const { Cell::new(0) };
 }
 
 /// Start a run afresh: the instance may be reused, and the design may have changed since the last.
 fn begin_run() {
     forget_doc();
     PREVIEW.set(None);
+    CALLS.set(0);
 }
 
 fn forget_doc() {
@@ -55,7 +58,13 @@ fn forget_doc() {
     DOC.set(None);
 }
 
+/// Host commands this run has made so far.
+pub(crate) fn host_calls() -> usize {
+    CALLS.get()
+}
+
 fn run_text(cmd: &str, params: &Value) -> Result<String, PluginError> {
+    CALLS.set(CALLS.get() + 1);
     let reply = commands::run(cmd, &params.to_string());
     if !READS.contains(&cmd) {
         forget_doc();
@@ -297,7 +306,8 @@ fn kind_for(t: &Toolpath, p: &Value) -> Result<Kind, PluginError> {
 
 /// A new toolpath's definition: named as the form says, else afresh.
 fn new_def(job: &Job, kind: Kind, p: &Value, sketch: String, profiles: Vec<usize>, curves: Vec<String>, form: &Value) -> ToolpathDef {
-    let name = text(p, "name").map(String::from).unwrap_or_else(|| job.fresh_name(kind.label()));
+    // A leading "#" is left off: the Toolpaths panel's Total row is "#total".
+    let name = text(p, "name").map(|n| n.trim_start_matches('#').trim().to_string()).filter(|n| !n.is_empty()).unwrap_or_else(|| job.fresh_name(kind.label()));
     // The form, named as saved, so reopening it replaces this toolpath.
     let mut form = form.clone();
     form["params"]["name"] = json!(name);
@@ -680,7 +690,7 @@ fn record_model_thickness(s: &mut setup::Setup, mm: f64) -> bool {
 
 fn material_setup(p: &Value) -> Result<Value, PluginError> {
     let mut s = read_setup()?;
-    let m = form::machine_setup_from_form(p, &s.job.unwrap_or_default(), &s.machine.unwrap_or_default())?;
+    let m = form::machine_setup_from_form(p, &s.job.unwrap_or_default(), &s.machine_or_default())?;
     s.machine = Some(m);
     write_setup(&s)?;
     Ok(json!({ "summary": setup_summary(&s) }))
@@ -689,7 +699,7 @@ fn material_setup(p: &Value) -> Result<Value, PluginError> {
 /// The setup in words, in the job's units: for the Machine Setup's reply and the Toolpaths list.
 fn setup_summary(s: &setup::Setup) -> Value {
     let j = s.job.unwrap_or_default();
-    let m = s.machine.unwrap_or_default();
+    let m = s.machine_or_default();
     let k = j.units.mm();
     let u = word(j.units);
     let f = |v: f64| format!("{} {u}", (v / k * 1000.0).round() / 1000.0);
@@ -778,7 +788,7 @@ fn dialect_hint(d: setup::Dialect) -> &'static str {
 fn machine_setup_fields(s: &setup::Setup, values: &Value) -> Value {
     let d = |v: Value| json!({ "default": v });
     let j = s.job.unwrap_or_default();
-    let m = s.machine.unwrap_or_default();
+    let m = s.machine_or_default();
     let k = j.units.mm();
     let l = |v: f64| d(json!((v / k * 10000.0).round() / 10000.0));
     // The job's units, for the lengths; set in the Job Setup, so not shown here.
@@ -896,6 +906,7 @@ impl exports::craft::plugin::entry::Guest for Plugin {
             "toolpath-up" | "toolpath-down" | "toolpath-delete" => toolpaths_panel::action(&entry)?,
             "toolpath-edit" => toolpaths_panel::edit(&p)?,
             "toolpath-redraw" => toolpaths_panel::redraw()?,
+            "toolpath-redraw-changed" => toolpaths_panel::redraw_changed()?,
             "job-setup" => job_setup(&p)?,
             // Setup › Tool Database loads a tool database for the design and shows the panel.
             tooldb::LOAD_FORM => tooldb::load(&p)?,

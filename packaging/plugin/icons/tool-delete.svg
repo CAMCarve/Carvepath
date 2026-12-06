@@ -7,7 +7,7 @@
   <path d="M28.2 12L28.2 32" fill="none" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
   <path d="M18 32L30 32L30 50L18 50Z" fill="#b8c3cf"/>
   <path d="M18 32L30 32L30 50L18 50Z" fill="none" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-  <path d="M33 46A13 13 0 1 0 59 46A13 13 0 1 0 33 46Z" fill="#c8452f" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M33 46A13 13 0 1 0 59 46A13 13 0 1 0 33 46Z" fill="#c06f00" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
   <path d="M40.5 40.5L51.5 51.5" fill="none" stroke="#ffffff" stroke-width="3.6" stroke-linejoin="round" stroke-linecap="round"/>
   <path d="M40.5 51.5L51.5 40.5" fill="none" stroke="#ffffff" stroke-width="3.6" stroke-linejoin="round" stroke-linecap="round"/>
 </svg>

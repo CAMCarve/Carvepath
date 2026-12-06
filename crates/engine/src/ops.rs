@@ -1282,7 +1282,10 @@ pub fn job_gcode_notes(ops: &[Operation], title: &str, post: &crate::setup::Post
     let estimate_at = out.g.len();
     for o in &ops {
         let lowest = o.passes.iter().flat_map(|p| p.moves.iter()).map(|m| m.to[2]).fold(post.surface_z, f64::min);
-        out.comment(&format!("{} - {}, deepest {:.3} mm", o.name, o.tool.name(), post.surface_z - lowest));
+        // In the program's units.
+        let deepest = post.surface_z - lowest;
+        let depth = if inch { format!("{:.4} in", deepest / 25.4) } else { format!("{deepest:.3} mm") };
+        out.comment(&format!("{} - {}, deepest {depth}", o.name, o.tool.name()));
     }
     let units = if inch { "G20" } else { "G21" };
     if post.syntax.one_code_per_line {

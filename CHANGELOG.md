@@ -17,6 +17,17 @@ from this repository and released together.
   longer match. Redraw it to bring it up to date. Exported G-code was never affected: it is always
   made from the design as it is. Toolpaths made before this release show no status until they are
   redrawn.
+- New: the Toolpaths panel ends with a **Total** row, the whole job's cut time ("at least ..."
+  while some toolpaths' times aren't known).
+- New: **Redraw changed** in the Toolpaths panel redraws every toolpath marked Changed, in
+  cutting order. A press does as many as one run allows; press it again for the rest.
+- A design whose Machine Setup hasn't been saved writes G-code in the Job Setup's units, so a job
+  set up in inches gets inch G-code (G20). Before, it was always mm until the Machine Setup was
+  saved. A saved Machine Setup keeps its own choice.
+- Fixed: an inch program's header gave each toolpath's deepest cut in mm; it now uses inches,
+  like the rest of the program.
+- The Delete tool icon uses SolidCraft's icon palette, so the package check has no warnings.
+- The Toolpaths button's dialog says just "Open the Toolpaths panel for this design."
 
 ## 0.2.3: foldable Job and Machine Setup sections
 

@@ -148,6 +148,11 @@
          "entry": "toolpath-redraw"
         },
         {
+         "label": "Redraw changed",
+         "icon": null,
+         "entry": "toolpath-redraw-changed"
+        },
+        {
          "label": "Move up",
          "icon": null,
          "entry": "toolpath-up"

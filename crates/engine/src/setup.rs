@@ -294,6 +294,20 @@ pub struct MachineSetup {
     pub dialect: Dialect,
 }
 
+impl Setup {
+    /// The Machine Setup, or before one is saved the defaults, with G-code in the Job Setup's
+    /// units (a job set up in inches gets inch G-code until the Machine Setup says otherwise).
+    pub fn machine_or_default(&self) -> MachineSetup {
+        self.machine.unwrap_or_else(|| MachineSetup {
+            units: match self.job.map(|j| j.units) {
+                Some(JobUnits::In) => Units::Inch,
+                _ => Units::Mm,
+            },
+            ..MachineSetup::default()
+        })
+    }
+}
+
 impl MachineSetup {
     /// What the program does after starting the spindle.
     pub fn spindle_start(&self) -> SpindleStart {
@@ -662,7 +676,7 @@ impl Post {
         let dz = job.map_or(0.0, |j| j.z_shift());
         let z_zero = job.map_or(ZZero::Surface, |j| j.z_zero);
         match setup.machine {
-            None => Post { safe_z: fallback_safe_z + dz, z_zero, surface_z: dz, spindle_start: SpindleStart::Pause, ..Post::plain(fallback_safe_z) },
+            None => Post { safe_z: fallback_safe_z + dz, z_zero, surface_z: dz, spindle_start: SpindleStart::Pause, units: setup.machine_or_default().units, ..Post::plain(fallback_safe_z) },
             Some(m) => Post {
                 safe_z: m.safe_z + dz,
                 home: Some([m.home_x, m.home_y, m.home_z + dz]),

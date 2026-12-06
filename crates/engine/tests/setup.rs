@@ -63,7 +63,7 @@ fn machine_setup_writes_home_units_tool_changes_and_spindle_wait() {
     assert!(g.contains("T2 M6"), "{g}");
     assert!(!g.contains("M0\n"), "{g}");
     assert!(g.contains("G1 Z0.2937 F"), "{g}");
-    assert!(g.contains("( A - 6 mm end mill, deepest 2.540 mm )"), "{g}");
+    assert!(g.contains("( A - 6 mm end mill, deepest 0.1000 in )"), "the deepest cut in the program's units: {g}");
     assert!(g.trim_end().ends_with("M5\nG0 Z1.3937\nG0 X0.0000 Y0.0000\nM30"), "{g}");
 }
 
@@ -231,4 +231,18 @@ fn the_post_s_dialect_defaults_to_grbl_and_marlin_has_no_m6() {
     for d in Dialect::ALL.into_iter().filter(|d| *d != Dialect::Marlin) {
         assert!(MachineSetup { dialect: d, tool_change: ToolChange::M6, ..MachineSetup::default() }.check().is_ok(), "{d:?}");
     }
+}
+
+#[test]
+fn g_code_units_follow_the_job_s_until_a_machine_setup_is_saved() {
+    use carvepath_engine::setup::{JobSetup, JobUnits, MachineSetup, Post, Setup, Units};
+    let inch_job = Some(JobSetup { units: JobUnits::In, ..JobSetup::default() });
+    let unsaved = Setup { job: inch_job, ..Setup::default() };
+    assert_eq!(unsaved.machine_or_default().units, Units::Inch);
+    assert_eq!(Post::from_setup(&unsaved, 5.0).units, Units::Inch);
+    // A saved Machine Setup keeps its own choice.
+    let saved = Setup { job: inch_job, machine: Some(MachineSetup { units: Units::Mm, ..MachineSetup::default() }), ..Setup::default() };
+    assert_eq!(Post::from_setup(&saved, 5.0).units, Units::Mm);
+    // No setup at all: mm, as always.
+    assert_eq!(Post::from_setup(&Setup::default(), 5.0).units, Units::Mm);
 }

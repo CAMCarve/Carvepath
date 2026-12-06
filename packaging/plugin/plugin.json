@@ -1950,6 +1950,21 @@
         "model_group": false
       },
       {
+        "name": "toolpath-redraw-changed",
+        "kind": "command",
+        "effect": "edit",
+        "slots": [],
+        "dialog_hook": false,
+        "input_schema": {
+          "x-solidcraft-preview": false,
+          "type": "object",
+          "properties": {},
+          "description": "Make again every toolpath the Toolpaths panel marks Changed, from its settings and the design as it is now",
+          "additionalProperties": true
+        },
+        "model_group": false
+      },
+      {
         "name": "toolpaths-manage",
         "kind": "command",
         "effect": "edit",

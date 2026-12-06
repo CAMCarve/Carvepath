@@ -85,6 +85,7 @@ pub fn refresh() -> Result<(), PluginError> {
     let mut seen = std::collections::HashMap::new();
     let rev = next_rev(REV_KEY);
     let mut data = Vec::new();
+    let mut total = (0.0, 0_usize);
     for (i, t) in job.toolpaths.iter().enumerate() {
         let row = |k: &str| format!("/toolpaths/{i}/{k}");
         let mark = if sel.as_deref() == Some(t.name.as_str()) { "» " } else { "" };
@@ -99,9 +100,23 @@ pub fn refresh() -> Result<(), PluginError> {
         data.push(d(row("type"), UiValue::Text(t.kind.label().into())));
         data.push(d(row("tool"), UiValue::Text(tool_text)));
         data.push(d(row("depth"), UiValue::Text(depth)));
-        let time = time_of(&job, t, &st, &times).map(carvepath_engine::estimate::duration_text).unwrap_or_default();
-        data.push(d(row("time"), UiValue::Text(time)));
+        let secs = time_of(&job, t, &st, &times);
+        match secs {
+            Some(s) => total.0 += s,
+            None => total.1 += 1,
+        }
+        data.push(d(row("time"), UiValue::Text(secs.map(carvepath_engine::estimate::duration_text).unwrap_or_default())));
         data.push(d(row("status"), UiValue::Text(status(&job, t, &st, &mut seen).into())));
+    }
+    // The whole job's time, as a last row (not a toolpath: picking it picks nothing).
+    if !job.toolpaths.is_empty() {
+        let i = job.toolpaths.len();
+        data.push(d(format!("/toolpaths/{i}/id"), UiValue::Text(format!("{TOTAL_ROW}#{rev}"))));
+        data.push(d(format!("/toolpaths/{i}/name"), UiValue::Text("Total".into())));
+        data.push(d(format!("/toolpaths/{i}/time"), UiValue::Text(total_text(total.0, total.1))));
+        for k in ["type", "tool", "depth", "status"] {
+            data.push(d(format!("/toolpaths/{i}/{k}"), UiValue::Text(String::new())));
+        }
     }
     if job.toolpaths.is_empty() {
         data.push(d("/toolpaths/0/id".into(), UiValue::Text(format!("none#{rev}"))));
@@ -111,13 +126,29 @@ pub fn refresh() -> Result<(), PluginError> {
         }
     }
     // Clearing first blanks the panel for a moment, so only clear when the list changed length.
-    let rows = job.toolpaths.len().max(1);
+    let rows = if job.toolpaths.is_empty() { 1 } else { job.toolpaths.len() + 1 };
     if stored::<usize>(ROWS_KEY) != Some(rows) {
         ui::clear_data(PANEL)?;
     }
     store(ROWS_KEY, &rows)?;
     ui::set_data(PANEL, &data)?;
     Ok(())
+}
+
+/// The Status column's text for a toolpath whose design changed.
+const CHANGED: &str = "Changed: Redraw";
+
+/// The Total row's id (before its `#rev`): printable, as the app requires, and not a toolpath's
+/// name, since a form's Name doesn't start with "#".
+const TOTAL_ROW: &str = "#total";
+
+/// The whole job's time: the sum of the toolpaths' times, "at least" while some aren't known.
+fn total_text(seconds: f64, unknown: usize) -> String {
+    let t = carvepath_engine::estimate::duration_text(seconds);
+    match unknown {
+        0 => t,
+        n => format!("at least {t} ({n} not known)"),
+    }
 }
 
 /// Whether a toolpath still matches the design: its sketch or body and the setup as they were
@@ -128,7 +159,7 @@ fn status(job: &carvepath_engine::job::Job, def: &carvepath_engine::job::Toolpat
         return "";
     }
     match carvepath_engine::job::sources_fingerprint(def, st, seen, crate::engine_run).map(|now| job.out_of_date(&def.name, &now)) {
-        Ok(Some(true)) => "Changed: Redraw",
+        Ok(Some(true)) => CHANGED,
         Ok(Some(false)) => "Up to date",
         _ => "",
     }
@@ -162,7 +193,9 @@ pub fn open() -> Result<Value, PluginError> {
         .iter()
         .map(|t| json!({ "name": t.name, "time": time_of(&job, t, &st, &times).map(carvepath_engine::estimate::duration_text), "status": status(&job, t, &st, &mut seen) }))
         .collect();
-    Ok(json!({ "toolpaths": list }))
+    let known: Vec<f64> = job.toolpaths.iter().filter_map(|t| time_of(&job, t, &st, &times)).collect();
+    let total = total_text(known.iter().sum(), job.toolpaths.len() - known.len());
+    Ok(json!({ "toolpaths": list, "total": total }))
 }
 
 /// A click in the list picks that toolpath.
@@ -227,6 +260,14 @@ pub fn redraw() -> Result<Value, PluginError> {
     let Some(name) = selected().filter(|s| job.toolpaths.iter().any(|t| &t.name == s)) else {
         return Err(crate::bad("toolpath", "pick a toolpath in the Toolpaths list first"));
     };
+    let out = redraw_named(&job, &name)?;
+    refresh()?;
+    ui::show_panel(PANEL, true)?;
+    Ok(json!({ "redrawn": name, "preview": out["preview"] }))
+}
+
+/// Make a toolpath again from the form it was made with, as Edit then Apply would.
+fn redraw_named(job: &carvepath_engine::job::Job, name: &str) -> Result<Value, PluginError> {
     let Some(t) = job.toolpaths.iter().find(|t| t.name == name) else {
         return Err(crate::bad("toolpath", format!("no toolpath called '{name}'")));
     };
@@ -246,10 +287,43 @@ pub fn redraw() -> Result<Value, PluginError> {
     crate::form::in_units(entry, &mut params, units);
     params["preview"] = json!(true);
     params["name"] = json!(name);
-    let out = crate::apply_toolpath_form(tp, params)?;
+    crate::apply_toolpath_form(tp, params)
+}
+
+/// A run may make 256 host calls. Redraw changed starts no new toolpath past this many, so the
+/// one under way and the panel's refresh still fit; the rest wait for the next press.
+const REDRAW_CALLS: usize = 150;
+
+/// The Redraw changed button: redraw every toolpath the Status column says has changed, in
+/// cutting order, as many as one run allows.
+pub fn redraw_changed() -> Result<Value, PluginError> {
+    if crate::in_preview() {
+        return Ok(json!({ "note": "redraws the toolpaths whose design changed" }));
+    }
+    let job = crate::read_job()?;
+    let st = crate::read_setup()?;
+    let mut seen = std::collections::HashMap::new();
+    let changed: Vec<String> = job.toolpaths.iter().filter(|t| status(&job, t, &st, &mut seen) == CHANGED).map(|t| t.name.clone()).collect();
+    let (mut redrawn, mut failed, mut left) = (Vec::new(), Vec::new(), Vec::new());
+    for name in changed {
+        if crate::host_calls() > REDRAW_CALLS {
+            left.push(name);
+            continue;
+        }
+        // Each redraw saves the job, so read it afresh.
+        match redraw_named(&crate::read_job()?, &name) {
+            Ok(_) => redrawn.push(name),
+            Err(e) => failed.push(json!({ "toolpath": name, "error": format!("{e:?}") })),
+        }
+    }
     refresh()?;
     ui::show_panel(PANEL, true)?;
-    Ok(json!({ "redrawn": name, "preview": out["preview"] }))
+    let note = match (redrawn.len(), left.len()) {
+        (0, 0) if failed.is_empty() => "Every toolpath is up to date.".to_string(),
+        (_, 0) => format!("Redrew {} toolpath(s).", redrawn.len()),
+        (_, n) => format!("Redrew {} toolpath(s); press Redraw changed again for the other {n}.", redrawn.len()),
+    };
+    Ok(json!({ "redrawn": redrawn, "left": left, "failed": failed, "note": note }))
 }
 
 /// Reopen a toolpath's form filled in as it was made; Apply replaces the toolpath. The toolpath is
@@ -260,6 +334,11 @@ pub fn edit(p: &Value) -> Result<Value, PluginError> {
     }
     let job = crate::read_job()?;
     let clicked = p["row"].as_str().map(|r| row_key(r).to_string());
+    // A double-click on the Total row: nothing to edit.
+    if clicked.as_deref() == Some(TOTAL_ROW) {
+        refresh()?;
+        return Ok(json!({ "note": "the Total row is the whole job's time, not a toolpath" }));
+    }
     let Some(name) = clicked.or_else(selected).filter(|s| job.toolpaths.iter().any(|t| &t.name == s)) else {
         return Err(crate::bad("toolpath", "pick a toolpath in the Toolpaths list first"));
     };
