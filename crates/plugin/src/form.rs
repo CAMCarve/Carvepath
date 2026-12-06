@@ -285,6 +285,7 @@ pub fn toolpath_kind_from_form(t: &Toolpath, p: &Value, detail: f64) -> Result<K
                 style: choice::<PocketStyle>(p, "style", "offset", "offset, raster")?,
                 raster_angle_deg: num(p, "raster_angle_deg", d.raster_angle_deg)?,
                 allowance: num(p, "allowance", d.allowance)?,
+                final_pass: num(p, "final_pass", d.final_pass)?,
                 ramp_angle_deg: num(p, "ramp_angle_deg", d.ramp_angle_deg)?,
                 step: d.step,
             })

@@ -233,6 +233,39 @@ fn pocket_raster_at_an_angle_also_clears() {
 }
 
 #[test]
+fn pocket_final_pass_clears_short_of_the_walls_then_laps_them_at_full_depth() {
+    for style in [PocketStyle::Offset, PocketStyle::Raster] {
+        let p = PocketParams { tool: end_mill(4.0), depth: 4.0, style, ramp_angle_deg: 0.0, final_pass: 0.3, ..PocketParams::default() };
+        let op = pocket(&plate_with_hole(), &p).unwrap();
+        let walls = vec![rect(0.0, 0.0, 40.0, 20.0), rect(15.0, 7.0, 25.0, 13.0)];
+        let nearest = |ps: &Pass| ps.moves.iter().map(|m| distance_to_loops([m.to[0], m.to[1]], &walls)).fold(f64::MAX, f64::min);
+        // The laps of the walls come last: the outside and the island, each once.
+        let finals: Vec<&Pass> = op.passes.iter().rev().take_while(|ps| (nearest(ps) - 2.0).abs() < 0.01).collect();
+        assert!(!finals.is_empty(), "{style:?}: the walls are lapped at the tool's radius");
+        let lapped: usize = finals.iter().map(|ps| ps.moves.windows(2).filter(|w| (w[0].to[0] - w[1].to[0]).hypot(w[0].to[1] - w[1].to[1]) > 1e-6).count()).sum();
+        assert!(lapped > 0);
+        for ps in &finals {
+            assert!(ps.moves.iter().all(|m| (m.to[2] + 4.0).abs() < 1e-9), "{style:?}: the final laps are at full depth");
+        }
+        // Both walls are in the final laps.
+        let pts: Vec<[f64; 3]> = finals.iter().flat_map(|ps| ps.moves.iter().map(|m| m.to)).collect();
+        assert!(pts.iter().any(|q| q[0] < 5.0) && pts.iter().any(|q| q[0] > 12.0 && q[0] < 28.0 && q[1] > 4.0 && q[1] < 16.0), "{style:?}");
+        // Everything before them stays 0.3 mm further off.
+        for ps in &op.passes[..op.passes.len() - finals.len()] {
+            assert!(nearest(ps) > 2.3 - 0.01, "{style:?}: the clearing came {:.3} mm from a wall", nearest(ps));
+        }
+    }
+}
+
+#[test]
+fn pocket_final_pass_must_be_less_than_the_radius() {
+    let base = PocketParams { tool: end_mill(4.0), depth: 2.0, final_pass: 0.3, ..PocketParams::default() };
+    assert!(pocket(&rect_region(), &base).is_ok());
+    assert!(pocket(&rect_region(), &PocketParams { final_pass: 2.0, ..base.clone() }).is_err());
+    assert!(pocket(&rect_region(), &PocketParams { final_pass: -0.1, ..base }).is_err());
+}
+
+#[test]
 fn pocket_too_small_for_the_tool_is_an_error() {
     let tiny = vec![Region { outer: rect(0.0, 0.0, 4.0, 4.0), holes: vec![] }];
     let p = PocketParams { tool: end_mill(6.0), ..PocketParams::default() };

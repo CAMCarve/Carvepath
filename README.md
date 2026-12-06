@@ -141,7 +141,7 @@ image. The toolpath is kept in the design and drawn as a 3D sketch.
 | Family | Toolpath | From | What it cuts |
 | --- | --- | --- | --- |
 | Cut | Profile | Sketch | Around a shape (outside, inside or on the line), with ramps, holding tabs and a final pass |
-| Cut | Pocket | Sketch | The inside of a shape, in offset loops or raster lines |
+| Cut | Pocket | Sketch | The inside of a shape, in offset loops or raster lines, with a final pass on the walls |
 | Cut | Drilling | Sketch | Circles, with pecks and dwell |
 | Cut | Chamfer | Sketch | A bevel along an edge with a V-bit |
 | Cut | Thread Milling | Sketch | Internal or external threads on circles |

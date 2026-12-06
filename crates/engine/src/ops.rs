@@ -640,6 +640,9 @@ pub struct PocketParams {
     /// Material left on the walls, mm.
     pub allowance: f64,
     pub ramp_angle_deg: f64,
+    /// Material left on the walls by the clearing, then cut away by one last lap of each wall
+    /// at full depth, mm (0: none). The floor is cleared as before.
+    pub final_pass: f64,
     pub step: f64,
 }
 
@@ -652,6 +655,7 @@ impl Default for PocketParams {
             raster_angle_deg: 0.0,
             allowance: 0.0,
             ramp_angle_deg: 3.0,
+            final_pass: 0.0,
             step: 0.15,
         }
     }
@@ -748,13 +752,21 @@ pub fn pocket(regions: &[Region], p: &PocketParams) -> Result<Operation, Error> 
     if !(p.depth > 0.0) {
         return err("pocket: depth must be positive");
     }
+    if !(p.final_pass >= 0.0) {
+        return err("pocket: the final pass can't be negative");
+    }
+    if p.final_pass > 0.0 && p.final_pass >= p.tool.radius() {
+        return err("pocket: the final pass must be less than the tool's radius");
+    }
     let r = p.tool.radius();
+    // With a final pass the clearing stops that much short of the walls.
+    let clear = p.allowance + p.final_pass;
     let spacing = p.tool.stepover * p.tool.diameter;
     let depths = pass_depths(p.depth, p.tool.pass_depth);
     // Each pocket is cleared to full depth before the next; within one, depth by depth.
     let mut passes: Vec<Pass> = Vec::new();
     for region in regions {
-        let edge = inset(&region.outer, &region.holes, r + p.allowance, p.step);
+        let edge = inset(&region.outer, &region.holes, r + clear, p.step);
         if edge.is_empty() {
             continue; // the tool does not fit
         }
@@ -767,7 +779,7 @@ pub fn pocket(regions: &[Region], p: &PocketParams) -> Result<Operation, Error> 
         };
         match p.style {
             PocketStyle::Offset => {
-                pieces.extend(concentric_loops(&region.outer, &region.holes, p.allowance, r, spacing, p.step).into_iter().map(lap));
+                pieces.extend(concentric_loops(&region.outer, &region.holes, clear, r, spacing, p.step).into_iter().map(lap));
             }
             PocketStyle::Raster => {
                 pieces.extend(raster_paths(&edge, p.raster_angle_deg, spacing).into_iter().map(Piece::Open));
@@ -778,6 +790,18 @@ pub fn pocket(regions: &[Region], p: &PocketParams) -> Result<Operation, Error> 
         for &depth in &depths {
             passes.extend(stay_down(&pieces, -depth, -prev, p.ramp_angle_deg, &edge, 1.5 * spacing));
             prev = depth;
+        }
+        if p.final_pass > 0.0 {
+            // Each wall once at full depth, in the cleared pocket beside it, starting where the
+            // clearing ended: the tool goes straight there when it can, else down the cleared
+            // part beside the wall.
+            let walls = inset(&region.outer, &region.holes, r + p.allowance, p.step);
+            let from = passes.last().and_then(|ps| ps.moves.last()).map(|m| [m.to[0], m.to[1]]);
+            let mut laps: Vec<Piece> = walls.iter().cloned().map(lap).collect();
+            if let (Some(from), Some(Piece::Closed(first))) = (from, laps.first_mut()) {
+                *first = start_nearest(first, from);
+            }
+            passes.extend(stay_down(&laps, -p.depth, -p.depth, 0.0, &walls, 1.5 * spacing));
         }
     }
     if passes.is_empty() {

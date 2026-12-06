@@ -18,6 +18,7 @@ pub const FIELDS: &[(&str, &str, f64, bool)] = &[
     ("profile", "plunge_feed", 300.0, true),
     ("pocket", "depth", 3.0, false),
     ("pocket", "allowance", 0.0, false),
+    ("pocket", "final_pass", 0.0, false),
     ("pocket", "tool_diameter", 3.175, false),
     ("pocket", "pass_depth", 1.5, false),
     ("pocket", "feed", 1000.0, true),
@@ -104,7 +105,7 @@ pub const FIELDS: &[(&str, &str, f64, bool)] = &[
 pub const PROPS: &[(&str, &[&str])] = &[
     ("v-carve", &["units", "name", "profiles", "tool", "max_depth", "flat_tool_diameter", "stepover", "stepdown", "floor_ridge", "ramp_angle_deg", "bit_angle_deg", "feed", "plunge_feed", "rpm", "preview"]),
     ("profile", &["units", "name", "profiles", "tool", "depth", "side", "direction", "allowance", "final_pass", "ramp_angle_deg", "tabs", "tab_length", "tab_thickness", "tool_diameter", "pass_depth", "feed", "plunge_feed", "rpm", "preview"]),
-    ("pocket", &["units", "name", "profiles", "tool", "depth", "style", "raster_angle_deg", "allowance", "ramp_angle_deg", "tool_diameter", "pass_depth", "stepover", "feed", "plunge_feed", "rpm", "preview"]),
+    ("pocket", &["units", "name", "profiles", "tool", "depth", "style", "raster_angle_deg", "allowance", "final_pass", "ramp_angle_deg", "tool_diameter", "pass_depth", "stepover", "feed", "plunge_feed", "rpm", "preview"]),
     ("drilling", &["units", "name", "profiles", "tool", "depth", "peck", "full_retract", "dwell_s", "min_diameter", "max_diameter", "tool_diameter", "feed", "plunge_feed", "rpm", "preview"]),
     ("chamfer", &["units", "name", "profiles", "tool", "width", "side", "direction", "bit_angle_deg", "tip_diameter", "pass_depth", "feed", "plunge_feed", "rpm", "preview"]),
     ("v-carve-inlay", &["units", "name", "profiles", "tool", "part", "pocket_depth", "start_depth", "male_depth", "margin", "flat_tool_diameter", "stepover", "stepdown", "floor_ridge", "ramp_angle_deg", "bit_angle_deg", "feed", "plunge_feed", "rpm", "preview"]),

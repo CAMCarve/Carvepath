@@ -10,6 +10,8 @@ from this repository and released together.
   wall, then one last pass at full depth takes it off, for a cleaner edge closer to size. Tabs
   stay in line between them, and the time estimate counts the extra pass. Update Export G-code
   too: an older one ignores the setting and cuts the profile without a final pass.
+- New: Pocket's **Final pass**. The clearing stops this much short of the walls, then one lap of
+  each wall (islands included) at full depth cuts them to size. The floor is cleared as before.
 - New: the Toolpaths panel's **Status** column says **Changed: Redraw** when a toolpath's sketch
   or body, or the Job or Machine Setup, has changed since it was made, so its drawing and time no
   longer match. Redraw it to bring it up to date. Exported G-code was never affected: it is always
