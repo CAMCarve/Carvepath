@@ -1859,7 +1859,7 @@
           "type": "object",
           "properties": {},
           "x-solidcraft-icon": "icons/toolpaths.svg",
-          "description": "Show the Toolpaths panel: the design's toolpaths in cutting order",
+          "description": "Open the Toolpaths panel for this design.",
           "additionalProperties": true
         },
         "slots": [
