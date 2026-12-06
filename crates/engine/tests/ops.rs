@@ -86,6 +86,61 @@ fn profile_tabs_hold_the_part() {
 }
 
 #[test]
+fn profile_final_pass_leaves_a_skin_then_takes_it_off_at_full_depth() {
+    let p = ProfileParams { tool: end_mill(3.0), depth: 6.0, ramp_angle_deg: 0.0, final_pass: 0.25, ..ProfileParams::default() };
+    let op = profile(&rect_region(), &p).unwrap();
+    assert_eq!(op.passes.len(), 4, "three passes down, then the final pass");
+    let edge = vec![rect(0.0, 0.0, 40.0, 20.0)];
+    let off = |ps: &Pass| ps.moves.iter().map(|m| distance_to_loops([m.to[0], m.to[1]], &edge)).fold(0.0_f64, f64::max);
+    for ps in &op.passes[..3] {
+        assert!((off(ps) - 1.75).abs() < 0.01, "a pass down leaves 0.25 mm: {:.4}", off(ps));
+    }
+    let last = &op.passes[3];
+    assert!((off(last) - 1.5).abs() < 0.01, "the final pass is on the part's size");
+    assert!(last.moves.iter().all(|m| (m.to[2] + 6.0).abs() < 1e-9), "the final pass is all at full depth");
+    // Same direction as the rest: climb, outside, clockwise.
+    assert!(signed_area(&last.moves.iter().map(|m| m.to).collect::<Vec<_>>()) < 0.0);
+}
+
+#[test]
+fn profile_final_pass_keeps_the_tabs_in_line() {
+    let p = ProfileParams { tool: end_mill(3.0), depth: 6.0, tabs: 4, tab_length: 5.0, tab_thickness: 2.0, ramp_angle_deg: 0.0, final_pass: 0.3, ..ProfileParams::default() };
+    let op = profile(&rect_region(), &p).unwrap();
+    assert_eq!(op.passes.len(), 4);
+    // The tabs' centres, from the deepest pass down and from the final pass, lie side by side.
+    let centres = |ps: &Pass| -> Vec<[f64; 2]> {
+        let mut out = Vec::new();
+        let mut run: Vec<[f64; 3]> = Vec::new();
+        for m in &ps.moves {
+            if (m.to[2] + 4.0).abs() < 1e-9 {
+                run.push(m.to);
+            } else if !run.is_empty() {
+                let (a, b) = (run[0], run[run.len() - 1]);
+                out.push([(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0]);
+                run.clear();
+            }
+        }
+        out
+    };
+    let (down, fin) = (centres(&op.passes[2]), centres(&op.passes[3]));
+    assert_eq!(down.len(), 4, "{down:?}");
+    assert_eq!(fin.len(), 4, "{fin:?}");
+    for c in &fin {
+        let near = down.iter().map(|d| (d[0] - c[0]).hypot(d[1] - c[1])).fold(f64::MAX, f64::min);
+        assert!(near < 0.5, "a final-pass tab at {c:?} has no tab beside it in the passes down");
+    }
+}
+
+#[test]
+fn profile_final_pass_needs_a_side_and_less_than_the_radius() {
+    let base = ProfileParams { tool: end_mill(3.0), depth: 2.0, final_pass: 0.25, ..ProfileParams::default() };
+    assert!(profile(&rect_region(), &ProfileParams { side: Side::On, ..base.clone() }).is_err());
+    assert!(profile(&rect_region(), &ProfileParams { final_pass: 1.5, ..base.clone() }).is_err());
+    assert!(profile(&rect_region(), &ProfileParams { final_pass: -0.1, ..base.clone() }).is_err());
+    assert!(profile(&rect_region(), &ProfileParams { side: Side::Inside, ..base }).is_ok());
+}
+
+#[test]
 fn profile_ramps_in_at_the_angle() {
     let p = ProfileParams { tool: end_mill(3.0), depth: 4.0, ramp_angle_deg: 5.0, ..ProfileParams::default() };
     let op = profile(&rect_region(), &p).unwrap();

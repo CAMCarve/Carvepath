@@ -433,6 +433,9 @@ pub struct ProfileParams {
     pub tab_length: f64,
     /// Tab thickness (height left above the bottom of the cut), mm.
     pub tab_thickness: f64,
+    /// Material left on the wall by the passes down, then cut away by one last pass at full
+    /// depth, mm (0: none). Inside and outside only.
+    pub final_pass: f64,
     pub step: f64,
 }
 
@@ -448,6 +451,7 @@ impl Default for ProfileParams {
             tabs: 0,
             tab_length: 6.0,
             tab_thickness: 1.5,
+            final_pass: 0.0,
             step: 0.15,
         }
     }
@@ -505,27 +509,43 @@ pub fn profile(regions: &[Region], p: &ProfileParams) -> Result<Operation, Error
     if p.tabs > 0 && !(p.tab_thickness > 0.0 && p.tab_thickness < p.depth && p.tab_length > 0.0) {
         return err("profile: tabs need a length and a thickness less than the cut depth");
     }
+    if !(p.final_pass >= 0.0) {
+        return err("profile: the final pass can't be negative");
+    }
+    let last = if p.side == Side::On { 0.0 } else { p.final_pass };
+    if p.side == Side::On && p.final_pass > 0.0 {
+        return err("profile: a final pass needs Side inside or outside (on the line leaves nothing to take off)");
+    }
+    if last > 0.0 && last >= p.tool.radius() {
+        return err("profile: the final pass must be less than the tool's radius");
+    }
     let r = p.tool.radius();
     let d = if p.side == Side::On { 0.0 } else { r + p.allowance };
     let depths = pass_depths(p.depth, p.tool.pass_depth);
     let tab_top = -(p.depth - p.tab_thickness);
-    // Each outline is cut to full depth before the next.
+    // Tabs evenly spaced; the lifted stretch is the tab plus the tool's width.
+    let lift = p.tab_length + p.tool.diameter;
+    let even_tabs = |ring: &[P2]| -> Vec<P2> {
+        let perimeter = ring_length(ring);
+        if p.tabs == 0 || perimeter <= lift * p.tabs as f64 {
+            return Vec::new();
+        }
+        (0..p.tabs).map(|k| point_at(ring, perimeter * (k as f64 + 0.5) / p.tabs as f64)).collect()
+    };
+    // Each outline is cut to full depth before the next. With a final pass, the passes down
+    // follow an outline `last` further from the part, and the final pass the outline itself,
+    // once at full depth. Tabs are placed on the final outline, and the passes down lift
+    // beside them.
     let mut passes = Vec::new();
     for region in regions {
-        for (ring, material_inside) in side_loops(region, p.side, d, p.step) {
+        let finals = side_loops(region, p.side, d, p.step);
+        let tabs: Vec<P2> = finals.iter().flat_map(|(ring, _)| even_tabs(ring)).collect();
+        let rough = if last > 0.0 { side_loops(region, p.side, d + last, p.step) } else { finals.clone() };
+        let near = last + p.step + 1e-3;
+        for (ring, material_inside) in rough {
             let ring = orient(ring, material_inside, p.direction);
-            let n = ring.len();
-            let perimeter: f64 = (0..n).map(|i| len2(ring[i], ring[(i + 1) % n])).sum();
-            // Tabs evenly spaced; the lifted stretch is the tab plus the tool's width.
-            let lift = p.tab_length + p.tool.diameter;
-            let intervals: Vec<(f64, f64)> = if p.tabs > 0 && perimeter > lift * p.tabs as f64 {
-                (0..p.tabs).map(|k| {
-                    let c = perimeter * (k as f64 + 0.5) / p.tabs as f64;
-                    (c - lift / 2.0, c + lift / 2.0)
-                }).collect()
-            } else {
-                Vec::new()
-            };
+            let perimeter = ring_length(&ring);
+            let intervals = if last > 0.0 { tab_intervals(&ring, &tabs, near, lift) } else { tab_intervals(&ring, &even_tabs(&ring), 1e-6, lift) };
             let mut prev = 0.0;
             for &depth in &depths {
                 let pts = ramp_closed(&ring, -depth, -prev, p.ramp_angle_deg);
@@ -534,8 +554,69 @@ pub fn profile(regions: &[Region], p: &ProfileParams) -> Result<Operation, Error
                 prev = depth;
             }
         }
+        if last > 0.0 {
+            for (ring, material_inside) in finals {
+                let ring = orient(ring, material_inside, p.direction);
+                let perimeter = ring_length(&ring);
+                let intervals = tab_intervals(&ring, &tabs, 1e-3, lift);
+                // Down the cleared slot beside the wall, then once round at full depth.
+                let pts = ramp_closed(&ring, -p.depth, -p.depth, 0.0);
+                let pts = if !intervals.is_empty() { apply_tabs(&pts, perimeter, &intervals, tab_top) } else { pts };
+                passes.push(Pass::cut(simplify(&pts, 0.002)));
+            }
+        }
     }
     Ok(Operation { name: "Profile".into(), tool: p.tool.clone(), passes, dwell_s: 0.0 })
+}
+
+fn ring_length(ring: &[P2]) -> f64 {
+    let n = ring.len();
+    (0..n).map(|i| len2(ring[i], ring[(i + 1) % n])).sum()
+}
+
+/// The point `s` along a closed ring from its first point.
+fn point_at(ring: &[P2], s: f64) -> P2 {
+    let n = ring.len();
+    let mut left = s;
+    for i in 0..n {
+        let (a, b) = (ring[i], ring[(i + 1) % n]);
+        let l = len2(a, b);
+        if left <= l && l > 0.0 {
+            let t = left / l;
+            return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+        }
+        left -= l;
+    }
+    ring.first().copied().unwrap_or([0.0, 0.0])
+}
+
+/// Where on `ring` (arc length from its first point) the point nearest `q` lies, and how far
+/// from it.
+fn nearest_along(ring: &[P2], q: P2) -> (f64, f64) {
+    let n = ring.len();
+    let (mut best, mut at, mut s) = (f64::MAX, 0.0, 0.0);
+    for i in 0..n {
+        let (a, b) = (ring[i], ring[(i + 1) % n]);
+        let l = len2(a, b);
+        let t = if l > 0.0 { (((q[0] - a[0]) * (b[0] - a[0]) + (q[1] - a[1]) * (b[1] - a[1])) / (l * l)).clamp(0.0, 1.0) } else { 0.0 };
+        let dist = len2(q, [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+        if dist < best {
+            (best, at) = (dist, s + l * t);
+        }
+        s += l;
+    }
+    (at, best)
+}
+
+/// The stretches of `ring` (arc length) lifted for the tabs centred at `centres`, `lift` long:
+/// those of the centres within `within` of the ring.
+fn tab_intervals(ring: &[P2], centres: &[P2], within: f64, lift: f64) -> Vec<(f64, f64)> {
+    centres
+        .iter()
+        .map(|&c| nearest_along(ring, c))
+        .filter(|&(_, dist)| dist <= within)
+        .map(|(at, _)| (at - lift / 2.0, at + lift / 2.0))
+        .collect()
 }
 
 // ----------------------------------------------------------------- pocket ----

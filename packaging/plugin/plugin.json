@@ -613,6 +613,21 @@
             "allowance": {
               "$ref": "#/$defs/allowance"
             },
+            "final_pass": {
+              "type": "number",
+              "default": 0,
+              "minimum": 0,
+              "description": "Leave this much on the wall, then take it off in one last pass at full depth for a cleaner, truer edge (0: none)",
+              "x-solidcraft-unit-from": "units",
+              "x-solidcraft-visible-when": {
+                "field": "side",
+                "in": [
+                  "outside",
+                  "inside"
+                ]
+              },
+              "title": "Final pass"
+            },
             "ramp_angle_deg": {
               "$ref": "#/$defs/ramp_angle_deg",
               "description": "Ramp-in angle along the path, degrees (0: plunge)"

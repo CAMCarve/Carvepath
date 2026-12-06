@@ -4,6 +4,13 @@ Carvepath is released as two SolidCraft plugins, each from its own repository: *
 (`CAMCarve/Carvepath`) and **Export G-code** (`CAMCarve/carvepath-exporter`). Both are built
 from this repository and released together.
 
+## Unreleased
+
+- New: Profile's **Final pass** (inside or outside cuts). The passes down leave this much on the
+  wall, then one last pass at full depth takes it off, for a cleaner edge closer to size. Tabs
+  stay in line between them, and the time estimate counts the extra pass. Update Export G-code
+  too: an older one ignores the setting and cuts the profile without a final pass.
+
 ## 0.2.3: foldable Job and Machine Setup sections
 
 - Job Setup and Machine Setup's section headings fold away their fields when clicked, as the
