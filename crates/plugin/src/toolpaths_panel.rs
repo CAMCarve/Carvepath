@@ -313,7 +313,7 @@ pub fn redraw_changed() -> Result<Value, PluginError> {
         // Each redraw saves the job, so read it afresh.
         match redraw_named(&crate::read_job()?, &name) {
             Ok(_) => redrawn.push(name),
-            Err(e) => failed.push(json!({ "toolpath": name, "error": format!("{e:?}") })),
+            Err(e) => failed.push(json!({ "toolpath": name, "error": crate::error_text(&e) })),
         }
     }
     refresh()?;

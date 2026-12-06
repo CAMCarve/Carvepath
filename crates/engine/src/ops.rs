@@ -9,7 +9,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::clearing::{inset, pocket as concentric_loops};
-use crate::{err, point_in_loop, seg_dist, simplify, Error, Region, P2};
+use crate::{err, point_in_loop, seg_dist, signed_area, simplify, Error, Region, P2};
 
 // ------------------------------------------------------------------ tools ----
 
@@ -251,11 +251,6 @@ impl Operation {
 pub fn pass_depths(depth: f64, pass_depth: f64) -> Vec<f64> {
     let n = (depth / pass_depth - 1e-9).ceil().max(1.0) as usize;
     (1..=n).map(|k| depth * k as f64 / n as f64).collect()
-}
-
-fn signed_area(l: &[P2]) -> f64 {
-    let n = l.len();
-    (0..n).map(|i| l[i][0] * l[(i + 1) % n][1] - l[(i + 1) % n][0] * l[i][1]).sum::<f64>() / 2.0
 }
 
 fn len2(a: P2, b: P2) -> f64 {

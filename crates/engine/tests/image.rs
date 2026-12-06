@@ -151,3 +151,26 @@ fn legacy_images_move_to_the_new_key_in_one_step() {
     // Nothing to move: no values.
     assert!(carvepath_engine::store::migrate(&after, LEGACY_IMAGES_KEY, IMAGES_KEY).1.is_empty());
 }
+
+#[test]
+fn names_whose_hashes_meet_keep_their_own_chunks() {
+    use carvepath_engine::store::{apply, get, put};
+    let key = "org.x.blobs";
+    let mut meta = serde_json::Value::Null;
+    let v = put(&meta, key, "two", "first data", 3, 1_000_000);
+    apply(&mut meta, &v);
+    // Another name now holds the slot "two" hashes to, as a hash collision would leave it.
+    meta[key]["entries"][0]["name"] = "other".into();
+    let v = put(&meta, key, "two", "second data", 3, 1_000_000);
+    apply(&mut meta, &v);
+    assert_eq!(get(&meta, key, "other").as_deref(), Some("first data"));
+    assert_eq!(get(&meta, key, "two").as_deref(), Some("second data"));
+    // Kept again, "two" stays in its own slot.
+    let slot = |m: &serde_json::Value| m[key]["entries"].as_array().unwrap().iter().find(|e| e["name"] == "two").unwrap()["slot"].clone();
+    let before = slot(&meta);
+    let v = put(&meta, key, "two", "third", 3, 1_000_000);
+    apply(&mut meta, &v);
+    assert_eq!(slot(&meta), before);
+    assert_eq!(get(&meta, key, "other").as_deref(), Some("first data"));
+    assert_eq!(get(&meta, key, "two").as_deref(), Some("third"));
+}

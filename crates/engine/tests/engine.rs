@@ -1,5 +1,19 @@
 use carvepath_engine::*;
 
+/// A V-carve's G-code as the plugins write it: clearing (tool 1, if any), then the V-bit
+/// (tool 2). Straight moves only, so ramps can be measured line by line.
+fn vcarve_gcode(tp: &Toolpath, p: &Params) -> String {
+    let number = |mut t: ops::Tool, n| {
+        t.number = Some(n);
+        t
+    };
+    let v = number(job::v_tool_for(p, p.feed, p.plunge_feed, p.rpm), 2);
+    let clear = job::clear_tool_for(p, p.feed, p.plunge_feed, p.rpm).map(|t| number(t, 1));
+    let ops = ops::vcarve_operations(tp, p, &v, clear.as_ref(), "Ob");
+    let post = setup::Post { arcs: false, ..setup::Post::plain(p.safe_z) };
+    ops::job_gcode_post(&ops, "Ob", &post, None)
+}
+
 fn ob() -> Sketch {
     parse_sketch(include_str!("data/ob_sketch.json")).unwrap()
 }
@@ -119,9 +133,8 @@ fn max_depth_clamps() {
 fn gcode_is_well_formed() {
     let p = Params::default();
     let tp = vcarve(&ob(), &p).unwrap();
-    let g = gcode(&tp, &p, "Ob");
-    assert!(g.starts_with("( Ob"));
-    assert!(g.contains("G21 G90 G17"));
+    let g = vcarve_gcode(&tp, &p);
+    assert!(g.contains("G21"));
     assert!(g.trim_end().ends_with("M30"));
     // Never below max depth, never a cutting move above the stock.
     for line in g.lines().filter(|l| !l.starts_with('(')) {
@@ -235,13 +248,9 @@ fn stepdown_makes_layers() {
 fn two_tool_gcode_orders_clearing_first_with_a_pause() {
     let p = Params { max_depth: 1.0, flat_tool_diameter: 1.0, ..Params::default() };
     let tp = vcarve(&ob(), &p).unwrap();
-    let g = gcode(&tp, &p, "Ob");
-    let (c, m0, v) = (g.find("tool 1:").unwrap(), g.find("\nM0").unwrap(), g.find("tool 2:").unwrap());
-    assert!(c < m0 && m0 < v);
-    let only_v = gcode_tools(&tp, &p, "Ob", Tools::VBit);
-    assert!(!only_v.contains("clearing pass") && !only_v.contains("\nM0") && only_v.contains("v-carve pass"));
-    let only_c = gcode_tools(&tp, &p, "Ob", Tools::Clearing);
-    assert!(only_c.contains("clearing pass") && !only_c.contains("v-carve pass"));
+    let g = vcarve_gcode(&tp, &p);
+    let (c, m0, v) = (g.find("tool 1:").unwrap(), g.rfind("\nM0").unwrap(), g.find("tool 2:").unwrap());
+    assert!(c < m0 && m0 < v, "{g}");
 }
 
 #[test]
@@ -320,7 +329,7 @@ fn parse_moves(g: &str, section_start: &str, section_end: &str) -> Vec<(bool, [f
 fn end_mill_ramps_in_and_cuts_every_loop_fully_at_depth() {
     let p = Params { max_depth: 1.0, flat_tool_diameter: 1.0, stepdown: 0.5, ramp_angle_deg: 3.0, ..Params::default() };
     let tp = vcarve(&ob(), &p).unwrap();
-    let g = gcode(&tp, &p, "Ob");
+    let g = vcarve_gcode(&tp, &p);
     let moves = parse_moves(&g, "tool 1:", "tool 2:");
     let slope = 3f64.to_radians().tan();
     // No feed move goes down faster than the ramp, except straight feeds down to
@@ -371,4 +380,10 @@ fn zero_ramp_angle_plunges() {
     let (start, mv) = ramp_loop(&tp.clearing[0], &p);
     assert!((start[2] + 1.0).abs() < 1e-9, "plunge straight to depth");
     assert!(mv.iter().all(|q| (q[2] + 1.0).abs() < 1e-9));
+}
+
+#[test]
+fn an_empty_region_contains_nothing() {
+    let empty = Region { outer: vec![], holes: vec![] };
+    assert!(!empty.contains([0.0, 0.0]));
 }

@@ -30,6 +30,16 @@ fn bad(field: &str, reason: impl Into<String>) -> PluginError {
     PluginError::InvalidInput(FieldFailure { field: field.into(), reason: reason.into() })
 }
 
+/// A host error as a sentence for the user (its Debug form is for logs).
+pub(crate) fn error_text(e: &PluginError) -> String {
+    match e {
+        PluginError::CommandFailed(f) => format!("{} failed: {}", f.command, f.reason),
+        PluginError::InvalidInput(f) | PluginError::InvalidManifest(f) => format!("{}: {}", f.field, f.reason),
+        PluginError::PermissionDenied(s) | PluginError::LimitExceeded(s) | PluginError::Trap(s) | PluginError::Unsupported(s) => s.clone(),
+        PluginError::Cancelled => "cancelled".into(),
+    }
+}
+
 // ------------------------------------------------------------ the host ----
 
 /// Commands that only read the design: the rest may change it.
@@ -448,7 +458,7 @@ fn pick_body(p: &Value) -> Result<String, PluginError> {
 
 /// `run` for the engine: a host command, its failure as the engine's error.
 pub(crate) fn engine_run(cmd: &str, params: Value) -> Result<Value, carvepath_engine::Error> {
-    run(cmd, params).map_err(|e| carvepath_engine::Error(format!("{cmd}: {e:?}")))
+    run(cmd, params).map_err(|e| carvepath_engine::Error(format!("{cmd}: {}", error_text(&e))))
 }
 
 /// Read a body into a height map for a 3D toolpath. A map read by rays (slow) is kept in the
@@ -456,7 +466,7 @@ pub(crate) fn engine_run(cmd: &str, params: Value) -> Result<Value, carvepath_en
 fn read_model(body: &str, src: &relief::ReliefSource, tool_diameter: f64) -> Result<(relief::ReadModel, Map<String, Value>), PluginError> {
     let (cached, mut values) = migrated_metadata()?;
     let r = relief::read_body(src, body, tool_diameter, &cached, |cmd, params| {
-        run(cmd, params).map_err(|e| carvepath_engine::Error(format!("{cmd}: {e:?}")))
+        run(cmd, params).map_err(|e| carvepath_engine::Error(format!("{cmd}: {}", error_text(&e))))
     })
     .map_err(|e| bad("body", format!("{body}: {}", e.0)))?;
     if r.by == relief::ReadBy::Rays {

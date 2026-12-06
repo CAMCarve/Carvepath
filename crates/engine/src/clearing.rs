@@ -5,15 +5,7 @@
 use cavalier_contours::polyline::{seg_arc_radius_and_center, PlineSource, PlineSourceMut, Polyline};
 use cavalier_contours::shape_algorithms::{Shape, ShapeOffsetOptions};
 
-use crate::P2;
-
-fn signed_area(l: &[P2]) -> f64 {
-    let n = l.len();
-    (0..n).map(|i| {
-        let (a, b) = (l[i], l[(i + 1) % n]);
-        a[0] * b[1] - b[0] * a[1]
-    }).sum::<f64>() / 2.0
-}
+use crate::{signed_area, P2};
 
 fn pline(l: &[P2], ccw: bool) -> Polyline<f64> {
     let mut pts: Vec<P2> = l.to_vec();

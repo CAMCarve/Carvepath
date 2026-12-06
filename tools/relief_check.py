@@ -28,6 +28,8 @@ for line in open(nc_path):
     for ax, v in re.findall(r'([XYZ])(-?[\d.]+)', line): new['XYZ'.index(ax)] = float(v)
     if cur is not None: cur['moves'].append((pos.copy(), new.copy(), line.startswith('G1')))
     pos = new
+if not tools:
+    sys.exit("no tool headers like '( ==== tool 1: 6 mm end mill' found: nothing was checked")
 stock = np.zeros_like(H)  # top of material
 X = x0 + np.arange(nx) * d; Y = y0 + np.arange(ny) * d
 for t in tools:

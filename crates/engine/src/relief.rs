@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::clearing::pocket as concentric_loops;
 use crate::ops::{pass_depths, ramp_closed, Move, Operation, Pass, Tool, ToolKind};
+pub use crate::signed_area;
 use crate::{err, point_in_loop, simplify, Error, P2};
 
 /// How the model is placed in the stock.
@@ -590,11 +591,6 @@ pub fn contours(g: &Heightmap, f: impl Fn(usize, usize) -> f64) -> Vec<Vec<P2>> 
         }
     }
     loops
-}
-
-pub fn signed_area(l: &[P2]) -> f64 {
-    let n = l.len();
-    (0..n).map(|i| l[i][0] * l[(i + 1) % n][1] - l[(i + 1) % n][0] * l[i][1]).sum::<f64>() / 2.0
 }
 
 /// Simplify a closed loop, keeping it within `tol`.

@@ -31,6 +31,12 @@ pub mod store;
 
 pub type P2 = [f64; 2];
 
+/// A closed loop's signed area: positive when its points go anticlockwise.
+pub fn signed_area(l: &[P2]) -> f64 {
+    let n = l.len();
+    (0..n).map(|i| l[i][0] * l[(i + 1) % n][1] - l[(i + 1) % n][0] * l[i][1]).sum::<f64>() / 2.0
+}
+
 /// The last item of a run, or the default for an empty one. Runs are built non-empty;
 /// this keeps a mistake from crashing the host instead of giving a wrong-looking path.
 pub(crate) fn end<T: Copy + Default>(v: &[T]) -> T {
@@ -307,6 +313,9 @@ fn build_loop(ids: &[String], curves: &HashMap<&str, &Curve>, step: f64) -> Resu
 fn point_in_loop(p: P2, poly: &[P2]) -> bool {
     let mut inside = false;
     let n = poly.len();
+    if n == 0 {
+        return false;
+    }
     let mut j = n - 1;
     for i in 0..n {
         let (a, b) = (poly[i], poly[j]);
@@ -884,56 +893,6 @@ pub fn vcarve_regions(regions: &[Region], params: &Params) -> Result<Toolpath, E
     Ok(Toolpath { passes, clearing: clearing_passes, loops, stats })
 }
 
-/// Which tools' passes to write.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Tools {
-    /// Clearing (if any), a pause to change tools, then the V-bit.
-    Both,
-    VBit,
-    Clearing,
-}
-
-impl Tools {
-    pub fn parse(s: &str) -> Option<Tools> {
-        match s.trim().to_ascii_lowercase().as_str() {
-            "" | "both" | "all" => Some(Tools::Both),
-            "vbit" | "v-bit" | "v" => Some(Tools::VBit),
-            "clearing" | "flat" | "endmill" | "end-mill" => Some(Tools::Clearing),
-            _ => None,
-        }
-    }
-}
-
-fn emit_passes(g: &mut String, passes: &[Vec<[f64; 3]>], p: &Params, label: &str) {
-    use std::fmt::Write;
-    let mut at: Option<[f64; 3]> = None; // tool position while down in the cut
-    for (i, pass) in passes.iter().enumerate() {
-        let s = pass[0];
-        let joined = at.is_some_and(|a| (a[0] - s[0]).hypot(a[1] - s[1]) < 1e-3 && (a[2] - s[2]).abs() < 1e-3);
-        if !joined {
-            if at.is_some() {
-                let _ = writeln!(g, "G0 Z{:.3}", p.safe_z);
-            }
-            let _ = writeln!(g, "G0 X{:.4} Y{:.4}", s[0], s[1]);
-            let _ = writeln!(g, "G1 Z{:.4} F{:.0}", s[2], p.plunge_feed);
-        }
-        let _ = writeln!(g, "( {label} pass {} )", i + 1);
-        let mut first = true;
-        for q in &pass[1..] {
-            if first {
-                let _ = writeln!(g, "G1 X{:.4} Y{:.4} Z{:.4} F{:.0}", q[0], q[1], q[2], p.feed);
-                first = false;
-            } else {
-                let _ = writeln!(g, "X{:.4} Y{:.4} Z{:.4}", q[0], q[1], q[2]);
-            }
-        }
-        at = pass.last().copied();
-    }
-    if at.is_some() {
-        let _ = writeln!(g, "G0 Z{:.3}", p.safe_z);
-    }
-}
-
 /// Depth change between clearing layers.
 fn layer_step(p: &Params) -> f64 {
     if p.stepdown > 0.0 {
@@ -991,140 +950,6 @@ pub fn ramp_loop(pass: &[[f64; 3]], p: &Params) -> ([f64; 3], Vec<[f64; 3]>) {
     }
     moves.push(end);
     ([ring[0][0], ring[0][1], start_z], moves)
-}
-
-fn emit_clearing(g: &mut String, passes: &[Vec<[f64; 3]>], p: &Params) {
-    use std::fmt::Write;
-    for (i, pass) in passes.iter().enumerate() {
-        if pass.len() < 2 {
-            continue;
-        }
-        let (start, moves) = ramp_loop(pass, p);
-        if i > 0 {
-            let _ = writeln!(g, "G0 Z{:.3}", p.safe_z);
-        }
-        let _ = writeln!(g, "G0 X{:.4} Y{:.4}", start[0], start[1]);
-        let _ = writeln!(g, "G1 Z{:.4} F{:.0}", start[2], p.plunge_feed);
-        let _ = writeln!(g, "( clearing pass {} )", i + 1);
-        let mut first = true;
-        for q in &moves {
-            if first {
-                let _ = writeln!(g, "G1 X{:.4} Y{:.4} Z{:.4} F{:.0}", q[0], q[1], q[2], p.feed);
-                first = false;
-            } else {
-                let _ = writeln!(g, "X{:.4} Y{:.4} Z{:.4}", q[0], q[1], q[2]);
-            }
-        }
-    }
-    if !passes.is_empty() {
-        let _ = writeln!(g, "G0 Z{:.3}", p.safe_z);
-    }
-}
-
-/// Plain G-code (GRBL / LinuxCNC dialect), mm, absolute, Z0 = stock top.
-/// Clearing (flat end mill) comes first, then an M0 pause to change to the
-/// V-bit (GRBL rejects M6), then the V-bit passes.
-pub fn gcode(tp: &Toolpath, p: &Params, title: &str) -> String {
-    gcode_tools(tp, p, title, Tools::Both)
-}
-
-pub fn gcode_tools(tp: &Toolpath, p: &Params, title: &str, tools: Tools) -> String {
-    use std::fmt::Write;
-    let mut g = String::new();
-    let clear = !tp.clearing.is_empty() && tools != Tools::VBit;
-    let vbit = tools != Tools::Clearing;
-    let _ = writeln!(g, "( {title} - V-carve, {}deg bit, max depth {:.3} mm )", p.bit_angle_deg, p.max_depth);
-    if !tp.clearing.is_empty() {
-        let _ = writeln!(g, "( flat clearing: {:.3} mm end mill, step-over {:.0}%, step-down {}, {} )",
-            p.flat_tool_diameter, p.stepover * 100.0,
-            if p.stepdown > 0.0 { format!("{:.3} mm", p.stepdown) } else { "full depth".into() },
-            if p.ramp_angle_deg > 0.0 { format!("ramped entry {}deg", p.ramp_angle_deg) } else { "plunge entry".into() });
-    }
-    let _ = writeln!(g, "( generated by carvepath-engine; Z0 = top of stock )");
-    let _ = writeln!(g, "G21 G90 G17\nG0 Z{:.3}", p.safe_z);
-    if clear {
-        let _ = writeln!(g, "( ==== tool 1: {:.3} mm flat end mill - floor clearing ==== )\nM3 S{:.0}", p.flat_tool_diameter, p.rpm);
-        emit_clearing(&mut g, &tp.clearing, p);
-    }
-    if clear && vbit {
-        let _ = writeln!(g, "M5\n( ==== change to the {}deg V-bit, re-zero Z on the stock top, then resume ==== )\nM0", p.bit_angle_deg);
-    }
-    if vbit {
-        if clear {
-            let _ = writeln!(g, "( ==== tool 2: {}deg V-bit ==== )", p.bit_angle_deg);
-        }
-        let _ = writeln!(g, "M3 S{:.0}", p.rpm);
-        emit_passes(&mut g, &tp.passes, p, "v-carve");
-    }
-    let _ = writeln!(g, "M5\nM30");
-    g
-}
-
-/// SVG preview: letter outlines plus the toolpath shaded by depth, and the
-/// simulated groove edges (where each point's cone meets the stock top).
-pub fn svg(tp: &Toolpath, p: &Params) -> String {
-    use std::fmt::Write;
-    let all = tp.loops.iter().flatten().copied();
-    let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
-    for q in all {
-        x0 = x0.min(q[0]);
-        y0 = y0.min(q[1]);
-        x1 = x1.max(q[0]);
-        y1 = y1.max(q[1]);
-    }
-    let m = 2.0;
-    let (w, h) = (x1 - x0 + 2.0 * m, y1 - y0 + 2.0 * m);
-    let sx = |x: f64| x - x0 + m;
-    let sy = |y: f64| y1 - y + m; // flip Y for SVG
-    let tan_half = (p.bit_angle_deg.to_radians() / 2.0).tan();
-    let mut s = String::new();
-    let _ = writeln!(s, r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w:.3} {h:.3}" width="{:.0}" height="{:.0}">"#, w * 25.0, h * 25.0);
-    let _ = writeln!(s, r##"<rect width="100%" height="100%" fill="#f4ede1"/>"##);
-    // Floor cleared by the flat end mill: its footprint along each pass.
-    let r = p.flat_tool_diameter / 2.0;
-    if r > 0.0 {
-        let _ = write!(s, r##"<g fill="#5b3a1a">"##);
-        for pass in &tp.clearing {
-            for win in pass.windows(2) {
-                let (a, b) = (win[0], win[1]);
-                let n = ((dist([a[0], a[1]], [b[0], b[1]]) / 0.05).ceil() as usize).max(1);
-                for k in 0..n {
-                    let t = k as f64 / n as f64;
-                    let _ = write!(s, r#"<circle cx="{:.3}" cy="{:.3}" r="{:.3}"/>"#, sx(a[0] + (b[0] - a[0]) * t), sy(a[1] + (b[1] - a[1]) * t), r);
-                }
-            }
-        }
-        let _ = writeln!(s, "</g>");
-    }
-    // Groove: each sample point's cone footprint, radius = depth * tan(θ/2).
-    let _ = write!(s, r##"<g fill="#8a5a2b" fill-opacity="0.9">"##);
-    for pass in &tp.passes {
-        for win in pass.windows(2) {
-            let (a, b) = (win[0], win[1]);
-            let n = ((dist([a[0], a[1]], [b[0], b[1]]) / 0.05).ceil() as usize).max(1);
-            for k in 0..n {
-                let t = k as f64 / n as f64;
-                let (x, y, z) = (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t);
-                let r = (-z) * tan_half;
-                let _ = write!(s, r#"<circle cx="{:.3}" cy="{:.3}" r="{:.3}"/>"#, sx(x), sy(y), r);
-            }
-        }
-    }
-    let _ = writeln!(s, "</g>");
-    for l in &tp.loops {
-        let pts: Vec<String> = l.iter().map(|q| format!("{:.3},{:.3}", sx(q[0]), sy(q[1]))).collect();
-        let _ = writeln!(s, r##"<polygon points="{}" fill="none" stroke="#1d4ed8" stroke-width="0.05"/>"##, pts.join(" "));
-    }
-    for pass in &tp.passes {
-        let pts: Vec<String> = pass.iter().map(|q| format!("{:.3},{:.3}", sx(q[0]), sy(q[1]))).collect();
-        let _ = writeln!(s, r##"<polyline points="{}" fill="none" stroke="#fde047" stroke-width="0.06"/>"##, pts.join(" "));
-    }
-    for pass in &tp.clearing {
-        let pts: Vec<String> = pass.iter().map(|q| format!("{:.3},{:.3}", sx(q[0]), sy(q[1]))).collect();
-        let _ = writeln!(s, r##"<polyline points="{}" fill="none" stroke="#22d3ee" stroke-width="0.05"/>"##, pts.join(" "));
-    }
-    let _ = writeln!(s, "</svg>");
-    s
 }
 
 pub fn parse_sketch(json: &str) -> Result<Sketch, Error> {

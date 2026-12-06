@@ -12,7 +12,3 @@ png = "0.17"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 spade = "2.15.1"
-
-[[bin]]
-name = "carvepath"
-path = "src/main.rs"

@@ -25,7 +25,12 @@ fn chunk_key(index_key: &str, slot: &str, i: usize) -> String {
 /// pass to `document.metadata.set` as `values`.
 pub fn put(meta: &Value, index_key: &str, name: &str, data: &str, keep: usize, budget: usize) -> Map<String, Value> {
     let mut list: Vec<Value> = meta[index_key]["entries"].as_array().cloned().unwrap_or_default();
-    let slot = format!("{:08x}", fnv(name));
+    // A name kept before keeps its slot. A new name whose hash another name's slot already has
+    // takes the next free one, so two names never share chunks.
+    let own = list.iter().find(|e| e["name"].as_str() == Some(name)).and_then(|e| e["slot"].as_str()).map(String::from);
+    let taken = |s: &str| list.iter().any(|e| e["slot"].as_str() == Some(s) && e["name"].as_str() != Some(name));
+    let free = || (0..=list.len() as u32).map(|k| format!("{:08x}", fnv(name).wrapping_add(k))).find(|s| !taken(s));
+    let slot = own.or_else(free).unwrap_or_else(|| format!("{:08x}", fnv(name)));
     let chunks = data.len().div_ceil(CHUNK).max(1);
     let mut values = Map::new();
     let drop = |e: &Value, from: usize, values: &mut Map<String, Value>| {

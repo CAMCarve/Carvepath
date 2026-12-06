@@ -19,6 +19,17 @@ fn bad(field: &str, reason: impl Into<String>) -> PluginError {
     PluginError::InvalidInput(FieldFailure { field: field.into(), reason: reason.into() })
 }
 
+/// A host error as a sentence for the user (its Debug form is for logs). The plugin has the same
+/// function over its own generated `PluginError`.
+fn error_text(e: &PluginError) -> String {
+    match e {
+        PluginError::CommandFailed(f) => format!("{} failed: {}", f.command, f.reason),
+        PluginError::InvalidInput(f) | PluginError::InvalidManifest(f) => format!("{}: {}", f.field, f.reason),
+        PluginError::PermissionDenied(s) | PluginError::LimitExceeded(s) | PluginError::Trap(s) | PluginError::Unsupported(s) => s.clone(),
+        PluginError::Cancelled => "cancelled".into(),
+    }
+}
+
 fn run(cmd: &str, params: Value) -> Result<Value, PluginError> {
     let reply = commands::run(cmd, &params.to_string())?;
     serde_json::from_str(&reply).map_err(|e| {
@@ -76,7 +87,7 @@ fn job_ops(st: &Stored, options: &Value) -> Result<(SideOps, Vec<String>), Plugi
     let mut models = carvepath_engine::job::Models::new();
     for def in job.toolpaths.iter().filter(|t| wanted.is_empty() || wanted.contains(&t.name)) {
         let (o, side) = carvepath_engine::job::rebuild(def, meta, setup, &mut models, |cmd, params| {
-            run(cmd, params).map_err(|e| carvepath_engine::Error(format!("{cmd}: {e:?}")))
+            run(cmd, params).map_err(|e| carvepath_engine::Error(format!("{cmd}: {}", error_text(&e))))
         })
         .map_err(|e| bad("toolpaths", e.0))?;
         ops.extend(o.into_iter().map(|o| (o, side, def.name.clone())));

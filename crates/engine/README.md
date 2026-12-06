@@ -3,14 +3,14 @@
 V-carve toolpaths from closed 2D profiles, as the engine for a SolidCraft plugin.
 
 Input is SolidCraft's `sketch.inspect` reply (its `curves` and `profiles`).
-Output is G-code (GRBL / LinuxCNC, mm, Z0 = top of stock) and an SVG preview.
+Toolpaths become job operations (`ops::vcarve_operations` and the other operations in `ops`),
+and `ops::job_gcode_post` writes them as one program for the controller chosen in Machine Setup.
 
 ## Use
 
 ```
-cargo build --release -p carvepath-engine
-./target/release/carvepath tests/data/ob_sketch.json out/Ob 60 3   # 60° bit, 3 mm max depth
 cargo test -p carvepath-engine
+cargo run --release -p carvepath-engine --example job_preview   # a sample job: out/job.svg and G-code
 ```
 
 ## How it works
