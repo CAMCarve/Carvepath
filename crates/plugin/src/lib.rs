@@ -311,7 +311,14 @@ fn new_def(job: &Job, kind: Kind, p: &Value, sketch: String, profiles: Vec<usize
 fn store(job: &mut Job, def: ToolpathDef, ops: &[Operation], mut values: Map<String, Value>, shown: Option<(Vec<Operation>, Plane)>) -> Result<Value, PluginError> {
     let name = def.name.clone();
     job.upsert(def);
-    job.seconds.insert(name.clone(), setup::estimate_ops(ops, &read_setup()?, setup::Side::One).seconds);
+    let st = read_setup()?;
+    job.seconds.insert(name.clone(), setup::estimate_ops(ops, &st, setup::Side::One).seconds);
+    // What it was made from, to tell later when the design has moved on (see the Toolpaths panel).
+    if let Some(def) = job.toolpaths.iter().find(|t| t.name == name)
+        && let Ok(f) = carvepath_engine::job::sources_fingerprint(def, &st, &mut Default::default(), engine_run)
+    {
+        job.sources.insert(name.clone(), f);
+    }
     values.extend(job_values(job));
     set_metadata(values)?;
     match shown {
@@ -427,6 +434,11 @@ fn pick_body(p: &Value) -> Result<String, PluginError> {
         [one] => Ok(one.clone()),
         _ => Err(bad("body", format!("several bodies could be meant; name one: {}", names.join(", ")))),
     }
+}
+
+/// `run` for the engine: a host command, its failure as the engine's error.
+pub(crate) fn engine_run(cmd: &str, params: Value) -> Result<Value, carvepath_engine::Error> {
+    run(cmd, params).map_err(|e| carvepath_engine::Error(format!("{cmd}: {e:?}")))
 }
 
 /// Read a body into a height map for a 3D toolpath. A map read by rays (slow) is kept in the

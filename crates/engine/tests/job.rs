@@ -294,3 +294,64 @@ fn each_toolpath_keeps_its_time_until_it_goes() {
     let old: Job = serde_json::from_str(r#"{"version":1,"toolpaths":[]}"#).unwrap();
     assert!(old.seconds.is_empty());
 }
+
+#[test]
+fn a_toolpath_is_out_of_date_when_its_sketch_body_or_setup_changes() {
+    use carvepath_engine::job::{sources_fingerprint, Job};
+    use carvepath_engine::setup::{JobSetup, Setup};
+    use serde_json::{json, Value};
+    use std::collections::HashMap;
+    let sketch = |x: f64, solved: bool| json!({
+        "curves": [{"type": "line", "start_at": [0.0, 0.0], "end_at": [x, 0.0], "fixed": solved, "fully_constrained": solved}],
+        "profiles": [{"index": 0, "curves": ["l1"]}], "world_plane": {"origin": [0.0, 0.0, 0.0]},
+        "dof": if solved { 0 } else { 4 }, "status": "solved"
+    });
+    let def = ToolpathDef { name: "Profile 1".into(), sketch: "Part".into(), profiles: Vec::new(), curves: Vec::new(), drawn: Some(true), form: None, kind: Kind::Profile(ProfileParams::default()) };
+    let st = Setup::default();
+    let print = |reply: Value, st: &Setup| {
+        let mut calls = 0;
+        let f = sources_fingerprint(&def, st, &mut HashMap::new(), |cmd, _| {
+            calls += 1;
+            assert_eq!(cmd, "sketch.inspect");
+            Ok(reply.clone())
+        }).unwrap();
+        (f, calls)
+    };
+    let (made, calls) = print(sketch(100.0, false), &st);
+    assert_eq!(calls, 1);
+    let mut job = Job::default();
+    job.toolpaths.push(def.clone());
+    job.sources.insert(def.name.clone(), made.clone());
+    assert_eq!(job.out_of_date("Profile 1", &made), Some(false));
+    // Constraints and solver state don't count, nor noise far below a micron.
+    assert_eq!(print(sketch(100.0 + 1e-9, true), &st).0, made);
+    // Moving a line does, and so does the setup.
+    assert_eq!(job.out_of_date("Profile 1", &print(sketch(101.0, false), &st).0), Some(true));
+    let thick = Setup { job: Some(JobSetup { thickness: 12.0, ..JobSetup::default() }), ..Setup::default() };
+    assert_eq!(job.out_of_date("Profile 1", &print(sketch(100.0, false), &thick).0), Some(true));
+    // A sketch that is gone is a change; a read that failed for another reason is not known.
+    let gone = sources_fingerprint(&def, &st, &mut HashMap::new(), |_, _| Err(carvepath_engine::Error("invalid parameters for `sketch.inspect`: no sketch `Part`".into()))).unwrap();
+    assert_eq!(job.out_of_date("Profile 1", &gone), Some(true));
+    assert!(sources_fingerprint(&def, &st, &mut HashMap::new(), |_, _| Err(carvepath_engine::Error("host call budget used up".into()))).is_err());
+    // Each sketch is read once for all its toolpaths.
+    let mut seen = HashMap::new();
+    let mut calls = 0;
+    for _ in 0..3 {
+        sources_fingerprint(&def, &st, &mut seen, |_, _| { calls += 1; Ok(sketch(100.0, false)) }).unwrap();
+    }
+    assert_eq!(calls, 1);
+    // Made before fingerprints were kept: not known. Deleting a toolpath drops its fingerprint.
+    assert_eq!(job.out_of_date("Profile 2", &made), None);
+    job.remove("Profile 1");
+    assert!(job.sources.is_empty());
+}
+
+#[test]
+fn a_body_s_source_is_its_shape() {
+    use carvepath_engine::job::body_source;
+    use serde_json::json;
+    let m = |v: f64| json!({"bodies": [{"name": "Body1", "volume_mm3": v, "area_mm2": 1700.0, "bbox": {"min": [0.0, 0.0, 0.0], "max": [30.0, 20.0, 5.0]}, "faces": 6, "mass_g": 3.87, "material": "Default"}]});
+    assert_eq!(body_source(&m(3000.0), "Body1"), body_source(&m(3000.0), "Body1"));
+    assert_ne!(body_source(&m(3000.0), "Body1"), body_source(&m(2990.0), "Body1"));
+    assert_eq!(body_source(&m(3000.0), "Body2"), "missing");
+}

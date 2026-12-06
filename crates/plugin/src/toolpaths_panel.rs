@@ -54,9 +54,7 @@ fn fill_missing_times() -> Result<(), PluginError> {
     let meta = &doc["metadata"];
     let mut models = carvepath_engine::job::Models::new();
     for def in missing {
-        let rebuilt = carvepath_engine::job::rebuild(def, meta, &st, &mut models, |cmd, params| {
-            crate::run(cmd, params).map_err(|e| carvepath_engine::Error(format!("{cmd}: {e:?}")))
-        });
+        let rebuilt = carvepath_engine::job::rebuild(def, meta, &st, &mut models, crate::engine_run);
         let Ok((ops, side)) = rebuilt else { continue };
         let seconds = setup::estimate_ops(&ops, &st, side).seconds;
         times.retain(|(k, _)| *k != fingerprint(def, &st));
@@ -84,6 +82,7 @@ pub fn refresh() -> Result<(), PluginError> {
     let u = st.job.map_or(setup::JobUnits::Mm, |j| j.units);
     let sel = selected().filter(|s| job.toolpaths.iter().any(|t| &t.name == s));
     let times: Vec<(String, f64)> = stored(TIMES_KEY).unwrap_or_default();
+    let mut seen = std::collections::HashMap::new();
     let rev = next_rev(REV_KEY);
     let mut data = Vec::new();
     for (i, t) in job.toolpaths.iter().enumerate() {
@@ -102,11 +101,12 @@ pub fn refresh() -> Result<(), PluginError> {
         data.push(d(row("depth"), UiValue::Text(depth)));
         let time = time_of(&job, t, &st, &times).map(carvepath_engine::estimate::duration_text).unwrap_or_default();
         data.push(d(row("time"), UiValue::Text(time)));
+        data.push(d(row("status"), UiValue::Text(status(&job, t, &st, &mut seen).into())));
     }
     if job.toolpaths.is_empty() {
         data.push(d("/toolpaths/0/id".into(), UiValue::Text(format!("none#{rev}"))));
         data.push(d("/toolpaths/0/name".into(), UiValue::Text("No toolpaths yet: add one from Cut, Carve or Relief".into())));
-        for k in ["type", "tool", "depth", "time"] {
+        for k in ["type", "tool", "depth", "time", "status"] {
             data.push(d(format!("/toolpaths/0/{k}"), UiValue::Text(String::new())));
         }
     }
@@ -118,6 +118,20 @@ pub fn refresh() -> Result<(), PluginError> {
     store(ROWS_KEY, &rows)?;
     ui::set_data(PANEL, &data)?;
     Ok(())
+}
+
+/// Whether a toolpath still matches the design: its sketch or body and the setup as they were
+/// when it was made. Blank when that isn't known (made before 0.2.4, or the design couldn't be
+/// read).
+fn status(job: &carvepath_engine::job::Job, def: &carvepath_engine::job::ToolpathDef, st: &setup::Setup, seen: &mut std::collections::HashMap<String, String>) -> &'static str {
+    if !job.sources.contains_key(&def.name) {
+        return "";
+    }
+    match carvepath_engine::job::sources_fingerprint(def, st, seen, crate::engine_run).map(|now| job.out_of_date(&def.name, &now)) {
+        Ok(Some(true)) => "Changed: Redraw",
+        Ok(Some(false)) => "Up to date",
+        _ => "",
+    }
 }
 
 /// Redraw the panel after the toolpaths or the setup changed, if it can be: a dialog's live
@@ -142,10 +156,11 @@ pub fn open() -> Result<Value, PluginError> {
     let st = crate::read_setup()?;
     let times: Vec<(String, f64)> = stored(TIMES_KEY).unwrap_or_default();
     // As the panel shows them, for scripts.
+    let mut seen = std::collections::HashMap::new();
     let list: Vec<Value> = job
         .toolpaths
         .iter()
-        .map(|t| json!({ "name": t.name, "time": time_of(&job, t, &st, &times).map(carvepath_engine::estimate::duration_text) }))
+        .map(|t| json!({ "name": t.name, "time": time_of(&job, t, &st, &times).map(carvepath_engine::estimate::duration_text), "status": status(&job, t, &st, &mut seen) }))
         .collect();
     Ok(json!({ "toolpaths": list }))
 }

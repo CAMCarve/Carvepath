@@ -195,6 +195,11 @@
           "key": "time",
           "label": "Time",
           "unit": null
+         },
+         {
+          "key": "status",
+          "label": "Status",
+          "unit": null
          }
         ],
         "select": "single",

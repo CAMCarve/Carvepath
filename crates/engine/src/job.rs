@@ -3,6 +3,7 @@
 //! sketch's current geometry whenever they are needed, so they follow edits.
 
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 
 use crate::ops::{self, Operation, Tool, ToolKind};
 use crate::{err, Error, Params, Sketch};
@@ -241,6 +242,11 @@ pub struct Job {
     /// made, with the Machine Setup of then. By toolpath name.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub seconds: std::collections::BTreeMap<String, f64>,
+    /// What each toolpath was made from, as `sources_fingerprint` gave it then: its sketch or
+    /// body, and the Job and Machine Setup. By toolpath name. A toolpath whose fingerprint now
+    /// differs is out of date: its drawing and time no longer match the design.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub sources: std::collections::BTreeMap<String, String>,
 }
 
 impl Job {
@@ -264,6 +270,7 @@ impl Job {
         });
         for n in &gone {
             self.seconds.remove(n);
+            self.sources.remove(n);
         }
         gone
     }
@@ -271,11 +278,17 @@ impl Job {
         let n = self.toolpaths.len();
         self.toolpaths.retain(|t| t.name != name);
         self.seconds.remove(name);
+        self.sources.remove(name);
         n != self.toolpaths.len()
     }
     /// How long a toolpath takes as a file of its own, seconds, if that was worked out.
     pub fn time(&self, name: &str) -> Option<f64> {
         self.toolpaths.iter().any(|t| t.name == name).then(|| self.seconds.get(name).copied()).flatten()
+    }
+    /// Whether a toolpath is out of date, given what its sources' fingerprint is now: None when
+    /// it was made before fingerprints were kept.
+    pub fn out_of_date(&self, name: &str, now: &str) -> Option<bool> {
+        self.sources.get(name).map(|then| then != now)
     }
     /// Move a toolpath to a 0-based position in the list.
     pub fn move_to(&mut self, name: &str, position: usize) -> bool {
@@ -611,4 +624,89 @@ pub fn rebuild(
     };
     to_machine(&mut o, plane.origin, plane.x_dir, plane.y_dir).map_err(|e| Error(format!("{} ({}): {e}", def.name, def.sketch)))?;
     Ok((o, if plane.faces_down() { Side::Two } else { Side::One }))
+}
+
+/// FNV-1a of `text`, as 16 hex digits: stable across runs and builds, unlike std's hasher (and
+/// text, since design metadata would round a u64 kept as a number).
+pub fn fnv_hex(text: &str) -> String {
+    let h = text.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
+    format!("{h:016x}")
+}
+
+/// A JSON value with its numbers rounded to 0.1 µm and the keys in `drop` left out, at any
+/// depth: what a source's fingerprint is taken of, so solver noise and flags don't count.
+fn settled(v: &serde_json::Value, drop: &[&str]) -> serde_json::Value {
+    use serde_json::Value;
+    match v {
+        Value::Number(n) => n.as_f64().map_or(Value::Null, |f| {
+            let r = (f * 1e4).round() / 1e4;
+            // -0 and 0 alike.
+            serde_json::json!(if r == 0.0 { 0.0 } else { r })
+        }),
+        Value::Array(a) => Value::Array(a.iter().map(|x| settled(x, drop)).collect()),
+        Value::Object(o) => Value::Object(o.iter().filter(|(k, _)| !drop.contains(&k.as_str())).map(|(k, x)| (k.clone(), settled(x, drop))).collect()),
+        other => other.clone(),
+    }
+}
+
+/// The sketch's geometry as `sketch.inspect` gives it: its curves, profiles, 3D wires and world
+/// plane. Constraints, solver state and flags are left out: they don't move the toolpath.
+pub fn sketch_source(inspected: &serde_json::Value) -> String {
+    let keep = ["curves", "profiles", "profiles_3d", "wires", "world_plane"];
+    let picked: serde_json::Map<String, serde_json::Value> = keep.iter().map(|k| (k.to_string(), settled(&inspected[*k], &["fixed", "fully_constrained"]))).collect();
+    serde_json::Value::Object(picked).to_string()
+}
+
+/// A body's shape as `inspect.measure` gives it: volume, area, box, centre of mass and faces.
+/// "missing" when the reply has no body of that name.
+pub fn body_source(measured: &serde_json::Value, body: &str) -> String {
+    let found = measured["bodies"].as_array().and_then(|a| a.iter().find(|b| b["name"].as_str() == Some(body)));
+    match found {
+        Some(b) => {
+            let keep = ["volume_mm3", "area_mm2", "bbox", "center_of_mass", "faces"];
+            let picked: serde_json::Map<String, serde_json::Value> = keep.iter().map(|k| (k.to_string(), settled(&b[*k], &[]))).collect();
+            serde_json::Value::Object(picked).to_string()
+        }
+        None => "missing".into(),
+    }
+}
+
+/// What `def` is made from, as a fingerprint: its sketch's geometry, its body's shape (an
+/// image is kept in the design, and changes only when the toolpath is made again), and the Job
+/// and Machine Setup. A sketch or body that is gone counts as "missing"; any other failed read
+/// is an error (the toolpath's state is then unknown, not changed). `seen` keeps each sketch's
+/// and body's source for the toolpaths after, so each is read once.
+pub fn sources_fingerprint(
+    def: &ToolpathDef,
+    setup: &crate::setup::Setup,
+    seen: &mut HashMap<String, String>,
+    mut run: impl FnMut(&str, serde_json::Value) -> Result<serde_json::Value, Error>,
+) -> Result<String, Error> {
+    let gone = |e: Error| if is_gone(&e.0) { Ok("missing".to_string()) } else { Err(e) };
+    let source = if def.kind.image().is_some() {
+        "image".to_string()
+    } else {
+        let body = def.kind.relief().is_some();
+        let key = format!("{}|{}", if body { "body" } else { "sketch" }, def.sketch);
+        match seen.get(&key) {
+            Some(s) => s.clone(),
+            None => {
+                let s = if body {
+                    run("inspect.measure", serde_json::json!({ "bodies": [def.sketch] })).map(|m| body_source(&m, &def.sketch)).or_else(gone)?
+                } else {
+                    run("sketch.inspect", serde_json::json!({ "sketch": def.sketch })).map(|s| sketch_source(&s)).or_else(gone)?
+                };
+                seen.insert(key, s.clone());
+                s
+            }
+        }
+    };
+    let st = serde_json::json!({ "job": setup.job, "machine": setup.machine });
+    Ok(fnv_hex(&format!("{source}|{st}")))
+}
+
+/// Whether a failed read says the sketch or body isn't in the design.
+fn is_gone(reason: &str) -> bool {
+    let r = reason.to_ascii_lowercase();
+    ["no sketch", "no body", "unknown body", "unknown sketch", "not found"].iter().any(|k| r.contains(k))
 }
