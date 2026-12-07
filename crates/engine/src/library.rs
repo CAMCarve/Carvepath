@@ -229,49 +229,116 @@ impl Library {
 }
 
 /// Starting values: a common set of router bits, with cutting data for a few materials on one
-/// machine. They are conservative starting points; check them against the bit maker's figures.
+/// machine: a hobby router with a 1.5 kW, 24,000 rpm spindle, such as a Onefinity.
+///
+/// Feed = rpm x flutes x chip load, with chip loads at or below the low end of the bit makers'
+/// charts (Amana's, Freud's and SpeTool's, for industrial routers cutting 1 x the diameter deep), since a
+/// hobby gantry flexes more: passes about half the diameter deep in wood, 0.1-0.5 mm in aluminium.
+/// Speeds drop for 1/4 in bits, acrylic and aluminium so the bit cuts chips instead of rubbing
+/// (which melts acrylic and welds aluminium to the flutes); drills run at 8,000 rpm, about the
+/// lowest such a spindle turns. Plunge is about 30% of the feed. They are starting points: check
+/// them against the bit maker's figures and a cut in scrap.
 pub fn starter() -> Library {
     const MACHINE: &str = "My router";
-    // (material, chip load per tooth at 6.35 mm, pass depth as a fraction of the diameter)
-    let materials: [(&str, f64, f64); 5] =
-        [("Softwood", 0.08, 0.5), ("Hardwood", 0.06, 0.35), ("MDF", 0.09, 0.5), ("Acrylic", 0.05, 0.3), ("Aluminium", 0.025, 0.15)];
-    let rpm = 18000.0;
-    let cutting = |g: &Geometry, stepover: f64| -> Vec<Cutting> {
-        materials
+    const MATERIALS: [&str; 5] = ["Softwood", "Hardwood", "MDF", "Acrylic", "Aluminium"];
+    // Per material, in MATERIALS' order: (pass depth mm, stepover, rpm, feed, plunge feed mm/min).
+    type Rows = [(f64, f64, f64, f64, f64); 5];
+    let end_mill_18: Rows = [
+        (1.6, 0.4, 18000.0, 2740.0, 800.0),
+        (1.2, 0.4, 18000.0, 2290.0, 640.0),
+        (1.6, 0.4, 18000.0, 3200.0, 960.0),
+        (1.0, 0.4, 16000.0, 2030.0, 500.0),
+        (0.5, 0.3, 12000.0, 610.0, 150.0),
+    ];
+    let end_mill_14: Rows = [
+        (3.2, 0.4, 16000.0, 3660.0, 1000.0),
+        (2.5, 0.4, 16000.0, 3250.0, 900.0),
+        (3.2, 0.4, 16000.0, 4060.0, 1000.0),
+        (2.0, 0.4, 14000.0, 2840.0, 700.0),
+        (0.5, 0.25, 12000.0, 1100.0, 200.0),
+    ];
+    let end_mill_6mm: Rows = [
+        (3.0, 0.4, 16000.0, 3500.0, 1000.0),
+        (2.4, 0.4, 16000.0, 3100.0, 900.0),
+        (3.0, 0.4, 16000.0, 3900.0, 1000.0),
+        (1.9, 0.4, 14000.0, 2700.0, 700.0),
+        (0.5, 0.25, 12000.0, 1050.0, 200.0),
+    ];
+    let ball_18: Rows = [
+        (1.6, 0.1, 18000.0, 3200.0, 1000.0),
+        (1.2, 0.1, 18000.0, 2740.0, 800.0),
+        (1.6, 0.1, 18000.0, 3200.0, 1000.0),
+        (0.8, 0.1, 16000.0, 2030.0, 600.0),
+        (0.3, 0.1, 14000.0, 710.0, 200.0),
+    ];
+    let ball_14: Rows = [
+        (3.2, 0.1, 16000.0, 4060.0, 1000.0),
+        (2.5, 0.1, 16000.0, 3250.0, 900.0),
+        (3.2, 0.1, 16000.0, 4060.0, 1000.0),
+        (1.6, 0.1, 14000.0, 2840.0, 700.0),
+        (0.4, 0.1, 12000.0, 910.0, 200.0),
+    ];
+    let bull_14: Rows = end_mill_14.map(|(d, _, rpm, f, p)| (d, 0.2, rpm, f, p));
+    let tapered: Rows = [
+        (1.5, 0.12, 18000.0, 1370.0, 450.0),
+        (1.0, 0.12, 18000.0, 1200.0, 400.0),
+        (1.5, 0.12, 18000.0, 1370.0, 450.0),
+        (0.5, 0.12, 18000.0, 1000.0, 300.0),
+        (0.2, 0.12, 18000.0, 730.0, 200.0),
+    ];
+    let v_bit: Rows = [
+        (3.0, 0.2, 18000.0, 1830.0, 600.0),
+        (2.0, 0.2, 18000.0, 1650.0, 550.0),
+        (3.0, 0.2, 18000.0, 3000.0, 1000.0),
+        (1.0, 0.2, 16000.0, 1630.0, 500.0),
+        (0.2, 0.2, 12000.0, 610.0, 150.0),
+    ];
+    let engraver: Rows = [
+        (0.5, 0.2, 18000.0, 910.0, 300.0),
+        (0.4, 0.2, 18000.0, 690.0, 230.0),
+        (0.5, 0.2, 18000.0, 910.0, 300.0),
+        (0.3, 0.2, 16000.0, 610.0, 200.0),
+        (0.1, 0.2, 12000.0, 400.0, 100.0),
+    ];
+    // A drill only plunges; its pass depth is a peck: twice the diameter in wood, once in the rest.
+    let drill_3: Rows = [
+        (6.0, 0.4, 8000.0, 810.0, 810.0),
+        (6.0, 0.4, 8000.0, 610.0, 610.0),
+        (6.0, 0.4, 8000.0, 810.0, 810.0),
+        (3.0, 0.4, 8000.0, 610.0, 610.0),
+        (3.0, 0.4, 8000.0, 410.0, 410.0),
+    ];
+    let drill_6: Rows = [
+        (12.0, 0.4, 8000.0, 1220.0, 1220.0),
+        (12.0, 0.4, 8000.0, 1020.0, 1020.0),
+        (12.0, 0.4, 8000.0, 1220.0, 1220.0),
+        (6.0, 0.4, 8000.0, 810.0, 810.0),
+        (6.0, 0.4, 8000.0, 410.0, 410.0),
+    ];
+    let cutting = |rows: Rows| -> Vec<Cutting> {
+        MATERIALS
             .iter()
-            .map(|(m, chip, depth)| {
-                // Chip load scales with the diameter; tiny tools are held to a floor.
-                let size = match g.kind {
-                    ToolKind::VBit | ToolKind::TaperedBallNose => 6.35,
-                    _ => g.diameter,
-                };
-                let chip = chip * (size / 6.35).clamp(0.4, 2.0);
-                let feed = (rpm * g.flutes as f64 * chip / 10.0).round() * 10.0;
-                let pd = match g.kind {
-                    ToolKind::VBit | ToolKind::TaperedBallNose => (depth * 6.35).max(0.5),
-                    _ => (depth * g.diameter).max(0.3),
-                };
-                Cutting {
-                    material: m.to_string(),
-                    machine: MACHINE.to_string(),
-                    pass_depth: (pd * 100.0).round() / 100.0,
-                    stepover,
-                    rpm,
-                    feed,
-                    plunge_feed: (feed * 0.3 / 10.0).round() * 10.0,
-                }
+            .zip(rows)
+            .map(|(m, (pass_depth, stepover, rpm, feed, plunge_feed))| Cutting {
+                material: m.to_string(),
+                machine: MACHINE.to_string(),
+                pass_depth,
+                stepover,
+                rpm,
+                feed,
+                plunge_feed,
             })
             .collect()
     };
-    let mut lib = Library { version: VERSION, materials: materials.iter().map(|m| m.0.to_string()).collect(), machines: vec![MACHINE.to_string()], groups: Vec::new() };
+    let mut lib = Library { version: VERSION, materials: MATERIALS.iter().map(|m| m.to_string()).collect(), machines: vec![MACHINE.to_string()], groups: Vec::new() };
     let mut number = 0;
-    let mut tool = |name: &str, g: Geometry, stepover: f64, notes: &str| {
+    let mut tool = |name: &str, g: Geometry, rows: Rows, notes: &str| {
         number += 1;
         LibTool {
             id: String::new(),
             name: name.to_string(),
             notes: notes.to_string(),
-            cutting: cutting(&g, stepover),
+            cutting: cutting(rows),
             geometry: g,
             numbers: vec![Number { machine: MACHINE.to_string(), number }],
             units: None,
@@ -280,34 +347,34 @@ pub fn starter() -> Library {
     let em = |d: f64, fl: f64| Geometry { kind: ToolKind::EndMill, diameter: d, flutes: 2, flute_length: fl, ..Geometry::default() };
     let groups = vec![
         ("End Mills", vec![
-            tool("1/8 in end mill", em(3.175, 12.7), 0.4, "2-flute upcut"),
-            tool("1/4 in end mill", em(6.35, 25.4), 0.4, "2-flute upcut"),
-            tool("6 mm end mill", em(6.0, 22.0), 0.4, "2-flute upcut"),
+            tool("1/8 in end mill", em(3.175, 12.7), end_mill_18, "2-flute upcut"),
+            tool("1/4 in end mill", em(6.35, 25.4), end_mill_14, "2-flute upcut"),
+            tool("6 mm end mill", em(6.0, 22.0), end_mill_6mm, "2-flute upcut"),
         ]),
         ("Ball Nose", vec![
-            tool("1/8 in ball nose", Geometry { kind: ToolKind::BallNose, diameter: 3.175, flutes: 2, flute_length: 12.7, ..Geometry::default() }, 0.1, ""),
-            tool("1/4 in ball nose", Geometry { kind: ToolKind::BallNose, diameter: 6.35, flutes: 2, flute_length: 25.4, ..Geometry::default() }, 0.1, ""),
-            tool("1/4 in bull nose r1", Geometry { kind: ToolKind::BullNose, diameter: 6.35, corner_radius: 1.0, flutes: 2, flute_length: 19.0, ..Geometry::default() }, 0.2, "corner radius 1 mm"),
+            tool("1/8 in ball nose", Geometry { kind: ToolKind::BallNose, diameter: 3.175, flutes: 2, flute_length: 12.7, ..Geometry::default() }, ball_18, ""),
+            tool("1/4 in ball nose", Geometry { kind: ToolKind::BallNose, diameter: 6.35, flutes: 2, flute_length: 25.4, ..Geometry::default() }, ball_14, ""),
+            tool("1/4 in bull nose r1", Geometry { kind: ToolKind::BullNose, diameter: 6.35, corner_radius: 1.0, flutes: 2, flute_length: 19.0, ..Geometry::default() }, bull_14, "corner radius 1 mm"),
         ]),
         ("Tapered Ball Nose", vec![tool(
             "1/16 in tapered ball nose",
             Geometry { kind: ToolKind::TaperedBallNose, diameter: 6.35, angle_deg: 7.2, tip_radius: 0.79375, flutes: 2, flute_length: 25.4, ..Geometry::default() },
-            0.12,
+            tapered,
             "1/32 in tip radius, 3.6 degrees per side, 1/4 in shank",
         )]),
         ("V-Bits", vec![
-            tool("60 deg V-bit", Geometry { kind: ToolKind::VBit, diameter: 12.7, angle_deg: 60.0, flutes: 2, flute_length: 11.0, ..Geometry::default() }, 0.2, "1/2 in"),
-            tool("90 deg V-bit", Geometry { kind: ToolKind::VBit, diameter: 12.7, angle_deg: 90.0, flutes: 2, flute_length: 6.35, ..Geometry::default() }, 0.2, "1/2 in"),
+            tool("60 deg V-bit", Geometry { kind: ToolKind::VBit, diameter: 12.7, angle_deg: 60.0, flutes: 2, flute_length: 11.0, ..Geometry::default() }, v_bit, "1/2 in"),
+            tool("90 deg V-bit", Geometry { kind: ToolKind::VBit, diameter: 12.7, angle_deg: 90.0, flutes: 2, flute_length: 6.35, ..Geometry::default() }, v_bit, "1/2 in"),
         ]),
         ("Engraving", vec![tool(
             "30 deg engraver 0.2 mm tip",
             Geometry { kind: ToolKind::VBit, diameter: 3.175, angle_deg: 30.0, tip_diameter: 0.2, flutes: 1, flute_length: 5.5, ..Geometry::default() },
-            0.2,
+            engraver,
             "",
         )]),
         ("Drills", vec![
-            tool("3 mm drill", Geometry { kind: ToolKind::Drill, diameter: 3.0, angle_deg: 118.0, flutes: 2, flute_length: 30.0, ..Geometry::default() }, 0.4, ""),
-            tool("6 mm drill", Geometry { kind: ToolKind::Drill, diameter: 6.0, angle_deg: 118.0, flutes: 2, flute_length: 50.0, ..Geometry::default() }, 0.4, ""),
+            tool("3 mm drill", Geometry { kind: ToolKind::Drill, diameter: 3.0, angle_deg: 118.0, flutes: 2, flute_length: 30.0, ..Geometry::default() }, drill_3, ""),
+            tool("6 mm drill", Geometry { kind: ToolKind::Drill, diameter: 6.0, angle_deg: 118.0, flutes: 2, flute_length: 50.0, ..Geometry::default() }, drill_6, ""),
         ]),
     ];
     for (name, tools) in groups {

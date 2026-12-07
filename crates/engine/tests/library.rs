@@ -110,3 +110,21 @@ fn a_tapered_ball_nose_steps_over_a_fraction_of_its_tip() {
     assert!(gaps.len() > 10, "{} lines", ys.len());
     assert!(gaps.iter().all(|g| *g <= 0.16 + 1e-6), "{gaps:?}");
 }
+
+#[test]
+fn the_starter_set_has_its_own_speeds_per_tool_and_material() {
+    let lib = library::starter();
+    let row = |tool: &str, material: &str| lib.find(tool, "My router").unwrap().cutting_for(material, "My router");
+    // Drills run at a spindle's lowest speed, not a router's 18,000 rpm.
+    assert_eq!(row("3 mm drill", "Hardwood").rpm, 8000.0);
+    assert_eq!(row("6 mm drill", "MDF").plunge_feed, 1220.0);
+    for (_, t) in lib.tools() {
+        let soft = row(&t.name, "Softwood");
+        let al = row(&t.name, "Aluminium");
+        assert!(al.feed < soft.feed && al.pass_depth < soft.pass_depth, "{}: aluminium is cut gently", t.name);
+        assert!(row(&t.name, "Acrylic").rpm <= soft.rpm, "{}", t.name);
+    }
+    // Speeds differ: the old formula ran everything at 18,000 rpm.
+    let speeds: std::collections::BTreeSet<u64> = lib.tools().flat_map(|(_, t)| t.cutting.iter().map(|c| c.rpm as u64)).collect();
+    assert!(speeds.len() >= 4, "{speeds:?}");
+}

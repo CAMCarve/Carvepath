@@ -4,6 +4,14 @@ Carvepath is released as two SolidCraft plugins, each from its own repository: *
 (`CAMCarve/Carvepath`) and **Export G-code** (`CAMCarve/carvepath-exporter`). Both are built
 from this repository and released together.
 
+## Unreleased
+
+- Changed: the **starter tool database** has its own speeds and feeds for each tool and material,
+  from the bit makers' charts (Amana, Freud, SpeTool) scaled to a hobby router with a 1.5 kW spindle. It
+  ran everything at 18,000 rpm before, drills included; now drills run at 8,000 rpm, and acrylic
+  and aluminium are cut slower and shallower. Only new databases (Setup › Tool Database › New)
+  get them: an existing database keeps its own values.
+
 ## 0.2.5: spaced and ramped tabs, tapered ball nose stepover
 
 - Changed: a **tapered ball nose's stepover** is now a fraction of its ball tip's diameter, not of
