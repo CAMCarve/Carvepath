@@ -4,7 +4,7 @@ Carvepath is released as two SolidCraft plugins, each from its own repository: *
 (`CAMCarve/Carvepath`) and **Export G-code** (`CAMCarve/carvepath-exporter`). Both are built
 from this repository and released together.
 
-## Unreleased
+## 0.2.5: spaced and ramped tabs, tapered ball nose stepover
 
 - Changed: a **tapered ball nose's stepover** is now a fraction of its ball tip's diameter, not of
   its cutting diameter (the wide end of the taper), in 3D Roughing, 3D Finishing and Pocket. A
