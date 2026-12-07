@@ -1,7 +1,7 @@
 {
   "id": "carvepath-exporter",
   "name": "Export G-code",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "updates": {
     "github": "CAMCarve/carvepath-exporter"
   },
