@@ -177,8 +177,10 @@ fn find_remembered<'a>(tools: &'a [(String, String, Tool)], key: &str) -> Option
     })
 }
 
-/// Tool dropdowns offer T1 to this.
-const TOOL_CHOICES: u32 = 40;
+/// Tool dropdowns offer T1 to this. SolidCraft only shows choices the manifest declares (a hook
+/// can narrow them, never add), so it must match `$defs/tool`'s `oneOf` exactly: a hook naming an
+/// undeclared choice is refused whole, and the form loses its tool's defaults. A test checks it.
+const TOOL_CHOICES: u32 = 99;
 
 /// Dialog defaults for a toolpath form: the named library tool's sizes, speeds and feeds in the
 /// form's units (only fields the form has), and a hint saying which tool matched.
@@ -1184,6 +1186,14 @@ mod tests {
         }
         let open = load_fields(&setup::Setup { library: Some("shop".into()), ..setup::Setup::default() }, &json!({ "action": "open" }), &[], None);
         assert_eq!(open["name"]["default"], json!("shop"), "the design's own database");
+    }
+
+    #[test]
+    fn tool_choices_match_the_manifest() {
+        let manifest: Value = serde_json::from_str(include_str!("../../../packaging/plugin/plugin.json")).unwrap_or(Value::Null);
+        let declared: Vec<String> = manifest["$defs"]["tool"]["oneOf"].as_array().cloned().unwrap_or_default().iter().filter_map(|o| o["const"].as_str().map(String::from)).collect();
+        let offered: Vec<String> = (1..=TOOL_CHOICES).map(|n| format!("T{n}")).collect();
+        assert_eq!(declared, offered, "the manifest's Tool choices are T1 to TOOL_CHOICES, in order");
     }
 
     #[test]

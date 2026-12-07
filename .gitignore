@@ -6,3 +6,6 @@ target/
 dist/
 CLAUDE.md
 .DS_Store
+
+# Local sample files (third-party tool databases); never committed
+samples/

@@ -4,6 +4,13 @@ Carvepath is released as two SolidCraft plugins, each from its own repository: *
 (`CAMCarve/Carvepath`) and **Export G-code** (`CAMCarve/carvepath-exporter`). Both are built
 from this repository and released together.
 
+## Unreleased
+
+- Changed: a toolpath's **Tool** list offers tool numbers up to **T99** (it stopped at T30).
+- Fixed: a tool database with a tool numbered T31 to T40 no longer makes the toolpath forms lose
+  their tool's sizes, speeds and feeds. The forms offered those numbers, but the list SolidCraft
+  allows stopped at T30, so it refused the whole update.
+
 ## 0.2.6: starter tool database with researched speeds and feeds
 
 - Changed: the **starter tool database** has its own speeds and feeds for each tool and material,
