@@ -6,6 +6,12 @@ from this repository and released together.
 
 ## Unreleased
 
+- Changed: a **tapered ball nose's stepover** is now a fraction of its ball tip's diameter, not of
+  its cutting diameter (the wide end of the taper), in 3D Roughing, 3D Finishing and Pocket. A
+  1/16 in tapered ball nose on a 1/4 in shank stepped 0.51 mm at 0.08, a third of its tip; it now
+  steps 0.19 mm at 0.12. **Tool databases and toolpaths made with the old meaning step four times
+  finer than before**: multiply their stepover by the shank-to-tip ratio (6.35 / 1.59 = 4) to cut
+  as before. The starter set's is 0.12.
 - New: Profile's tab settings have their own **Tabs** section.
 - New: **Place tabs › Spaced along the cut** puts a tab every **Tab spacing** along each shape
   (at least one on every shape), so big shapes get more tabs than small ones in one toolpath.

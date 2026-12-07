@@ -295,8 +295,8 @@ fn toolpath_list(job: &Job, source: &str) -> Value {
 fn for_drawing(def: &ToolpathDef, span: f64) -> ToolpathDef {
     let mut light = def.clone();
     if let Kind::Finishing3d(f) = &mut light.kind {
-        let lines_step = (span / 60.0).max(f.tool.stepover * f.tool.diameter);
-        f.tool.stepover = (lines_step / f.tool.diameter).min(1.0);
+        let lines_step = (span / 60.0).max(f.tool.stepover_width());
+        f.tool.stepover = (lines_step / f.tool.stepover_base()).min(1.0);
     }
     light
 }

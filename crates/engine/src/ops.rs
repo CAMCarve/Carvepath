@@ -46,7 +46,8 @@ pub struct Tool {
     pub rpm: f64,
     /// Deepest cut per pass, mm.
     pub pass_depth: f64,
-    /// Step-over as a fraction of the diameter (pocketing).
+    /// Step-over as a fraction of the diameter; a tapered ball nose's, of its ball tip's
+    /// diameter (`stepover_width`).
     pub stepover: f64,
     /// Number of cutting flutes (for chip load).
     pub flutes: u32,
@@ -89,6 +90,19 @@ impl Default for Tool {
 impl Tool {
     pub fn radius(&self) -> f64 {
         self.diameter / 2.0
+    }
+    /// The width `stepover` is a fraction of, mm: a tapered ball nose's ball tip (its cutting
+    /// diameter is the far wider taper end), otherwise the diameter.
+    pub fn stepover_base(&self) -> f64 {
+        if self.kind == ToolKind::TaperedBallNose && self.tip_radius > 0.0 {
+            2.0 * self.tip_radius
+        } else {
+            self.diameter
+        }
+    }
+    /// Step-over, mm.
+    pub fn stepover_width(&self) -> f64 {
+        self.stepover * self.stepover_base()
     }
     pub fn tan_half(&self) -> f64 {
         (self.angle_deg.to_radians() / 2.0).tan()
@@ -973,7 +987,7 @@ pub fn pocket(regions: &[Region], p: &PocketParams) -> Result<Operation, Error> 
     let r = p.tool.radius();
     // With a final pass the clearing stops that much short of the walls.
     let clear = p.allowance + p.final_pass;
-    let spacing = p.tool.stepover * p.tool.diameter;
+    let spacing = p.tool.stepover_width();
     let depths = pass_depths(p.depth, p.tool.pass_depth);
     // Each pocket is cleared to full depth before the next; within one, depth by depth.
     let mut passes: Vec<Pass> = Vec::new();

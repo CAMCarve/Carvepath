@@ -387,7 +387,7 @@ pub enum RasterDir {
 #[serde(default)]
 pub struct FinishParams {
     /// Usually a ball nose; `tool.stepover` is the line spacing as a
-    /// fraction of its diameter.
+    /// fraction of its diameter (a tapered ball nose: of its ball tip's).
     pub tool: Tool,
     pub direction: RasterDir,
     /// Material left on the surface, mm.
@@ -469,7 +469,7 @@ pub fn finishing(hm: &Heightmap, p: &FinishParams) -> Result<Operation, Error> {
     let crest = raw.crest_safe();
     let dil = raw.dilated();
     let zc = Heightmap { z: crest.z.iter().zip(&dil.z).map(|(c, m)| c.max(m - raw.d)).collect(), ..raw };
-    let s = t.stepover * t.diameter;
+    let s = t.stepover_width();
     let tol = p.tolerance.max(1e-4);
     let mut passes = Vec::new();
     let dirs: &[bool] = match p.direction {
@@ -683,7 +683,7 @@ pub fn roughing(hm: &Heightmap, p: &RoughParams) -> Result<Operation, Error> {
         return err("nothing to rough: with this allowance the model doesn't reach below the stock top");
     }
     let r = t.radius();
-    let so = t.stepover * t.diameter;
+    let so = t.stepover_width();
     let tol = 0.005;
     let mut passes: Vec<Pass> = Vec::new();
     let mut prev = 0.0;

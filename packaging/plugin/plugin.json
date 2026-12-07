@@ -1646,7 +1646,7 @@
             },
             "stepover": {
               "$ref": "#/$defs/stepover",
-              "description": "Step-over, fraction of the tool diameter"
+              "description": "Step-over, fraction of the tool diameter (a tapered ball nose: of its tip)"
             },
             "feed": {
               "$ref": "#/$defs/feed"
@@ -1767,7 +1767,7 @@
             "stepover": {
               "$ref": "#/$defs/stepover",
               "default": 0.1,
-              "description": "Raster line spacing, fraction of the tool diameter"
+              "description": "Raster line spacing, fraction of the tool diameter (a tapered ball nose: of its tip)"
             },
             "feed": {
               "$ref": "#/$defs/feed"
@@ -2347,7 +2347,7 @@
               "title": "Stepover (×D)",
               "default": 0.4,
               "minimum": 0,
-              "description": "Step-over, fraction of the diameter"
+              "description": "Step-over, fraction of the diameter (a tapered ball nose: of its tip)"
             },
             "rpm": {
               "type": "number",

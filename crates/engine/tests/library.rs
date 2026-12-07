@@ -92,3 +92,21 @@ fn a_tool_shows_its_own_units() {
     let set = carvepath_engine::library::LibTool { units: Some(JobUnits::Mm), ..quarter };
     assert_eq!(set.units(), JobUnits::Mm);
 }
+
+#[test]
+fn a_tapered_ball_nose_steps_over_a_fraction_of_its_tip() {
+    use carvepath_engine::relief::{finishing, FinishParams, Heightmap};
+    let tapered = Tool { kind: ToolKind::TaperedBallNose, diameter: 6.35, angle_deg: 7.2, tip_radius: 0.8, stepover: 0.1, ..Tool::default() };
+    assert!((tapered.stepover_width() - 0.16).abs() < 1e-12);
+    let ball = Tool { kind: ToolKind::BallNose, diameter: 6.35, stepover: 0.1, ..Tool::default() };
+    assert!((ball.stepover_width() - 0.635).abs() < 1e-12);
+    // Raster lines on a dished surface come 0.16 mm apart, not 0.635.
+    let hm = Heightmap::from_fn(41, 41, -2.0, -2.0, 0.1, |x, y| -(4.0 - x * x - y * y).max(0.0) * 0.1);
+    let op = finishing(&hm, &FinishParams { tool: tapered, ..FinishParams::default() }).unwrap();
+    let mut ys: Vec<f64> = op.passes.iter().flat_map(|p| p.moves.iter().filter(|m| !m.rapid).map(|m| m.to[1])).collect();
+    ys.sort_by(f64::total_cmp);
+    ys.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
+    let gaps: Vec<f64> = ys.windows(2).map(|w| w[1] - w[0]).collect();
+    assert!(gaps.len() > 10, "{} lines", ys.len());
+    assert!(gaps.iter().all(|g| *g <= 0.16 + 1e-6), "{gaps:?}");
+}
