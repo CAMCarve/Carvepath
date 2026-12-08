@@ -448,6 +448,44 @@ def fam_relief():
     return ic
 
 
+def _laser_head(ic, x, top, bottom, w):
+    """A laser module: a box with a nozzle at the bottom, seen from the front."""
+    ic.fill([(x - w, top), (x + w, top), (x + w, bottom), (x - w, bottom)], P2)
+    ic.fill([(x, top), (x + w, top), (x + w, bottom), (x, bottom)], P3)
+    ic.line([(x - w, top), (x + w, top), (x + w, bottom), (x - w, bottom)], INK, 2.2, close=True)
+    n = w * 0.45
+    ic.fill([(x - n, bottom), (x + n, bottom), (x + n * 0.5, bottom + 4), (x - n * 0.5, bottom + 4)], A3)
+    ic.line([(x - n, bottom), (x + n, bottom), (x + n * 0.5, bottom + 4), (x - n * 0.5, bottom + 4)], INK, 2, close=True)
+
+
+def laser_profile():
+    """A laser head above a sheet, its beam on a thin kerf round a part."""
+    ic, g = Icon("Laser Profile"), Iso(cy=24, s=27, t=5)
+    slab(ic, g)
+    loop = [g.p(*q) for q in [(0.18, 0.18), (0.82, 0.18), (0.82, 0.82), (0.18, 0.82)]]
+    ic.line(loop, A3, 2.4, close=True)
+    slab_lines(ic, g)
+    x, y = g.p(0.82, 0.5)
+    _laser_head(ic, x, 3, y - 22, 7)
+    ic.line([(x, y - 18), (x, y)], A2, 2.6)
+    ic.ellipse(x, y, 2.6, 1.3, fill=A1, stroke=A3, w=1.4)
+    return ic
+
+
+def fam_laser():
+    """A laser head and its beam on a sheet."""
+    ic, g = Icon("Laser"), Iso(cx=32, cy=34, s=26, t=5)
+    slab(ic, g)
+    slab_lines(ic, g)
+    x, y = g.p(0.5, 0.5)
+    _laser_head(ic, x, 4, y - 20, 9)
+    ic.line([(x, y - 16), (x, y)], A2, 3)
+    for a in (0, 60, 120, 180, 240, 300):
+        r = math.radians(a)
+        ic.line([(x + 3.5 * math.cos(r), y + 1.8 * math.sin(r)), (x + 6.5 * math.cos(r), y + 3.3 * math.sin(r))], A3, 1.6)
+    return ic
+
+
 def arrow(ic, a, b, color=A3, w=2.8, head=4.0):
     """A line from a to b with an arrowhead at b."""
     dx, dy = b[0] - a[0], b[1] - a[1]
@@ -759,6 +797,7 @@ ICONS = {
     "3d-finishing": finishing_3d, "photo-v-carve": photo_v_carve, "toolpaths": toolpaths,
     "job-setup": job_setup, "tool-database": tool_database, "tool-new": tool_new, "tool-copy": tool_copy, "tool-edit": tool_edit, "tool-delete": tool_delete, "material-setup": machine_setup, "family-setup": fam_setup,
     "family-cut": fam_cut, "family-carve": fam_carve, "family-relief": fam_relief,
+    "laser-profile": laser_profile, "family-laser": fam_laser,
 }
 
 if __name__ == "__main__":

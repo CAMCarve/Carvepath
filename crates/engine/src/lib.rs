@@ -23,6 +23,7 @@ pub mod clearing;
 pub mod estimate;
 pub mod ops;
 pub mod job;
+pub mod laser;
 pub mod relief;
 pub mod image;
 pub mod library;

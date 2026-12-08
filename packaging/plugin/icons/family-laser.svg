@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Laser</title>
+  <path d="M6 49.01L32 64.02L32 69.02L6 54.01Z" fill="#b8c3cf"/>
+  <path d="M58 49.01L32 64.02L32 69.02L58 54.01Z" fill="#8e9faf"/>
+  <path d="M32 34L58 49.01L32 64.02L6 49.01Z" fill="#e2e8ef"/>
+  <path d="M32 34L58 49.01L58 54.01L32 69.02L6 54.01L6 49.01L32 34Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M6 49.01L32 64.02L58 49.01" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 64.02L32 69.02" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M23 4L41 4L41 29.01L23 29.01Z" fill="#b8c3cf"/>
+  <path d="M32 4L41 4L41 29.01L32 29.01Z" fill="#8e9faf"/>
+  <path d="M23 4L41 4L41 29.01L23 29.01Z" fill="none" stroke="#34465b" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M27.95 29.01L36.05 29.01L34.02 33.01L29.98 33.01Z" fill="#236ead"/>
+  <path d="M27.95 29.01L36.05 29.01L34.02 33.01L29.98 33.01Z" fill="none" stroke="#34465b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 33.01L32 49.01" fill="none" stroke="#328bd3" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M35.5 49.01L38.5 49.01" fill="none" stroke="#236ead" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M33.75 50.57L35.25 51.87" fill="none" stroke="#236ead" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M30.25 50.57L28.75 51.87" fill="none" stroke="#236ead" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M28.5 49.01L25.5 49.01" fill="none" stroke="#236ead" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M30.25 47.45L28.75 46.15" fill="none" stroke="#236ead" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M33.75 47.45L35.25 46.15" fill="none" stroke="#236ead" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

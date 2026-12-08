@@ -101,6 +101,11 @@ pub const FIELDS: &[(&str, &str, f64, bool)] = &[
     ("photo-v-carve", "lift_length", 2.0, false),
     ("photo-v-carve", "feed", 1500.0, true),
     ("photo-v-carve", "plunge_feed", 500.0, true),
+    ("laser-profile", "allowance", 0.0, false),
+    ("laser-profile", "bridge_spacing", 100.0, false),
+    ("laser-profile", "bridge_length", 0.5, false),
+    ("laser-profile", "tool_diameter", 0.1, false),
+    ("laser-profile", "feed", 300.0, true),
 ];
 /// Every toolpath form's fields, for the dialog hook (a patch may only name declared fields).
 pub const PROPS: &[(&str, &[&str])] = &[
@@ -117,6 +122,7 @@ pub const PROPS: &[(&str, &[&str])] = &[
     ("3d-roughing", &["units", "name", "body", "tool", "image", "image_width", "image_depth", "image_x", "image_y", "image_invert", "allowance", "ramp_angle_deg", "scale", "z_scale", "top_offset", "resolution", "tool_type", "tool_diameter", "pass_depth", "stepover", "feed", "plunge_feed", "rpm", "preview"]),
     ("3d-finishing", &["units", "name", "body", "tool", "image", "image_width", "image_depth", "image_x", "image_y", "image_invert", "direction", "allowance", "tolerance", "scale", "z_scale", "top_offset", "resolution", "tool_type", "tool_diameter", "stepover", "feed", "plunge_feed", "rpm", "preview"]),
     ("photo-v-carve", &["units", "name", "tool", "image", "width", "image_x", "image_y", "image_invert", "line_spacing", "max_depth", "min_depth", "direction", "lift_length", "bit_angle_deg", "feed", "plunge_feed", "rpm", "preview"]),
+    ("laser-profile", &["units", "name", "profiles", "tool", "side", "allowance", "pass_order", "bridge_placement", "bridges", "bridge_spacing", "bridge_length", "bridge_avoid_corners", "tool_diameter", "power", "feed", "passes", "air_assist", "preview"]),
 ];
 /// The tool types each form's tool_type offers.
 pub const TOOL_TYPES: &[(&str, &[&str])] = &[

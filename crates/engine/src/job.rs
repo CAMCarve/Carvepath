@@ -48,6 +48,7 @@ pub enum Kind {
     Roughing3d(crate::relief::RoughParams),
     Finishing3d(crate::relief::FinishParams),
     PhotoVcarve(crate::image::PhotoParams),
+    LaserProfile(crate::laser::LaserParams),
 }
 
 impl Kind {
@@ -66,6 +67,7 @@ impl Kind {
             Kind::Roughing3d(p) => &mut p.tool,
             Kind::Finishing3d(p) => &mut p.tool,
             Kind::PhotoVcarve(p) => &mut p.tool,
+            Kind::LaserProfile(p) => &mut p.tool,
         }
     }
     /// The toolpath's main tool (V-carve and inlay: the V-bit).
@@ -83,6 +85,7 @@ impl Kind {
             Kind::Roughing3d(p) => &p.tool,
             Kind::Finishing3d(p) => &p.tool,
             Kind::PhotoVcarve(p) => &p.tool,
+            Kind::LaserProfile(p) => &p.tool,
         }
     }
     /// The depth the toolpath is set to cut, mm, for the kinds that have one setting for it
@@ -110,6 +113,7 @@ impl Kind {
             Kind::Fluting(_) => &[BallNose, VBit, EndMill],
             Kind::ThreadMill(_) => &[ThreadMill],
             Kind::Roughing3d(_) | Kind::Finishing3d(_) => &[EndMill, BallNose, BullNose, TaperedBallNose],
+            Kind::LaserProfile(_) => &[Laser],
         }
     }
     /// Use a library tool for this toolpath: its exact shape, flutes, cutting length, tool number
@@ -159,6 +163,7 @@ impl Kind {
             Kind::Roughing3d(_) => "3D Roughing",
             Kind::Finishing3d(_) => "3D Finishing",
             Kind::PhotoVcarve(_) => "Photo V-carve",
+            Kind::LaserProfile(_) => "Laser Profile",
         }
     }
 }
@@ -348,6 +353,7 @@ pub fn compute(def: &ToolpathDef, sketch: &Sketch) -> Result<Vec<Operation>, Err
             Ok(ops)
         }
         Kind::Profile(p) => Ok(named(vec![ops::profile(&regions()?, p)?])),
+        Kind::LaserProfile(p) => Ok(named(vec![crate::laser::profile(&regions()?, p)?])),
         Kind::Pocket(p) => Ok(named(vec![ops::pocket(&regions()?, p)?])),
         Kind::Chamfer(p) => Ok(named(vec![ops::chamfer(&regions()?, p)?])),
         Kind::Drill(p) => {
@@ -554,6 +560,7 @@ pub fn kind_word(k: ToolKind) -> &'static str {
         ToolKind::VBit => "v_bit",
         ToolKind::Drill => "drill",
         ToolKind::ThreadMill => "thread_mill",
+        ToolKind::Laser => "laser",
     }
 }
 

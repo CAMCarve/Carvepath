@@ -25,6 +25,8 @@ pub enum ToolKind {
     VBit,
     Drill,
     ThreadMill,
+    /// A laser: `diameter` is its kerf; it cuts with `power_pct` in `passes` at `feed`.
+    Laser,
 }
 
 /// A cutter and the speeds it runs at.
@@ -63,6 +65,22 @@ pub struct Tool {
     /// The tool library entry it came from.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub library_name: Option<String>,
+    /// Laser: power, % of full.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub power_pct: f64,
+    /// Laser: times round each shape (0 reads as 1).
+    #[serde(skip_serializing_if = "is_zero_u32")]
+    pub passes: u32,
+    /// Laser: air assist on while it cuts.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub air_assist: bool,
+}
+
+fn is_zero(v: &f64) -> bool {
+    *v == 0.0
+}
+fn is_zero_u32(v: &u32) -> bool {
+    *v == 0
 }
 
 impl Default for Tool {
@@ -83,11 +101,21 @@ impl Default for Tool {
             tip_radius: 0.0,
             number: None,
             library_name: None,
+            power_pct: 0.0,
+            passes: 0,
+            air_assist: false,
         }
     }
 }
 
 impl Tool {
+    pub fn is_laser(&self) -> bool {
+        self.kind == ToolKind::Laser
+    }
+    /// Laser: how many times round each shape.
+    pub fn laser_passes(&self) -> u32 {
+        self.passes.max(1)
+    }
     pub fn radius(&self) -> f64 {
         self.diameter / 2.0
     }
@@ -171,14 +199,30 @@ impl Tool {
             ToolKind::BallNose => format!("{} mm ball nose", fmt_num(self.diameter)),
             ToolKind::Drill => format!("{} mm drill", fmt_num(self.diameter)),
             ToolKind::ThreadMill => format!("{} mm thread mill", fmt_num(self.diameter)),
+            ToolKind::Laser => format!("laser ({} mm kerf)", fmt_num(self.diameter)),
             ToolKind::VBit if self.tip_diameter > 0.0 => {
                 format!("{}deg V-bit ({} mm flat tip)", fmt_num(self.angle_deg), fmt_num(self.tip_diameter))
             }
             ToolKind::VBit => format!("{}deg V-bit", fmt_num(self.angle_deg)),
         }
     }
-    fn validate(&self, what: &str) -> Result<(), Error> {
+    pub(crate) fn validate(&self, what: &str) -> Result<(), Error> {
         let bad = |m: &str| err(format!("{what}: {m}"));
+        if self.kind == ToolKind::Laser {
+            if !(self.diameter >= 0.0 && self.diameter < 5.0) {
+                return bad("the kerf must be 0 to 5 mm");
+            }
+            if !(self.power_pct > 0.0 && self.power_pct <= 100.0) {
+                return bad("laser power must be above 0 and at most 100%");
+            }
+            if !(self.feed > 0.0) {
+                return bad("the laser's speed must be positive");
+            }
+            if self.passes > 100 {
+                return bad("at most 100 passes");
+            }
+            return Ok(());
+        }
         if !(self.diameter > 0.0) && self.kind != ToolKind::VBit {
             return bad("tool diameter must be positive");
         }
@@ -226,7 +270,7 @@ pub struct Pass {
 }
 
 impl Pass {
-    fn cut(points: impl IntoIterator<Item = [f64; 3]>) -> Pass {
+    pub(crate) fn cut(points: impl IntoIterator<Item = [f64; 3]>) -> Pass {
         Pass { moves: points.into_iter().map(|to| Move { to, rapid: false }).collect() }
     }
     pub fn start(&self) -> Option<[f64; 3]> {
@@ -249,6 +293,10 @@ pub struct Operation {
 }
 
 impl Operation {
+    /// Cut by a laser: written by `laser::laser_gcode`, never with router moves.
+    pub fn is_laser(&self) -> bool {
+        self.tool.is_laser()
+    }
     pub fn deepest(&self) -> f64 {
         self.passes.iter().flat_map(|p| p.moves.iter()).map(|m| -m.to[2]).fold(0.0, f64::max)
     }
@@ -358,7 +406,7 @@ pub fn ramp_open(poly: &[P2], z: f64, start_z: f64, angle_deg: f64) -> Vec<[f64;
 /// Holding tabs on a closed-loop pass: within each interval of arc length
 /// (measured along the ring from its first point, modulo the perimeter) the
 /// cut is held up at `tab_top`. Pass points must follow the ring from ring[0].
-fn apply_tabs(pass: &[[f64; 3]], perimeter: f64, intervals: &[(f64, f64)], tab_top: f64) -> Vec<[f64; 3]> {
+pub(crate) fn apply_tabs(pass: &[[f64; 3]], perimeter: f64, intervals: &[(f64, f64)], tab_top: f64) -> Vec<[f64; 3]> {
     if intervals.is_empty() || pass.len() < 2 || perimeter <= 0.0 {
         return pass.to_vec();
     }
@@ -577,7 +625,7 @@ impl Default for ProfileParams {
 /// milling keeps the material on the tool's right. `material_inside` says
 /// whether the material is inside this loop (to its left when the loop runs
 /// counter-clockwise).
-fn orient(mut ring: Vec<P2>, material_inside: bool, dir: Direction) -> Vec<P2> {
+pub(crate) fn orient(mut ring: Vec<P2>, material_inside: bool, dir: Direction) -> Vec<P2> {
     let ccw = signed_area(&ring) > 0.0;
     // Material on the right when the material is inside a clockwise loop, or
     // outside a counter-clockwise one.
@@ -591,7 +639,7 @@ fn orient(mut ring: Vec<P2>, material_inside: bool, dir: Direction) -> Vec<P2> {
 
 /// Offset loops for a cut on `side` of the region at tool-centre distance d,
 /// each with whether the material is inside it.
-fn side_loops(region: &Region, side: Side, d: f64, step: f64) -> Vec<(Vec<P2>, bool)> {
+pub(crate) fn side_loops(region: &Region, side: Side, d: f64, step: f64) -> Vec<(Vec<P2>, bool)> {
     let signed = match side {
         Side::Outside | Side::On => -d,
         Side::Inside => d,
@@ -769,7 +817,7 @@ fn straight_stretches(ring: &[P2]) -> Vec<(f64, f64)> {
 /// Where `n` tabs go on a closed ring: evenly spaced, and with `avoid_corners` each moved onto
 /// the nearest straight stretch that holds its whole `span`. A tab moves at most half the room
 /// its neighbours leave it, so tabs never meet; one with no such stretch in reach stays put.
-fn tab_centres(ring: &[P2], n: usize, span: f64, avoid_corners: bool) -> Vec<P2> {
+pub(crate) fn tab_centres(ring: &[P2], n: usize, span: f64, avoid_corners: bool) -> Vec<P2> {
     let perimeter = ring_length(ring);
     if n == 0 || perimeter <= 0.0 {
         return Vec::new();
@@ -795,7 +843,7 @@ fn tab_centres(ring: &[P2], n: usize, span: f64, avoid_corners: bool) -> Vec<P2>
     .collect()
 }
 
-fn ring_length(ring: &[P2]) -> f64 {
+pub(crate) fn ring_length(ring: &[P2]) -> f64 {
     let n = ring.len();
     (0..n).map(|i| len2(ring[i], ring[(i + 1) % n])).sum()
 }
@@ -836,7 +884,7 @@ fn nearest_along(ring: &[P2], q: P2) -> (f64, f64) {
 
 /// The stretches of `ring` (arc length) lifted for the tabs centred at `centres`, `lift` long:
 /// those of the centres within `within` of the ring.
-fn tab_intervals(ring: &[P2], centres: &[P2], within: f64, lift: f64) -> Vec<(f64, f64)> {
+pub(crate) fn tab_intervals(ring: &[P2], centres: &[P2], within: f64, lift: f64) -> Vec<(f64, f64)> {
     centres
         .iter()
         .map(|&c| nearest_along(ring, c))
@@ -1397,16 +1445,16 @@ pub const ARC_MAX_RADIUS_MM: f64 = 2000.0;
 const ARC_MAX_POINTS: usize = 4096;
 
 /// The program being written, a line at a time, spelled as `syntax` says.
-struct Out<'a> {
-    g: String,
-    syntax: &'a crate::setup::Syntax,
+pub(crate) struct Out<'a> {
+    pub(crate) g: String,
+    pub(crate) syntax: &'a crate::setup::Syntax,
     /// The last line number written.
-    n: u32,
+    pub(crate) n: u32,
 }
 
 impl Out<'_> {
     /// One line of code (numbered when the syntax numbers lines).
-    fn line(&mut self, code: &str) {
+    pub(crate) fn line(&mut self, code: &str) {
         if self.syntax.line_numbers {
             self.n += 10;
             self.g.push_str(&format!("N{} ", self.n));
@@ -1416,7 +1464,7 @@ impl Out<'_> {
     }
     /// A comment on a line of its own. Brackets in `text` (a tool's "(r1)", a design's name) are
     /// dropped: GRBL has no nested comments, and would read what follows the first `)` as code.
-    fn comment(&mut self, text: &str) {
+    pub(crate) fn comment(&mut self, text: &str) {
         use crate::setup::Comment;
         let text = comment_text(text);
         match self.syntax.comment {

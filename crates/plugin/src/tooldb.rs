@@ -256,6 +256,11 @@ pub fn form_defaults(entry: &str, values: &Value, units: setup::JobUnits, out: &
     set("feed", feed(tool.feed));
     set("plunge_feed", feed(tool.plunge_feed));
     set("rpm", json!(tool.rpm));
+    if tool.kind == ToolKind::Laser {
+        set("power", json!(tool.power_pct));
+        set("passes", json!(tool.laser_passes()));
+        set("air_assist", json!(tool.air_assist));
+    }
     let kind = carvepath_engine::job::kind_word(tool.kind);
     if crate::units_table::TOOL_TYPES.iter().any(|(e, ks)| *e == entry && ks.contains(&kind)) {
         out["tool_type"] = json!({ "default": kind });
@@ -385,7 +390,7 @@ pub fn declarations() -> ui::Declarations {
     }
 }
 
-const KINDS: [(ToolKind, &str); 7] = [
+const KINDS: [(ToolKind, &str); 8] = [
     (ToolKind::EndMill, "End mill"),
     (ToolKind::BallNose, "Ball nose"),
     (ToolKind::BullNose, "Bull nose"),
@@ -393,6 +398,7 @@ const KINDS: [(ToolKind, &str); 7] = [
     (ToolKind::VBit, "V-bit"),
     (ToolKind::Drill, "Drill"),
     (ToolKind::ThreadMill, "Thread mill"),
+    (ToolKind::Laser, "Laser"),
 ];
 
 fn kind_label(k: ToolKind) -> &'static str {
@@ -857,6 +863,22 @@ fn edit_field(lib: &mut Library, st: &setup::Setup, id: &str, field: &str, v: Va
             let i = cut(t);
             t.cutting[i].plunge_feed = len()?;
         }
+        "power" => {
+            let i = cut(t);
+            let v = num()?;
+            if !(v > 0.0 && v <= 100.0) {
+                return Err(bad("power", "must be above 0 and at most 100"));
+            }
+            t.cutting[i].power_pct = v;
+        }
+        "passes" => {
+            let i = cut(t);
+            t.cutting[i].passes = num()?.round().clamp(1.0, 100.0) as u32;
+        }
+        "air_assist" => {
+            let i = cut(t);
+            t.cutting[i].air_assist = v.as_bool().unwrap_or(false);
+        }
         "number" => {
             let n = num()?.round();
             t.numbers.retain(|x| !x.machine.eq_ignore_ascii_case(&machine));
@@ -958,6 +980,9 @@ fn editor_fields(e: &Editing, u: setup::JobUnits) -> Vec<(&'static str, Value)> 
         ("rpm", json!(c.rpm)),
         ("feed", feed(c.feed)),
         ("plunge_feed", feed(c.plunge_feed)),
+        ("power", json!(c.power_pct)),
+        ("passes", json!(c.passes.max(1))),
+        ("air_assist", json!(c.air_assist)),
     ]
 }
 
@@ -978,6 +1003,11 @@ pub fn editor_hook(values: &Value) -> Value {
     o["units"] = json!({ "default": crate::form::word(e.tool.units()) });
     o["number"]["hint"] = json!(format!("On {} (0: none)", e.machine));
     o["pass_depth"]["hint"] = json!(format!("Cutting data for {} on {}", e.material, e.machine));
+    if values.get("type").and_then(Value::as_str).unwrap_or(kind_label(e.tool.geometry.kind)) == kind_label(ToolKind::Laser) {
+        o["diameter"]["hint"] = json!("For a laser, its kerf: the width the beam burns away");
+        o["feed"]["hint"] = json!(format!("Laser speed for {} on {}", e.material, e.machine));
+        return o;
+    }
     let shown_now = |k: &str, d: f64| values.get(k).and_then(Value::as_f64).unwrap_or(d);
     let c = e.tool.cutting_for(&e.material, &e.machine);
     let feed = shown_now("feed", shown(c.feed, u, true));

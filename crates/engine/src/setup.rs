@@ -393,12 +393,19 @@ pub struct Setup {
     /// without `.json`. None until one is loaded for the design.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub library: Option<String>,
+    /// The laser's output settings (Machine Setup › Laser); None until saved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub laser: Option<crate::laser::LaserSetup>,
     /// The 3D model's thickness as last read by a 3D toolpath, mm: shown in the Job Setup.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_thickness: Option<f64>,
 }
 
 impl Setup {
+    /// The laser's settings, or the defaults (the xTool D1 Pro's) before any are saved.
+    pub fn laser_or_default(&self) -> crate::laser::LaserSetup {
+        self.laser.unwrap_or_default()
+    }
     /// Where a 3D model sits: the Job Setup's position and gap, else (designs from before) the
     /// Machine Setup's, else the gap above, 0.
     pub fn model_placement(&self) -> (ModelPosition, f64) {
@@ -701,6 +708,10 @@ pub fn estimate_ops(ops: &[Operation], setup: &Setup, side: Side) -> crate::esti
     let mut placed = ops.to_vec();
     if let Some(j) = &setup.job {
         place_side(&mut placed, j, side);
+    }
+    if !placed.is_empty() && placed.iter().all(Operation::is_laser) {
+        let program = crate::laser::laser_gcode(&placed, "", &setup.laser_or_default(), &[]);
+        return crate::estimate::estimate(&program, &Syntax::GRBL, crate::estimate::RAPID);
     }
     let post = Post::for_side(setup, MachineSetup::default().safe_z, side);
     let program = crate::ops::job_gcode_post(&placed, "", &post, None);

@@ -123,8 +123,58 @@ fn program(ops: &[Operation], warnings: &[String], title: &str, setup: &Setup, s
     let safe_z = carvepath_engine::setup::MachineSetup::default().safe_z;
     let post = carvepath_engine::setup::Post::for_side(setup, safe_z, side);
     let notes: Vec<String> = warnings.iter().map(|w| format!("WARNING: {w}")).collect();
+    // A file holds one machine's operations (`file_plan` keeps them apart): a laser's go to the
+    // laser writer.
+    if !ops.is_empty() && ops.iter().all(Operation::is_laser) {
+        return carvepath_engine::laser::laser_gcode(ops, title, &setup.laser_or_default(), &notes);
+    }
     carvepath_engine::ops::job_gcode_notes(ops, title, &post, only, &notes)
 }
+
+/// A Job Setup, set and sound: without one there is no X0 Y0 on the material, and the program
+/// would run in the design's own coordinates (a part drawn round the origin goes off the bed).
+fn require_job(setup: &Setup) -> Result<(), PluginError> {
+    let Some(job) = &setup.job else {
+        return Err(bad("job", "this design has no Job Setup: set the material's size and where X0 Y0 is (Setup › Job Setup), then export"));
+    };
+    job.check().map_err(|e| bad("job", format!("the Job Setup isn't valid ({e}): fix it in Setup › Job Setup, then export")))
+}
+
+/// Laser toolpaths must stay on the material: refuse any whose cut runs past the Job Setup's
+/// edges (in the design's coordinates). The beam's centre may sit half a kerf outside, as an
+/// outside cut along the very edge does.
+fn lasers_within<'a>(ops: impl IntoIterator<Item = (&'a Operation, &'a str)>, job: &carvepath_engine::setup::JobSetup) -> Result<(), PluginError> {
+    let mut out = Vec::new();
+    for (o, name) in ops {
+        if !o.is_laser() {
+            continue;
+        }
+        let tol = o.tool.diameter / 2.0 + 1e-3;
+        let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
+        for m in o.passes.iter().flat_map(|p| &p.moves).filter(|m| !m.rapid) {
+            for i in 0..2 {
+                lo[i] = lo[i].min(m.to[i]);
+                hi[i] = hi[i].max(m.to[i]);
+            }
+        }
+        if lo[0] > hi[0] {
+            continue;
+        }
+        if lo[0] < job.x - tol || lo[1] < job.y - tol || hi[0] > job.x + job.width + tol || hi[1] > job.y + job.height + tol {
+            out.push(format!(
+                "{name} runs X {:.1} to {:.1}, Y {:.1} to {:.1}; the material is X {:.1} to {:.1}, Y {:.1} to {:.1}",
+                lo[0], hi[0], lo[1], hi[1], job.x, job.x + job.width, job.y, job.y + job.height
+            ));
+        }
+    }
+    if out.is_empty() {
+        return Ok(());
+    }
+    Err(bad("job", format!("a laser toolpath runs off the material ({}). Move the material or make it bigger in Setup › Job Setup, then export", out.join("; "))))
+}
+
+/// A laser program's file extension.
+const LASER_EXTENSION: &str = "gcode";
 
 /// How an export splits the toolpaths into files.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -151,15 +201,20 @@ fn split_of(options: &Value) -> Result<Split, PluginError> {
 /// operation's toolpath and tool, in cutting order. Names sort in running order when `numbered`
 /// (and a side has more than one file), start "side 2 - " on a double-sided job's second side,
 /// and repeat only with " (2)" after them (a toolpath can use two tools). They end in `.extension`,
-/// the controller's.
-fn file_plan(ops: &[(&str, String)], split: Split, job_name: &str, numbered: bool, side: Option<Side>, extension: &str) -> Vec<(String, String, Vec<usize>)> {
+/// the controller's, or [`LASER_EXTENSION`] for a laser's. Laser operations (the third of each
+/// op) never share a file with router ones, whatever the split: the whole job becomes a file for
+/// each run of one machine, the laser's named "<job> laser".
+fn file_plan(ops: &[(&str, String, bool)], split: Split, job_name: &str, numbered: bool, side: Option<Side>, extension: &str) -> Vec<(String, String, Vec<usize>)> {
     // Runs of operations that share a file, in cutting order.
     let mut runs: Vec<Vec<usize>> = Vec::new();
-    for (i, (toolpath, tool)) in ops.iter().enumerate() {
-        let same = |j: usize| match split {
-            Split::Toolpath => ops.get(j).is_some_and(|o| o.0 == *toolpath),
-            Split::Tool => ops.get(j).is_some_and(|o| o.1 == *tool),
-            Split::Job => true,
+    for (i, (toolpath, tool, laser)) in ops.iter().enumerate() {
+        let same = |j: usize| {
+            ops.get(j).is_some_and(|o| o.2 == *laser)
+                && match split {
+                    Split::Toolpath => ops.get(j).is_some_and(|o| o.0 == *toolpath),
+                    Split::Tool => ops.get(j).is_some_and(|o| o.1 == *tool),
+                    Split::Job => true,
+                }
         };
         match runs.last_mut() {
             Some(r) if r.last().is_some_and(|&j| same(j)) => r.push(i),
@@ -176,12 +231,14 @@ fn file_plan(ops: &[(&str, String)], split: Split, job_name: &str, numbered: boo
     let mut taken: Vec<String> = Vec::new();
     let mut files = Vec::new();
     for (k, run) in runs.into_iter().enumerate() {
+        let laser = run.first().and_then(|&i| ops.get(i)).is_some_and(|o| o.2);
         let base = match split {
+            Split::Job if laser => format!("{job_name} laser"),
             Split::Job => job_name.to_string(),
             _ => {
                 let mut names: Vec<&str> = Vec::new();
                 for &i in &run {
-                    if let Some((n, _)) = ops.get(i)
+                    if let Some((n, _, _)) = ops.get(i)
                         && !names.contains(n)
                     {
                         names.push(n);
@@ -192,6 +249,7 @@ fn file_plan(ops: &[(&str, String)], split: Split, job_name: &str, numbered: boo
         };
         let number = if numbered { format!("{:0width$} ", k + 1) } else { String::new() };
         let stem = format!("{prefix}{number}{}", file_safe(&base));
+        let extension = if laser { LASER_EXTENSION } else { extension };
         let mut name = format!("{stem}.{extension}");
         let mut again = 2;
         while taken.iter().any(|t| t.eq_ignore_ascii_case(&name)) {
@@ -208,6 +266,7 @@ fn file_plan(ops: &[(&str, String)], split: Split, job_name: &str, numbered: boo
 /// (name, text) pairs.
 fn export_files(st: &Stored, options: &Value) -> Result<Vec<(String, String)>, PluginError> {
     let setup = &st.setup;
+    require_job(setup)?;
     let split = split_of(options)?;
     let numbered = options.get("numbered").and_then(Value::as_bool).unwrap_or(true);
     let job_name = options
@@ -218,13 +277,18 @@ fn export_files(st: &Stored, options: &Value) -> Result<Vec<(String, String)>, P
         .map(String::from)
         .unwrap_or_else(|| if st.design.trim().is_empty() { "Carvepath job".into() } else { st.design.trim().to_string() });
     let (all, _) = job_ops(st, options)?;
+    if let Some(job) = &setup.job {
+        lasers_within(all.iter().map(|(o, _, n)| (o, n.as_str())), job)?;
+    }
     let double = setup.job.is_some_and(|j| j.double_sided());
     let sides: &[Side] = if double { &[Side::One, Side::Two] } else { &[Side::One] };
     let extension = setup.machine.unwrap_or_default().dialect.syntax().extension;
     let mut files = Vec::new();
+    // Which of them are laser programs.
+    let mut laser_files: Vec<usize> = Vec::new();
     for &side in sides {
         let (ops, names, warnings) = side_ops(&all, side, setup);
-        let keyed: Vec<(&str, String)> = ops.iter().zip(&names).map(|(o, n)| (n.as_str(), o.tool.name())).collect();
+        let keyed: Vec<(&str, String, bool)> = ops.iter().zip(&names).map(|(o, n)| (n.as_str(), o.tool.name(), o.is_laser())).collect();
         let plan = file_plan(&keyed, split, &job_name, numbered && split != Split::Job, double.then_some(side), extension);
         let count = plan.len();
         for (k, (name, holds, run)) in plan.into_iter().enumerate() {
@@ -238,11 +302,23 @@ fn export_files(st: &Stored, options: &Value) -> Result<Vec<(String, String)>, P
             }
             // The side's warnings go in its first file.
             let w: &[String] = if k == 0 { &warnings } else { &[] };
+            if part.first().is_some_and(Operation::is_laser) {
+                laser_files.push(files.len());
+            }
             files.push((name, program(&part, w, &title, setup, side, None)));
         }
     }
     if files.is_empty() {
         return Err(bad("toolpaths", "nothing to write: no toolpaths cut any side"));
+    }
+    // The D1 Pro runs a file offline (from its card, or sent over Wi-Fi) only when it is called
+    // tmp.gcode.
+    if options.get("laser_tmp").and_then(Value::as_bool).unwrap_or(false) {
+        match laser_files.as_slice() {
+            [i] => files[*i].0 = "tmp.gcode".into(),
+            [] => return Err(bad("laser_tmp", "no laser toolpath to name tmp.gcode")),
+            _ => return Err(bad("laser_tmp", format!("{} laser files: tmp.gcode can name only one. Export one laser toolpath at a time (Toolpaths), or choose one file for the whole job", laser_files.len()))),
+        }
     }
     Ok(files)
 }
@@ -319,6 +395,35 @@ mod tests {
     use super::*;
 
     #[test]
+    fn export_needs_a_valid_job_setup() {
+        assert!(require_job(&Setup::default()).is_err(), "no Job Setup");
+        let job = carvepath_engine::setup::JobSetup::default();
+        assert!(require_job(&Setup { job: Some(job), ..Setup::default() }).is_ok());
+        let flat = carvepath_engine::setup::JobSetup { thickness: 0.0, ..job };
+        assert!(require_job(&Setup { job: Some(flat), ..Setup::default() }).is_err(), "no thickness");
+    }
+
+    #[test]
+    fn laser_cuts_must_stay_on_the_material() {
+        use carvepath_engine::ops::{Move, Pass, Tool, ToolKind};
+        use carvepath_engine::setup::JobSetup;
+        let job = JobSetup { x: -50.0, y: -50.0, width: 100.0, height: 100.0, thickness: 3.0, ..JobSetup::default() };
+        let op = |kind: ToolKind, edge: f64| Operation {
+            name: "t".into(),
+            tool: Tool { kind, diameter: 0.1, ..Tool::default() },
+            passes: vec![Pass { moves: vec![Move { to: [-edge, 0.0, 0.0], rapid: false }, Move { to: [edge, 0.0, 0.0], rapid: false }, Move { to: [80.0, 80.0, 1.0], rapid: true }] }],
+            warnings: Vec::new(),
+            dwell_s: 0.0,
+        };
+        // An outside cut along the edge: half a kerf over.
+        assert!(lasers_within([(&op(ToolKind::Laser, 50.05), "a")], &job).is_ok(), "rapids don't count");
+        let e = lasers_within([(&op(ToolKind::Laser, 51.0), "Laser Profile 1")], &job).unwrap_err();
+        assert!(format!("{e:?}").contains("Laser Profile 1"), "{e:?}");
+        // A router's cut past the edge is still only a warning.
+        assert!(lasers_within([(&op(ToolKind::EndMill, 60.0), "b")], &job).is_ok());
+    }
+
+    #[test]
     fn names_are_safe_for_files() {
         assert_eq!(file_safe("T2 1/4 in end mill"), "T2 1-4 in end mill");
         assert_eq!(file_safe("../.."), "-");
@@ -326,7 +431,7 @@ mod tests {
     }
 
     fn plan(ops: &[(&str, &str)], split: Split, numbered: bool, side: Option<Side>) -> Vec<(String, String, Vec<usize>)> {
-        let keyed: Vec<(&str, String)> = ops.iter().map(|(n, t)| (*n, t.to_string())).collect();
+        let keyed: Vec<(&str, String, bool)> = ops.iter().map(|(n, t)| (*n, t.to_string(), t.starts_with('L'))).collect();
         file_plan(&keyed, split, "Sign", numbered, side, "nc")
     }
     fn names(p: &[(String, String, Vec<usize>)]) -> Vec<&str> {
@@ -365,11 +470,24 @@ mod tests {
 
     #[test]
     fn files_take_the_controller_s_extension() {
-        let keyed: Vec<(&str, String)> = JOB.iter().map(|(n, t)| (*n, t.to_string())).collect();
+        let keyed: Vec<(&str, String, bool)> = JOB.iter().map(|(n, t)| (*n, t.to_string(), false)).collect();
         let p = file_plan(&keyed[..2], Split::Toolpath, "Sign", true, None, "tap");
         assert_eq!(names(&p), ["1 Profile 1.tap", "2 Pocket 1.tap"]);
         let again = file_plan(&keyed[2..], Split::Tool, "Sign", false, None, "gcode");
         assert_eq!(names(&again), ["V-carve 1.gcode", "V-carve 1 (2).gcode"]);
+    }
+
+    // A routed pocket, a laser outline, then a routed profile. "L.." tools are lasers here.
+    const MIXED: &[(&str, &str)] = &[("Pocket 1", "T2"), ("Laser Profile 1", "L90"), ("Profile 1", "T2")];
+
+    #[test]
+    fn laser_and_router_never_share_a_file() {
+        let p = plan(MIXED, Split::Job, false, None);
+        assert_eq!(names(&p), ["Sign.nc", "Sign laser.gcode", "Sign (2).nc"]);
+        assert_eq!(p[1].2, [1]);
+        // One tool run each, though the router's tool is the same either side of the laser.
+        assert_eq!(names(&plan(MIXED, Split::Tool, true, None)), ["1 Pocket 1.nc", "2 Laser Profile 1.gcode", "3 Profile 1.nc"]);
+        assert_eq!(names(&plan(MIXED, Split::Toolpath, false, None))[1], "Laser Profile 1.gcode");
     }
 
     #[test]

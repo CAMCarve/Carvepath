@@ -44,7 +44,7 @@ and `archive` hashes it returns).
 
 ## Where the commands are
 
-In SolidCraft's **Model** tab, the **Plugins** group holds Carvepath's four families and two buttons:
+In SolidCraft's **Model** tab, the **Plugins** group holds Carvepath's five families and two buttons:
 
 | Family | Commands |
 | --- | --- |
@@ -52,6 +52,7 @@ In SolidCraft's **Model** tab, the **Plugins** group holds Carvepath's four fami
 | **Cut** | [Toolpaths](#toolpaths): Profile, Pocket, Drilling, Chamfer, Thread Milling |
 | **Carve** | [Toolpaths](#toolpaths): V-carve, Inlay, Quick Engrave, Fluting, Prism, Photo V-carve |
 | **Relief** | [Toolpaths](#toolpaths): 3D Roughing, 3D Finishing |
+| **Laser** | [Laser Profile](#laser-cutting) |
 | **Toolpaths** (button) | The [Toolpaths panel](#toolpaths-panel) |
 | **Export G-code** (button) | [Export](#export): writes the G-code files |
 
@@ -170,6 +171,30 @@ Every toolpath form is laid out the same way:
 
 Lengths and feeds are in the Job Setup's units. G-code uses the library's tool number in
 `T.. M6` changes and names the tool in its comments. A Vectric `.vtdb` importer is planned.
+
+## Laser cutting
+
+**Laser Profile** (the **Laser** family) cuts round closed shapes with a diode laser such as the
+xTool D1 Pro. It is a profile, not engraving. The cut runs outside, inside or on the line, offset by
+half the tool's **kerf**. Holes are cut before the outline round them, so a part never drops out
+before its holes. Each shape gets **Passes** at **Power** (%) and **Speed**, either each pass round
+every shape in turn or every pass on one shape before the next. **Bridges** (a number per shape, or
+spaced along the cut) leave short uncut lengths that hold parts in the sheet.
+
+Pick a **Laser** tool from the Tool Database (the starter database has the D1 Pro as T90, with
+settings for softwood, hardwood and MDF), or set the values on the form. Laser programs have no Z
+moves, so set the focus by hand. Machine Setup › Laser sets how they are written:
+
+- the S value for full power (1000 on the D1 Pro)
+- M4 dynamic or M3 constant power
+- M17 at the start, which the D1 Pro needs to run a file offline
+- M8/M9 for air assist (off by default: on some D1 Pro firmware M8 changes the power)
+- the return to X0 Y0 at the end
+
+Export never mixes laser and router moves in one file. Laser files are `.gcode`. A whole-job export
+of a job that uses both machines gets one file for each run of one machine, the laser's named
+"<name> laser". **Name the laser file tmp.gcode** names it for the D1 Pro's offline mode (TF card
+or Wi-Fi). These programs have not yet been run on a D1 Pro: try one on scrap first.
 
 ## Toolpaths panel
 
