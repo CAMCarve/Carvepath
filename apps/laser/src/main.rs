@@ -26,10 +26,12 @@ const BAUDS: [u32; 4] = [115_200, 230_400, 250_000, 921_600];
 const LOG_LINES: usize = 1000;
 
 fn main() -> eframe::Result {
-    let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_title("Carvepath Laser").with_inner_size([1180.0, 760.0]).with_min_inner_size([900.0, 560.0]),
-        ..Default::default()
-    };
+    let mut viewport = egui::ViewportBuilder::default().with_title("Carvepath Laser").with_inner_size([1180.0, 760.0]).with_min_inner_size([900.0, 560.0]);
+    // The Dock icon while it runs: eframe puts its own there otherwise, over the bundle's.
+    if let Ok(icon) = eframe::icon_data::from_png_bytes(include_bytes!("../icon/icon_1024.png")) {
+        viewport = viewport.with_icon(icon);
+    }
+    let options = eframe::NativeOptions { viewport, ..Default::default() };
     // `carvepath-laser [--sim] [file]`: open a file, and with --sim connect to the simulated laser.
     let args: Vec<String> = std::env::args().skip(1).collect();
     let sim = args.iter().any(|a| a == "--sim");

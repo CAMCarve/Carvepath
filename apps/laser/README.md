@@ -7,6 +7,7 @@ live in [`crates/sender`](../../crates/sender), which is tested against a simula
 ```sh
 bash tools/bundle-laser.sh          # builds it and installs /Applications/Carvepath Laser.app
 bash tools/bundle-laser.sh --no-install   # build only: target/laser/Carvepath Laser.app
+python3 tools/make_laser_icon.py    # remakes icon/AppIcon.icns (needs shapely and numpy)
 cargo run --manifest-path apps/laser/Cargo.toml -- --sim some-file.gcode   # try it without a laser
 ```
 
