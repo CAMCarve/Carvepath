@@ -1,0 +1,20 @@
+[package]
+name = "carvepath-laser"
+version = "0.1.0"
+license = "Apache-2.0"
+edition = "2024"
+description = "Carvepath Laser: sends G-code to a GRBL laser (xTool D1 Pro) over USB."
+
+# Its own workspace: the Carvepath workspace (and its Linux CI) doesn't build a GUI.
+[workspace]
+
+[dependencies]
+carvepath-sender = { path = "../../crates/sender" }
+eframe = "0.38.0"
+rfd = "0.18.0"
+serialport = "4.10.1"
+
+[profile.release]
+opt-level = 3
+lto = true
+strip = true

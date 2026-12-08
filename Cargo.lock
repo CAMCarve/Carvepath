@@ -92,6 +92,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "carvepath-sender"
+version = "0.1.0"
+
+[[package]]
 name = "cavalier_contours"
 version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

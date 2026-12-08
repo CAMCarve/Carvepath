@@ -1,0 +1,8 @@
+[package]
+name = "carvepath-sender"
+version = "0.1.0"
+license = "Apache-2.0"
+edition = "2024"
+description = "Streams G-code to a GRBL laser (xTool D1 Pro first): the protocol, the job checks and a simulated laser, with no I/O of its own."
+
+[dependencies]
