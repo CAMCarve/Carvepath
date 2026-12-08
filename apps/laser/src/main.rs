@@ -81,7 +81,12 @@ struct Settings {
     jog_step: f64,
     jog_feed: f64,
     fill_buffer: bool,
+    /// The pointer's power, % of full: enough to see the dot, not to mark.
+    pointer_power: f64,
 }
+
+/// The pointer goes off by itself after this long.
+const POINTER_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 
 struct App {
     ports: Vec<serial::Found>,
@@ -99,6 +104,8 @@ struct App {
     run: Option<Run>,
     log: VecDeque<String>,
     console: String,
+    /// When the pointer (the laser lit at low power, standing still) was turned on.
+    pointer: Option<Instant>,
 }
 
 impl App {
@@ -109,7 +116,7 @@ impl App {
             port: String::new(),
             baud: BAUDS[0],
             conn: None,
-            settings: Settings { s_max: 1000.0, area: [432.0, 406.0], frame_feed: 3000.0, frame_power: 0.0, jog_step: 10.0, jog_feed: 3000.0, fill_buffer: false },
+            settings: Settings { s_max: 1000.0, area: [432.0, 406.0], frame_feed: 3000.0, frame_power: 0.0, jog_step: 10.0, jog_feed: 3000.0, fill_buffer: false, pointer_power: 1.0 },
             file: None,
             confirmed: false,
             status: None,
@@ -118,6 +125,7 @@ impl App {
             run: None,
             log: VecDeque::new(),
             console: String::new(),
+            pointer: None,
         };
         app.refresh_ports();
         app
@@ -245,6 +253,7 @@ impl App {
                 }
                 Event::Alarm { code } => {
                     self.alarm = Some(code);
+                    self.pointer = None;
                     self.say(format!("! ALARM {code}: {}. Home, or Unlock to go on.", grbl::alarm_text(code)));
                 }
                 Event::Refused(t) => self.say(format!("! not sent: {t}")),
@@ -256,6 +265,7 @@ impl App {
                     self.conn = None;
                     self.run = None;
                     self.status = None;
+                    self.pointer = None;
                 }
             }
         }
@@ -420,13 +430,21 @@ impl App {
             if ui.add_enabled(idle && frame_box.is_some(), egui::Button::new("Frame")).on_hover_text("Trace the job's box so you can check where it lands").clicked()
                 && let Some(b) = frame_box
             {
-                let s = self.settings.frame_power / 100.0 * self.settings.s_max;
-                self.start(JobKind::Frame, gcode::frame_lines(&b, self.settings.frame_feed, s));
+                let lines = if self.pointer.is_some() {
+                    // With the pointer on: traced at its power, and still on at the end.
+                    gcode::frame_with_pointer(&b, self.settings.frame_feed, self.pointer_s())
+                } else {
+                    gcode::frame_lines(&b, self.settings.frame_feed, self.settings.frame_power / 100.0 * self.settings.s_max)
+                };
+                self.start(JobKind::Frame, lines);
             }
             let start = egui::Button::new(RichText::new("Start").strong().color(Color32::WHITE)).fill(Color32::from_rgb(40, 140, 60));
             if ui.add_enabled(idle && has_file && allowed, start).clicked()
-                && let Some(lines) = self.file.as_ref().map(|f| f.program.lines.clone())
+                && let Some(mut lines) = self.file.as_ref().map(|f| f.program.lines.clone())
             {
+                if self.pointer.take().is_some() {
+                    lines.insert(0, "M5S0".to_string());
+                }
                 self.say("Program started");
                 self.start(JobKind::Program, lines);
             }
@@ -461,7 +479,24 @@ impl App {
         }
     }
 
+    /// The pointer's power as an S value.
+    fn pointer_s(&self) -> f64 {
+        (self.settings.pointer_power.clamp(0.1, 3.0) / 100.0 * self.settings.s_max).max(1.0)
+    }
+
+    fn set_pointer(&mut self, on: bool) {
+        if on {
+            let lines = gcode::pointer_on_lines(self.pointer_s());
+            self.pointer = Some(Instant::now());
+            self.start(JobKind::Manual, lines);
+        } else {
+            self.pointer = None;
+            self.start(JobKind::Manual, gcode::pointer_off_lines());
+        }
+    }
+
     fn stop(&mut self) {
+        self.pointer = None;
         self.send(Command::Stop);
         self.say("! STOP: reset sent");
     }
@@ -471,13 +506,32 @@ impl App {
         let ready = self.conn.is_some() && self.run.is_none();
         ui.horizontal(|ui| {
             if ui.add_enabled(ready, egui::Button::new("Home")).on_hover_text("$H").clicked() {
-                self.manual("$H");
+                let mut lines = Vec::new();
+                if self.pointer.take().is_some() {
+                    lines.extend(gcode::pointer_off_lines());
+                }
+                lines.push("$H".to_string());
+                self.start(JobKind::Manual, lines);
             }
             if ui.add_enabled(ready, egui::Button::new("Unlock")).on_hover_text("$X: clear an alarm without homing").clicked() {
                 self.manual("$X");
             }
             if ui.add_enabled(ready, egui::Button::new("Laser off")).on_hover_text("M5").clicked() {
+                self.pointer = None;
                 self.manual("M5");
+            }
+        });
+        ui.horizontal(|ui| {
+            let on = self.pointer.is_some();
+            let label = if on { RichText::new("Pointer ON").strong().color(Color32::from_rgb(200, 30, 30)) } else { RichText::new("Pointer") };
+            let tip = "Light the laser at low power, standing still, to show where the head is. Jog to place it, then Frame. Off by itself after 10 minutes, and on Start, STOP, Home or Laser off. Wear your glasses: it is still a laser.";
+            if ui.add_enabled(ready && self.alarm.is_none(), egui::Button::new(label).selected(on)).on_hover_text(tip).clicked() {
+                self.set_pointer(!on);
+            }
+            ui.add(egui::DragValue::new(&mut self.settings.pointer_power).range(0.1..=3.0).suffix(" %").speed(0.05))
+                .on_hover_text("The pointer's power. Enough to see the dot; at 1% a 10 W module puts out about 0.1 W, which can still mark paper left under it.");
+            if on && ui.add_enabled(ready, egui::Button::new("Set")).on_hover_text("Use the new power now").clicked() {
+                self.set_pointer(true);
             }
         });
         let can_jog = ready && self.alarm.is_none();
@@ -580,6 +634,10 @@ impl eframe::App for App {
         }
         if self.conn.is_some() && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.stop();
+        }
+        if self.run.is_none() && self.pointer.is_some_and(|t| t.elapsed() > POINTER_TIMEOUT) {
+            self.set_pointer(false);
+            self.say("Pointer off: on for 10 minutes");
         }
         // A file dropped on the window opens.
         if self.run.is_none()

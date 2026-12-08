@@ -578,6 +578,27 @@ pub fn frame_lines(b: &Bounds, feed: f64, power_s: f64) -> Vec<String> {
     v
 }
 
+/// Turn the pointer on: the laser lit at `power_s`, standing still, to show where the head is.
+/// GRBL's laser mode ($32=1) lights a stationary laser only in constant power (M3) with a feed
+/// motion mode (G1) in effect, so this sets G1 with no move, then M3.
+pub fn pointer_on_lines(power_s: f64) -> Vec<String> {
+    vec!["G21G90".to_string(), "G1F1000".to_string(), format!("M3S{}", fmt(power_s.max(0.0)))]
+}
+
+/// Turn the pointer off.
+pub fn pointer_off_lines() -> Vec<String> {
+    vec!["M5S0".to_string()]
+}
+
+/// Frame with the pointer: the box traced at the pointer's power, which stays on at the end
+/// (back at the lower left corner) instead of going off.
+pub fn frame_with_pointer(b: &Bounds, feed: f64, power_s: f64) -> Vec<String> {
+    let mut v = frame_lines(b, feed, power_s.max(0.0));
+    v.pop();
+    v.push(format!("M3S{}", fmt(power_s.max(0.0))));
+    v
+}
+
 /// A jog move, `dx`/`dy` mm from where the head is, at `feed` mm/min (GRBL 1.1's `$J=`).
 pub fn jog_line(dx: f64, dy: f64, feed: f64) -> String {
     format!("$J=G21G91X{}Y{}F{}", fmt(dx), fmt(dy), fmt(feed.max(1.0)))
@@ -732,6 +753,20 @@ mod tests {
         // Framed with the laser off, it draws nothing.
         let p = read(&v.join("\n"), &Limits::default());
         assert!(!p.segments.iter().any(|s| s.cut));
+    }
+
+    #[test]
+    fn the_pointer_lights_standing_still_and_frames_with_it() {
+        assert_eq!(pointer_on_lines(10.0), ["G21G90", "G1F1000", "M3S10"]);
+        assert_eq!(pointer_off_lines(), ["M5S0"]);
+        let b = Bounds { min: [5.0, 5.0], max: [35.0, 25.5] };
+        let v = frame_with_pointer(&b, 3000.0, 10.0);
+        assert_eq!(v[..4], ["G21G90", "M5S0", "G0X5Y5", "M3S10"]);
+        assert_eq!(v.last().map(String::as_str), Some("M3S10"), "still on at the end");
+        assert_eq!(v.iter().filter(|l| l.starts_with("G1")).count(), 4);
+        // Low power: within the checks, nothing a router would send.
+        let p = read(&v.join("\n"), &Limits::default());
+        assert!(!p.needs_confirmation());
     }
 
     #[test]

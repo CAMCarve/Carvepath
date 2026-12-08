@@ -5,7 +5,8 @@ needed. Written for the xTool D1 Pro first. The protocol, the checks and the con
 live in [`crates/sender`](../../crates/sender), which is tested against a simulated laser.
 
 ```sh
-bash tools/bundle-laser.sh          # builds dist/Carvepath Laser.app
+bash tools/bundle-laser.sh          # builds it and installs /Applications/Carvepath Laser.app
+bash tools/bundle-laser.sh --no-install   # build only: target/laser/Carvepath Laser.app
 cargo run --manifest-path apps/laser/Cargo.toml -- --sim some-file.gcode   # try it without a laser
 ```
 
@@ -14,6 +15,11 @@ cargo run --manifest-path apps/laser/Cargo.toml -- --sim some-file.gcode   # try
 - **Checks:** a file that looks like a router program (an `S` above full power, tool changes)
   is marked in red, and Start stays off until you tick that you have checked it. A router program
   on a laser fires it at full power on every cutting move.
+- **Pointer** (under Machine) lights the laser at a low power (1% by default), standing still, so
+  you can jog the head to where the job should start. **Frame** then traces the job's box with the
+  dot and leaves it on. The pointer goes off on Start, STOP, Home, Laser off, an alarm or a
+  disconnect, and by itself after 10 minutes. It uses GRBL's laser mode (`G1`, then `M3 S..`):
+  if the D1 Pro shows no dot, its firmware wants something else.
 - **Frame** traces the job's box with the laser off (or at a low power you set).
 - **Pause** is GRBL's feed hold; **STOP** (or Esc) resets the controller, which turns the laser
   off at once.

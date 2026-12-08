@@ -1,10 +1,21 @@
 #!/usr/bin/env bash
-# Build Carvepath Laser for macOS: dist/Carvepath Laser.app (unsigned; for this Mac).
+# Build Carvepath Laser for macOS and install it in /Applications (ad-hoc signed; for this Mac).
+#   tools/bundle-laser.sh              build and install into /Applications
+#   tools/bundle-laser.sh --no-install build only: target/laser/Carvepath Laser.app
+# CARVEPATH_LASER_APPS=<folder> installs somewhere else (~/Applications, say).
 set -euo pipefail
 cd "$(dirname "$0")/.."
+install=1
+case "${1:-}" in
+  --no-install) install=0 ;;
+  "") ;;
+  *) echo "usage: $0 [--no-install]" >&2; exit 2 ;;
+esac
+apps="${CARVEPATH_LASER_APPS:-/Applications}"
 cargo build --release --manifest-path apps/laser/Cargo.toml
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' apps/laser/Cargo.toml | head -1)
-app="dist/Carvepath Laser.app"
+# Built outside dist/, which tools/package.sh empties.
+app="target/laser/Carvepath Laser.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS"
 cp apps/laser/target/release/carvepath-laser "$app/Contents/MacOS/"
@@ -31,4 +42,19 @@ cat > "$app/Contents/Info.plist" <<PLIST
 </dict>
 </plist>
 PLIST
-echo "$app"
+codesign --force --sign - "$app" >/dev/null 2>&1 || echo "warning: couldn't sign the app ad hoc" >&2
+if [ "$install" = 0 ]; then
+  echo "$app"
+  exit 0
+fi
+if pgrep -xq carvepath-laser; then
+  echo "Carvepath Laser is running: quit it, then run this again" >&2
+  exit 1
+fi
+dest="$apps/Carvepath Laser.app"
+mkdir -p "$apps"
+rm -rf "$dest"
+ditto "$app" "$dest"
+# Built here, not downloaded: nothing to quarantine, but clear it in case.
+xattr -dr com.apple.quarantine "$dest" 2>/dev/null || true
+echo "$dest"
