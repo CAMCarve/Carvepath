@@ -1,5 +1,9 @@
 # Carvepath Laser
 
+> **Experimental.** Carvepath Laser hasn't been run on a real xTool D1 Pro yet: the baud rate,
+> the firmware's answers, jogging, homing and the pointer are all untested on the machine. Try it
+> with the laser's lid or shield on and safety glasses, on scrap, and be ready to press Stop.
+
 A small macOS app that sends a G-code file to a GRBL laser over USB, with no LightBurn or XCS
 needed. Written for the xTool D1 Pro first. The protocol, the checks and the connection loop
 live in [`crates/sender`](../../crates/sender), which is tested against a simulated laser.
