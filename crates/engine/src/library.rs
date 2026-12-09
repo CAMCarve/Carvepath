@@ -26,11 +26,27 @@ pub struct Cutting {
     /// Feed and plunge rates, mm/min.
     pub feed: f64,
     pub plunge_feed: f64,
+    /// Laser: power, % of full (`feed` is its speed).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub power_pct: f64,
+    /// Laser: passes round each shape.
+    #[serde(skip_serializing_if = "is_zero_u32")]
+    pub passes: u32,
+    /// Laser: air assist on.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub air_assist: bool,
+}
+
+fn is_zero(v: &f64) -> bool {
+    *v == 0.0
+}
+fn is_zero_u32(v: &u32) -> bool {
+    *v == 0
 }
 
 impl Default for Cutting {
     fn default() -> Self {
-        Cutting { material: String::new(), machine: String::new(), pass_depth: 1.5, stepover: 0.4, rpm: 18000.0, feed: 1000.0, plunge_feed: 300.0 }
+        Cutting { material: String::new(), machine: String::new(), pass_depth: 1.5, stepover: 0.4, rpm: 18000.0, feed: 1000.0, plunge_feed: 300.0, power_pct: 0.0, passes: 0, air_assist: false }
     }
 }
 
@@ -133,6 +149,9 @@ impl LibTool {
             stepover: c.stepover,
             number: self.number_on(machine),
             library_name: Some(self.name.clone()),
+            power_pct: c.power_pct,
+            passes: c.passes,
+            air_assist: c.air_assist,
         }
     }
 }
@@ -214,6 +233,14 @@ impl Library {
             let g = &t.geometry;
             if !(g.diameter > 0.0) {
                 return Err(format!("{}: the diameter must be above 0", t.name));
+            }
+            if g.kind == ToolKind::Laser {
+                for c in &t.cutting {
+                    if !(c.feed > 0.0 && c.power_pct > 0.0 && c.power_pct <= 100.0) {
+                        return Err(format!("{} ({}, {}): a laser needs a speed above 0 and a power above 0 and at most 100%", t.name, c.material, c.machine));
+                    }
+                }
+                continue;
             }
             if g.flutes == 0 {
                 return Err(format!("{}: it needs at least one flute", t.name));
@@ -327,6 +354,7 @@ pub fn starter() -> Library {
                 rpm,
                 feed,
                 plunge_feed,
+                ..Cutting::default()
             })
             .collect()
     };
@@ -387,5 +415,21 @@ pub fn starter() -> Library {
             lib.groups.push(g.clone());
         }
     }
+    // A diode laser, for Laser Profile: an xTool D1 Pro's 10 W module cutting 3 mm sheet. Starting
+    // points well short of the maker's figures; a diode doesn't cut clear acrylic or metal.
+    let laser_rows = [("Softwood", 300.0, 2), ("Hardwood", 200.0, 3), ("MDF", 240.0, 3)];
+    let laser = LibTool {
+        id: lib.fresh_id("xTool D1 Pro 10 W laser"),
+        name: "xTool D1 Pro 10 W laser".into(),
+        notes: "Kerf about 0.1 mm. Speeds for 3 mm sheet at full power: check on scrap. Diode lasers don't cut clear acrylic or metal".into(),
+        geometry: Geometry { kind: ToolKind::Laser, diameter: 0.1, flutes: 1, ..Geometry::default() },
+        cutting: laser_rows
+            .iter()
+            .map(|&(m, feed, passes)| Cutting { material: m.into(), machine: MACHINE.into(), feed, power_pct: 100.0, passes, air_assist: true, ..Cutting::default() })
+            .collect(),
+        numbers: vec![Number { machine: MACHINE.to_string(), number: 90 }],
+        units: Some(crate::setup::JobUnits::Mm),
+    };
+    lib.groups.push(Group { name: "Lasers".into(), tools: vec![laser] });
     lib
 }

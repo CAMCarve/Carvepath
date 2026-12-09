@@ -321,7 +321,7 @@
         "input_schema": {
           "x-solidcraft-preview": false,
           "type": "object",
-          "description": "Set the safe heights, the home position, the controller the G-code is for, its units and how the spindle starts and tools are changed.",
+          "description": "Set the safe heights, the home position, the controller the G-code is for, its units and how the spindle starts and tools are changed; and the laser's output.",
           "x-solidcraft-field-order": "declared",
           "x-solidcraft-sections": "collapsible",
           "x-solidcraft-icon": "icons/material-setup.svg",
@@ -474,6 +474,46 @@
                 "field": "spindle_start",
                 "eq": "wait"
               }
+            },
+            "laser_s_max": {
+              "type": "number",
+              "default": 1000,
+              "title": "Full power (S)",
+              "description": "The S value for full power: GRBL's $30, 1000 on the xTool D1 Pro",
+              "x-solidcraft-section": "Laser"
+            },
+            "laser_power_mode": {
+              "type": "string",
+              "default": "m4",
+              "oneOf": [
+                {
+                  "const": "m4",
+                  "title": "Dynamic (M4): power follows speed"
+                },
+                {
+                  "const": "m3",
+                  "title": "Constant (M3)"
+                }
+              ],
+              "title": "Power mode",
+              "description": "Dynamic keeps corners, where the head slows, from burning darker"
+            },
+            "laser_enable_steppers": {
+              "type": "boolean",
+              "default": true,
+              "title": "Start with M17 (motors on)",
+              "description": "The D1 Pro needs it to run a file offline"
+            },
+            "laser_air_assist": {
+              "type": "boolean",
+              "default": false,
+              "title": "Write air assist (M8/M9)",
+              "description": "Round toolpaths with Air assist on. Leave off without a switched air pump: on some D1 Pro firmware M8 changes the power"
+            },
+            "laser_return_home": {
+              "type": "boolean",
+              "default": true,
+              "title": "Return to X0 Y0 at the end"
             }
           }
         },
@@ -1909,6 +1949,169 @@
         "dialog_hook": true
       },
       {
+        "name": "laser-profile",
+        "kind": "command",
+        "effect": "edit",
+        "input_schema": {
+          "x-solidcraft-preview": false,
+          "type": "object",
+          "description": "Cut along, inside or outside the picked outlines with a laser, in passes, holes first, with bridges to hold parts in place.",
+          "properties": {
+            "units": {
+              "$ref": "#/$defs/units"
+            },
+            "name": {
+              "$ref": "#/$defs/name"
+            },
+            "profiles": {
+              "$ref": "#/$defs/profiles",
+              "description": "The closed shapes to cut round: pick them in the view. Holes are cut before the outline round them"
+            },
+            "tool": {
+              "$ref": "#/$defs/tool",
+              "description": "A laser from the Tool Database, by its number on this machine; its kerf, power, speed and passes fill the settings below"
+            },
+            "side": {
+              "type": "string",
+              "enum": [
+                "outside",
+                "inside",
+                "on"
+              ],
+              "default": "outside",
+              "description": "Outside the shape (cut a part out, the kerf outside it), inside (cut a hole, the kerf inside it), or centred on the line",
+              "title": "Side"
+            },
+            "allowance": {
+              "$ref": "#/$defs/allowance"
+            },
+            "pass_order": {
+              "type": "string",
+              "default": "each_pass",
+              "oneOf": [
+                {
+                  "const": "each_pass",
+                  "title": "Each pass round every shape"
+                },
+                {
+                  "const": "each_shape",
+                  "title": "Every pass on one shape, then the next"
+                }
+              ],
+              "title": "Pass order",
+              "description": "Round every shape before the next pass lets each cool; one shape at a time keeps a part from shifting between passes"
+            },
+            "bridge_placement": {
+              "type": "string",
+              "default": "count",
+              "oneOf": [
+                {
+                  "const": "count",
+                  "title": "A number per shape"
+                },
+                {
+                  "const": "spacing",
+                  "title": "Spaced along the cut"
+                }
+              ],
+              "description": "Short uncut bridges hold parts in the sheet: a set number on every shape, or one every so far",
+              "title": "Place bridges",
+              "x-solidcraft-section": "Bridges"
+            },
+            "bridges": {
+              "type": "number",
+              "default": 0,
+              "description": "Bridges per closed shape (0: none)",
+              "title": "Bridges per shape",
+              "x-solidcraft-visible-when": {
+                "field": "bridge_placement",
+                "in": [
+                  "count"
+                ]
+              }
+            },
+            "bridge_spacing": {
+              "type": "number",
+              "default": 100,
+              "description": "One bridge every this far along each shape, and at least one on every shape",
+              "x-solidcraft-unit-from": "units",
+              "title": "Bridge spacing",
+              "x-solidcraft-visible-when": {
+                "field": "bridge_placement",
+                "in": [
+                  "spacing"
+                ]
+              }
+            },
+            "bridge_length": {
+              "type": "number",
+              "default": 0.5,
+              "description": "Uncut length of each bridge",
+              "x-solidcraft-unit-from": "units",
+              "title": "Bridge length"
+            },
+            "bridge_avoid_corners": {
+              "type": "boolean",
+              "default": true,
+              "title": "Keep bridges off corners and curves",
+              "description": "Move each bridge onto a straight stretch where there is one nearby, so it is easier to snap and sand"
+            },
+            "tool_diameter": {
+              "$ref": "#/$defs/tool_diameter",
+              "default": 0.1,
+              "description": "Kerf: the width the beam burns away. Outside and inside cuts are offset by half of it",
+              "title": "Kerf",
+              "x-solidcraft-section": "Customizable Tool Settings"
+            },
+            "power": {
+              "type": "number",
+              "default": 100,
+              "title": "Power (%)",
+              "description": "Laser power, a percentage of full"
+            },
+            "feed": {
+              "$ref": "#/$defs/feed",
+              "default": 300,
+              "description": "Cutting speed, per minute",
+              "title": "Speed"
+            },
+            "passes": {
+              "type": "integer",
+              "default": 2,
+              "minimum": 1,
+              "title": "Passes",
+              "description": "Times round each shape"
+            },
+            "air_assist": {
+              "type": "boolean",
+              "default": true,
+              "title": "Air assist",
+              "description": "Air on while it cuts (written as M8 only if Machine Setup › Laser says so)"
+            },
+            "preview": {
+              "$ref": "#/$defs/preview"
+            }
+          },
+          "x-solidcraft-icon": "icons/laser-profile.svg",
+          "x-solidcraft-field-order": "declared",
+          "required": [
+            "profiles"
+          ],
+          "x-solidcraft-sections": "collapsible"
+        },
+        "slots": [
+          {
+            "kind": "ribbon",
+            "name": "Laser Profile"
+          },
+          {
+            "kind": "menu",
+            "name": "Laser Profile"
+          }
+        ],
+        "dialog_hook": true
+      },
+      {
         "name": "toolpaths",
         "kind": "command",
         "effect": "edit",
@@ -2241,7 +2444,8 @@
                 "Tapered ball nose",
                 "V-bit",
                 "Drill",
-                "Thread mill"
+                "Thread mill",
+                "Laser"
               ],
               "default": "End mill"
             },
@@ -2327,47 +2531,155 @@
               "type": "integer",
               "title": "Flutes",
               "default": 2,
-              "minimum": 1
+              "minimum": 1,
+              "x-solidcraft-visible-when": {
+                "field": "type",
+                "in": [
+                  "End mill",
+                  "Ball nose",
+                  "Bull nose",
+                  "Tapered ball nose",
+                  "V-bit",
+                  "Drill",
+                  "Thread mill"
+                ]
+              }
             },
             "flute_length": {
               "type": "string",
               "title": "Flute length",
               "default": "",
-              "description": "Cutting length (0: not known)"
-            },
-            "pass_depth": {
-              "type": "string",
-              "title": "Pass depth",
-              "default": "",
-              "description": "Deepest cut per pass",
-              "x-solidcraft-section": "Cutting data"
-            },
-            "stepover": {
-              "type": "number",
-              "title": "Stepover (×D)",
-              "default": 0.4,
-              "minimum": 0,
-              "description": "Step-over, fraction of the diameter (a tapered ball nose: of its tip)"
-            },
-            "rpm": {
-              "type": "number",
-              "title": "Spindle rpm",
-              "default": 18000,
-              "minimum": 0
+              "description": "Cutting length (0: not known)",
+              "x-solidcraft-visible-when": {
+                "field": "type",
+                "in": [
+                  "End mill",
+                  "Ball nose",
+                  "Bull nose",
+                  "Tapered ball nose",
+                  "V-bit",
+                  "Drill",
+                  "Thread mill"
+                ]
+              }
             },
             "feed": {
               "type": "number",
               "title": "Feed rate",
               "default": 1000,
               "minimum": 0,
-              "description": "Cutting feed, per minute in the tool's units"
+              "description": "Cutting feed, per minute in the tool's units",
+              "x-solidcraft-section": "Cutting data"
+            },
+            "pass_depth": {
+              "type": "string",
+              "title": "Pass depth",
+              "default": "",
+              "description": "Deepest cut per pass",
+              "x-solidcraft-visible-when": {
+                "field": "type",
+                "in": [
+                  "End mill",
+                  "Ball nose",
+                  "Bull nose",
+                  "Tapered ball nose",
+                  "V-bit",
+                  "Drill",
+                  "Thread mill"
+                ]
+              }
+            },
+            "stepover": {
+              "type": "number",
+              "title": "Stepover (×D)",
+              "default": 0.4,
+              "minimum": 0,
+              "description": "Step-over, fraction of the diameter (a tapered ball nose: of its tip)",
+              "x-solidcraft-visible-when": {
+                "field": "type",
+                "in": [
+                  "End mill",
+                  "Ball nose",
+                  "Bull nose",
+                  "Tapered ball nose",
+                  "V-bit",
+                  "Drill",
+                  "Thread mill"
+                ]
+              }
+            },
+            "rpm": {
+              "type": "number",
+              "title": "Spindle rpm",
+              "default": 18000,
+              "minimum": 0,
+              "x-solidcraft-visible-when": {
+                "field": "type",
+                "in": [
+                  "End mill",
+                  "Ball nose",
+                  "Bull nose",
+                  "Tapered ball nose",
+                  "V-bit",
+                  "Drill",
+                  "Thread mill"
+                ]
+              }
             },
             "plunge_feed": {
               "type": "number",
               "title": "Plunge rate",
               "default": 300,
               "minimum": 0,
-              "description": "Plunge feed, per minute in the tool's units"
+              "description": "Plunge feed, per minute in the tool's units",
+              "x-solidcraft-visible-when": {
+                "field": "type",
+                "in": [
+                  "End mill",
+                  "Ball nose",
+                  "Bull nose",
+                  "Tapered ball nose",
+                  "V-bit",
+                  "Drill",
+                  "Thread mill"
+                ]
+              }
+            },
+            "power": {
+              "type": "number",
+              "title": "Power (%)",
+              "default": 100,
+              "minimum": 0,
+              "description": "Laser power, a percentage of full",
+              "x-solidcraft-visible-when": {
+                "field": "type",
+                "in": [
+                  "Laser"
+                ]
+              }
+            },
+            "passes": {
+              "type": "integer",
+              "title": "Passes",
+              "default": 1,
+              "minimum": 1,
+              "x-solidcraft-visible-when": {
+                "field": "type",
+                "in": [
+                  "Laser"
+                ]
+              }
+            },
+            "air_assist": {
+              "type": "boolean",
+              "title": "Air assist",
+              "default": false,
+              "x-solidcraft-visible-when": {
+                "field": "type",
+                "in": [
+                  "Laser"
+                ]
+              }
             }
           }
         },
@@ -2414,6 +2726,13 @@
           "3d-finishing"
         ],
         "icon": "icons/family-relief.svg"
+      },
+      {
+        "label": "Laser",
+        "entries": [
+          "laser-profile"
+        ],
+        "icon": "icons/family-laser.svg"
       }
     ],
     "ui": {

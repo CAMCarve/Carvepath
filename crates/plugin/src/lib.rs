@@ -702,6 +702,13 @@ fn material_setup(p: &Value) -> Result<Value, PluginError> {
     let mut s = read_setup()?;
     let m = form::machine_setup_from_form(p, &s.job.unwrap_or_default(), &s.machine_or_default())?;
     s.machine = Some(m);
+    // The Laser section: kept once a laser toolpath exists or a value differs from the defaults,
+    // so a router-only design's setup stays as it was.
+    let l = form::laser_setup_from_form(p, &s.laser_or_default())?;
+    let lasers = read_job().is_ok_and(|j| j.toolpaths.iter().any(|t| t.kind.tool().is_laser()));
+    if s.laser.is_some() || lasers || l != carvepath_engine::laser::LaserSetup::default() {
+        s.laser = Some(l);
+    }
     write_setup(&s)?;
     Ok(json!({ "summary": setup_summary(&s) }))
 }
@@ -818,6 +825,12 @@ fn machine_setup_fields(s: &setup::Setup, values: &Value) -> Value {
     if !dialect.syntax().m6 {
         o["tool_change"] = json!({ "default": "pause", "choices": ["pause"] });
     }
+    let l = s.laser_or_default();
+    o["laser_s_max"] = d(json!(l.s_max));
+    o["laser_power_mode"] = d(json!(if l.dynamic_power { "m4" } else { "m3" }));
+    o["laser_enable_steppers"] = d(json!(l.enable_steppers));
+    o["laser_air_assist"] = d(json!(l.air_assist_codes));
+    o["laser_return_home"] = d(json!(l.return_home));
     o
 }
 

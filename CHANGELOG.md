@@ -9,6 +9,36 @@ from this repository and released together.
 - Changed: Carvepath now asks for **SolidCraft 0.59.0** or newer. That release takes plugin
   manifests up to 128 KiB, twice the old limit, so Carvepath's forms have room to grow; older
   releases refuse to install it. The Export G-code plugin asks for no particular version.
+- Changed: **Export G-code needs a valid Job Setup**. A design without one used to export in its own
+  coordinates, so a part drawn round the origin ran partly off the machine. Set the material and
+  X0 Y0 in Setup › Job Setup first.
+- Release both plugins together: the exporter carries its own copy of the engine.
+
+### Experimental: laser cutting (xTool D1 Pro)
+
+Laser cutting is **experimental**: it hasn't been tried on a real laser yet. Check every file in
+the sender's preview, frame it, and watch the first cuts.
+
+- Added: **Laser Profile** (a new **Laser** family): cuts round picked closed shapes with a diode
+  laser. The cut is outside, inside or on the line, offset by half the kerf. Holes are cut before
+  the outline round them, and each shape is cut in several passes. Optional bridges hold parts in
+  the sheet. It writes no Z moves: set the focus by hand.
+- Added: **Laser** tools in the Tool Database, with kerf, power (%), speed, passes and air assist
+  for each material. The starter database has an **xTool D1 Pro 10 W laser** (T90).
+- Added: **Machine Setup › Laser** sets full-power S (1000 on the D1 Pro), dynamic (M4) or constant
+  (M3) power, the M17 start the D1 Pro needs offline, whether to write M8/M9 for air assist, and
+  the return to X0 Y0.
+- Added: **Export G-code** never puts laser and router moves in one file. Laser files are `.gcode`;
+  a whole-job export gets "<name> laser.gcode". The new **Name the laser file tmp.gcode** option
+  names it for the D1 Pro's offline mode. A laser file says where the material is
+  (`( Material: X … to …, Y … to … mm )`), for a sender's preview.
+- Changed: Export G-code refuses a **laser toolpath that cuts off the material** set in Job Setup
+  (a router's still gets a warning in the file). An outside cut along the edge may overhang it by
+  half the kerf.
+- Added: **Carvepath Laser** (`apps/laser`), a macOS app that sends a laser file to a GRBL laser
+  over USB: preview fitted to the material, checks for router programs, framing, a low-power
+  locating pointer, jogging and a console. Built from source with `tools/bundle-laser.sh`; not
+  part of the plugin releases.
 
 ## 0.2.7: tool numbers up to T99
 

@@ -94,7 +94,24 @@ fn programs() -> Vec<(&'static str, String)> {
         ("linux-cnc", dialect(Dialect::LinuxCnc)),
         ("marlin", dialect(Dialect::Marlin)),
         ("dwell-s", job_gcode_post(&ops, "Golden job", &Post { syntax: s_dwell, ..post(MachineSetup::default(), ZZero::Surface) }, None)),
+        ("laser-xtool-d1", laser()),
     ]
+}
+
+/// The laser writer: a plate with a hole and a round boss cut out, two passes, bridges, air assist
+/// on, with the D1 Pro's defaults (M17, M4, S1000).
+fn laser() -> String {
+    use carvepath_engine::laser::{laser_gcode, profile, LaserParams, LaserSetup};
+    use carvepath_engine::Region;
+    let square = |x: f64, y: f64, w: f64, h: f64| vec![[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
+    let disc: Vec<[f64; 2]> = (0..240).map(|k| {
+        let t = k as f64 / 240.0 * std::f64::consts::TAU;
+        [90.0 + 12.0 * t.cos(), 30.0 + 12.0 * t.sin()]
+    }).collect();
+    let regions = [Region { outer: square(0.0, 0.0, 60.0, 40.0), holes: vec![square(20.0, 10.0, 20.0, 20.0)] }, Region { outer: disc, holes: vec![] }];
+    let tool = Tool { kind: ToolKind::Laser, diameter: 0.1, feed: 300.0, power_pct: 85.0, passes: 2, air_assist: true, number: Some(90), library_name: Some("xTool D1 Pro 10 W laser".into()), ..Tool::default() };
+    let op = profile(&regions, &LaserParams { tool, bridges: 2, bridge_length: 0.6, ..LaserParams::default() }).unwrap();
+    laser_gcode(&[Operation { name: "Laser Profile 1".into(), ..op }], "Golden laser job", &LaserSetup { air_assist_codes: true, ..LaserSetup::default() }, &[])
 }
 
 #[test]

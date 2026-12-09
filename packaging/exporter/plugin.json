@@ -89,6 +89,12 @@
                 ]
               }
             },
+            "laser_tmp": {
+              "type": "boolean",
+              "title": "Name the laser file tmp.gcode",
+              "default": false,
+              "description": "For the xTool D1 Pro's offline mode (its card, or sent over Wi-Fi), which runs only a file of that name. Needs exactly one laser file"
+            },
             "toolpaths": {
               "type": "string",
               "title": "Toolpaths",

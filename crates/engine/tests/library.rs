@@ -118,7 +118,7 @@ fn the_starter_set_has_its_own_speeds_per_tool_and_material() {
     // Drills run at a spindle's lowest speed, not a router's 18,000 rpm.
     assert_eq!(row("3 mm drill", "Hardwood").rpm, 8000.0);
     assert_eq!(row("6 mm drill", "MDF").plunge_feed, 1220.0);
-    for (_, t) in lib.tools() {
+    for (_, t) in lib.tools().filter(|(_, t)| t.geometry.kind != ToolKind::Laser) {
         let soft = row(&t.name, "Softwood");
         let al = row(&t.name, "Aluminium");
         assert!(al.feed < soft.feed && al.pass_depth < soft.pass_depth, "{}: aluminium is cut gently", t.name);

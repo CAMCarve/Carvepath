@@ -6,6 +6,7 @@ use crate::craft::plugin::types::PluginError;
 use crate::units_table;
 use carvepath_engine::image::{self as img, ImagePlace, ImageRelief, PhotoParams};
 use carvepath_engine::job::{self, InlayPart, Kind};
+use carvepath_engine::laser::{LaserParams, LaserSetup, PassOrder};
 use carvepath_engine::ops::{self, Direction, PocketStyle, Side, TabShape, Tool, ToolKind};
 use carvepath_engine::relief::{FinishParams, RasterDir, ReliefSource, RoughParams};
 use carvepath_engine::setup::{self, JobUnits};
@@ -51,6 +52,7 @@ pub const TOOLPATHS: &[Toolpath] = &[
     Toolpath { entry: "3d-roughing", kind: "3d-roughing", source: Source::Model },
     Toolpath { entry: "3d-finishing", kind: "3d-finishing", source: Source::Model },
     Toolpath { entry: "photo-v-carve", kind: "photo-v-carve", source: Source::Image },
+    Toolpath { entry: "laser-profile", kind: "laser-profile", source: Source::Profiles },
 ];
 
 /// The toolpath entry called `name` (its form's name or its older name), if it is one.
@@ -419,6 +421,40 @@ pub fn toolpath_kind_from_form(t: &Toolpath, p: &Value, detail: f64) -> Result<K
                 lift_length: num(p, "lift_length", d.lift_length)?,
             })
         }
+        "laser-profile" => {
+            let d = LaserParams::default();
+            let by_spacing = one_of(p, "bridge_placement", "count", &["count", "spacing"])? == "spacing";
+            let bridge_spacing = if by_spacing { num(p, "bridge_spacing", 100.0)? } else { 0.0 };
+            if by_spacing && (bridge_spacing.is_nan() || bridge_spacing <= 0.0) {
+                return Err(bad("bridge_spacing", "must be more than 0"));
+            }
+            let passes = num(p, "passes", f64::from(d.tool.passes))?;
+            if !(1.0..=100.0).contains(&passes) {
+                return Err(bad("passes", "must be 1 to 100"));
+            }
+            let power = num(p, "power", d.tool.power_pct)?;
+            if !(power > 0.0 && power <= 100.0) {
+                return Err(bad("power", "must be above 0 and at most 100"));
+            }
+            Kind::LaserProfile(LaserParams {
+                tool: Tool {
+                    diameter: num(p, "tool_diameter", d.tool.diameter)?,
+                    feed: num(p, "feed", d.tool.feed)?,
+                    power_pct: power,
+                    passes: passes.round() as u32,
+                    air_assist: flag(p, "air_assist", true),
+                    ..d.tool.clone()
+                },
+                side: choice::<Side>(p, "side", "outside", "outside, inside, on")?,
+                allowance: num(p, "allowance", d.allowance)?,
+                order: choice::<PassOrder>(p, "pass_order", "each_pass", "each_pass, each_shape")?,
+                bridges: if by_spacing { 0 } else { num(p, "bridges", 0.0)?.max(0.0).round() as usize },
+                bridge_spacing,
+                bridge_length: num(p, "bridge_length", d.bridge_length)?,
+                bridge_avoid_corners: flag(p, "bridge_avoid_corners", true),
+                step: d.step,
+            })
+        }
         other => return Err(PluginError::Unsupported(format!("unknown entry {other}"))),
     })
 }
@@ -488,6 +524,19 @@ pub fn job_setup_from_form(p: &Value, base: &setup::JobSetup) -> Result<setup::J
     };
     j.check().map_err(|e| bad("material", e))?;
     Ok(j)
+}
+
+/// Machine Setup › Laser: how laser programs are written.
+pub fn laser_setup_from_form(p: &Value, base: &LaserSetup) -> Result<LaserSetup, PluginError> {
+    let l = LaserSetup {
+        s_max: num(p, "laser_s_max", base.s_max)?,
+        dynamic_power: one_of(p, "laser_power_mode", if base.dynamic_power { "m4" } else { "m3" }, &["m4", "m3"])? == "m4",
+        enable_steppers: flag(p, "laser_enable_steppers", base.enable_steppers),
+        air_assist_codes: flag(p, "laser_air_assist", base.air_assist_codes),
+        return_home: flag(p, "laser_return_home", base.return_home),
+    };
+    l.check().map_err(|e| bad("laser_s_max", e))?;
+    Ok(l)
 }
 
 /// The Machine Setup form: heights, home and how the G-code is written. Lengths come in the
@@ -581,6 +630,29 @@ mod tests {
         assert_eq!(tools_for("profile"), Some(&[ToolKind::EndMill, ToolKind::BullNose][..]));
         assert_eq!(tools_for("drilling"), Some(&[ToolKind::Drill, ToolKind::EndMill][..]));
         assert_eq!(tools_for("job-setup"), None);
+    }
+
+    #[test]
+    fn the_laser_form_makes_a_laser_toolpath() {
+        let t = toolpath("laser-profile").unwrap();
+        let k = toolpath_kind_from_form(t, &json!({ "power": 60, "passes": 3, "feed": 450, "tool_diameter": 0.15, "side": "inside", "bridge_placement": "spacing", "bridge_spacing": 80, "air_assist": false }), 1.0).unwrap();
+        let Kind::LaserProfile(p) = &k else { panic!("{k:?}") };
+        assert_eq!((p.tool.kind, p.tool.power_pct, p.tool.passes, p.tool.feed, p.tool.diameter, p.tool.air_assist), (ToolKind::Laser, 60.0, 3, 450.0, 0.15, false));
+        assert_eq!((p.side, p.bridges, p.bridge_spacing), (Side::Inside, 0, 80.0));
+        assert_eq!(tools_for("laser-profile"), Some(&[ToolKind::Laser][..]));
+        // Router toolpaths never take a laser.
+        assert!(TOOLPATHS.iter().filter(|t| t.entry != "laser-profile").all(|t| !tools_for(t.entry).unwrap_or(&[]).contains(&ToolKind::Laser)));
+        assert!(toolpath_kind_from_form(t, &json!({ "power": 120 }), 1.0).is_err());
+        assert!(toolpath_kind_from_form(t, &json!({ "passes": 0 }), 1.0).is_err());
+    }
+
+    #[test]
+    fn machine_setup_reads_the_laser_section() {
+        let base = LaserSetup::default();
+        let l = laser_setup_from_form(&json!({ "laser_s_max": 255, "laser_power_mode": "m3", "laser_enable_steppers": false }), &base).unwrap();
+        assert_eq!((l.s_max, l.dynamic_power, l.enable_steppers, l.air_assist_codes), (255.0, false, false, false));
+        assert_eq!(laser_setup_from_form(&json!({}), &base).unwrap(), base);
+        assert!(laser_setup_from_form(&json!({ "laser_s_max": 0 }), &base).is_err());
     }
 
     #[test]
