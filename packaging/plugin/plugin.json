@@ -2449,7 +2449,7 @@
       "workspaces": []
     }
   },
-  "min_host_version": "0.55.0",
+  "min_host_version": "0.59.0",
   "$defs": {
     "units": {
       "type": "string",

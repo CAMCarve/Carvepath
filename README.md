@@ -34,9 +34,10 @@ Install both:
 
 SolidCraft then offers each plugin's new versions on its card in Preferences › Plugins.
 
-Carvepath needs SolidCraft 0.55.0 or newer: it relies on three plugin fixes first released in
-0.55.0 (folder fields in plugins with panels, panels that start hidden, and dialogs without a
-Preview box). Older releases refuse to install it.
+Carvepath needs SolidCraft 0.59.0 or newer, the first release that takes plugin manifests up to
+128 KiB (64 KiB before). It also relies on three plugin fixes first released in 0.55.0 (folder
+fields in plugins with panels, panels that start hidden, and dialogs without a Preview box).
+Older releases refuse to install it.
 
 To install a .zip you built or downloaded instead, use **Install plugin…** in the same place,
 or the `plugin.install` command (with `"dry_run": true` first, then again with the `approval`

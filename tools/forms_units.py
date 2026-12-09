@@ -80,7 +80,7 @@ def main():
                 v["description"] = d
                 mm = v.get("default", 0)
                 # Inch defaults come from the dialog hook (the form takes the Job Setup's units),
-                # which keeps the manifest under SolidCraft's 64 KiB.
+                # which keeps the manifest small (SolidCraft's limit is 128 KiB).
                 v.pop("x-solidcraft-defaults", None)
                 rows.append((e["name"], k, float(mm), u == "feed"))
                 raw = written(raw, v, defs)
