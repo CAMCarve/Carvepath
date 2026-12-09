@@ -1,6 +1,8 @@
 [workspace]
 resolver = "2"
-members = ["crates/engine", "crates/plugin", "crates/exporter"]
+members = ["crates/engine", "crates/plugin", "crates/exporter", "crates/sender"]
+# The laser app has its own workspace: CI on Linux needn't build a GUI.
+exclude = ["apps/laser"]
 
 [profile.release]
 panic = "abort"

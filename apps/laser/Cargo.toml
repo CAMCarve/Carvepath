@@ -1,0 +1,25 @@
+[package]
+name = "carvepath-laser"
+version = "0.1.0"
+license = "Apache-2.0"
+edition = "2024"
+description = "Carvepath Laser: sends G-code to a GRBL laser (xTool D1 Pro) over USB."
+
+# Its own workspace: the Carvepath workspace (and its Linux CI) doesn't build a GUI.
+[workspace]
+
+[dependencies]
+arboard = { version = "3.7.0", default-features = false }
+carvepath-sender = { path = "../../crates/sender" }
+eframe = { version = "0.38.0", features = ["persistence"] }
+muda = { version = "0.21.2", default-features = false }
+rfd = "0.18.0"
+serde = { version = "1", features = ["derive"] }
+serialport = "4.10.1"
+# The same winit as eframe's: only to turn off its stand-in menu bar.
+winit = "0.30.13"
+
+[profile.release]
+opt-level = 3
+lto = true
+strip = true
