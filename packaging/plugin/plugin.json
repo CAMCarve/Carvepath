@@ -1955,7 +1955,7 @@
         "input_schema": {
           "x-solidcraft-preview": false,
           "type": "object",
-          "description": "Cut along, inside or outside the picked outlines with a laser, in passes, holes first, with bridges to hold parts in place.",
+          "description": "Experimental: not yet tried on a real laser. Check the file, frame it and watch the first cut. Cut along, inside or outside the picked outlines with a laser, in passes, holes first, with bridges to hold parts in place.",
           "properties": {
             "units": {
               "$ref": "#/$defs/units"
@@ -2102,11 +2102,11 @@
         "slots": [
           {
             "kind": "ribbon",
-            "name": "Laser Profile"
+            "name": "Laser Profile (experimental)"
           },
           {
             "kind": "menu",
-            "name": "Laser Profile"
+            "name": "Laser Profile (experimental)"
           }
         ],
         "dialog_hook": true
