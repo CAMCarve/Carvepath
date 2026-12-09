@@ -22,7 +22,7 @@ rm -rf dist && mkdir -p dist/carvepath dist/carvepath-exporter
 wasm-tools component new "$out/carvepath_plugin.wasm" -o dist/carvepath/carvepath.wasm
 wasm-tools component new "$out/carvepath_exporter.wasm" -o dist/carvepath-exporter/carvepath-exporter.wasm
 # ui.json holds the panels the plugin declares, layouts included. The manifest's runtime.ui names
-# the same panels with each layout in its own file (layouts/<panel id>.json, outside the 64 KiB),
+# the same panels with each layout in its own file (layouts/<panel id>.json, outside the 128 KiB),
 # written here from ui.json, so the two can't drift.
 python3 - <<'PY' || exit 1
 import json, os, sys
@@ -40,11 +40,11 @@ PY
 # Every $ref must resolve (SolidCraft refuses the install otherwise), and every shared definition
 # must be used (an unused one only costs manifest bytes).
 python3 -B tools/manifest.py --check || exit 1
-# Packaged manifests are minified: SolidCraft takes at most 64 KiB, checked before it inlines the
-# shared field definitions (`$defs`, see tools/manifest.py).
+# Packaged manifests are minified: SolidCraft takes at most 128 KiB (64 KiB before 0.59.0),
+# checked before it inlines the shared field definitions (`$defs`, see tools/manifest.py).
 python3 -c "import json,sys; json.dump(json.load(open(sys.argv[1])), open(sys.argv[2], 'w'), separators=(',', ':'), ensure_ascii=False)" packaging/plugin/plugin.json dist/carvepath/plugin.json
-test "$(wc -c < dist/carvepath/plugin.json)" -le 65536 || { echo "dist/carvepath/plugin.json is over 64 KiB" >&2; exit 1; }
-echo "dist/carvepath/plugin.json: $(wc -c < dist/carvepath/plugin.json | tr -d ' ') of 65536 bytes"
+test "$(wc -c < dist/carvepath/plugin.json)" -le 131072 || { echo "dist/carvepath/plugin.json is over 128 KiB" >&2; exit 1; }
+echo "dist/carvepath/plugin.json: $(wc -c < dist/carvepath/plugin.json | tr -d ' ') of 131072 bytes"
 cp -r packaging/plugin/icons dist/carvepath/
 cp packaging/exporter/plugin.json dist/carvepath-exporter/
 cp -r packaging/exporter/icons dist/carvepath-exporter/

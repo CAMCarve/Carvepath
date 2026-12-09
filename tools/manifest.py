@@ -4,8 +4,8 @@
 packaging/plugin/plugin.json writes each field shared by several forms once, under the top-level
 `$defs`, and the forms point to it with `{"$ref": "#/$defs/<name>"}`. Keys beside a `$ref` replace
 the definition's own (a form's own default, say); they can't remove one. SolidCraft inlines the
-refs when it loads the manifest, after checking the 64 KiB limit on the file as written, so
-sharing fields is what keeps the manifest under that limit.
+refs when it loads the manifest, after checking the 128 KiB limit (64 KiB before 0.59.0) on the
+file as written, so sharing fields is what keeps the manifest under that limit.
 
 `expanded()` inlines them the same way, for the tools that read the forms. Run as a script, it
 prints the expanded manifest."""

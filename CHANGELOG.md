@@ -4,6 +4,12 @@ Carvepath is released as two SolidCraft plugins, each from its own repository: *
 (`CAMCarve/Carvepath`) and **Export G-code** (`CAMCarve/carvepath-exporter`). Both are built
 from this repository and released together.
 
+## Unreleased
+
+- Changed: Carvepath now asks for **SolidCraft 0.59.0** or newer. That release takes plugin
+  manifests up to 128 KiB, twice the old limit, so Carvepath's forms have room to grow; older
+  releases refuse to install it. The Export G-code plugin asks for no particular version.
+
 ## 0.2.7: tool numbers up to T99
 
 - Changed: a toolpath's **Tool** list offers tool numbers up to **T99** (it stopped at T30).
