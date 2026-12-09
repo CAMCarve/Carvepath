@@ -108,6 +108,9 @@ pub struct Program {
     pub max_s: f64,
     /// Rough run time, seconds: feeds and travel, no acceleration.
     pub seconds: f64,
+    /// The material the job is cut from, mm, when the file says (Carvepath writes a
+    /// `( Material: X a to b, Y c to d mm )` comment).
+    pub material: Option<Bounds>,
 }
 
 impl Program {
@@ -123,6 +126,20 @@ impl Program {
     pub fn frame_bounds(&self) -> Option<Bounds> {
         self.cut_bounds.or(self.bounds)
     }
+}
+
+/// The material from a `( Material: X a to b, Y c to d mm )` comment.
+fn material_comment(line: &str) -> Option<Bounds> {
+    let rest = line.trim().strip_prefix('(')?.trim_start().strip_prefix("Material:")?;
+    let rest = rest.trim().trim_end_matches(')').trim().trim_end_matches("mm").trim();
+    let (xs, ys) = rest.split_once(',')?;
+    let range = |s: &str, axis: &str| -> Option<(f64, f64)> {
+        let (a, b) = s.trim().strip_prefix(axis)?.split_once("to")?;
+        Some((a.trim().parse().ok()?, b.trim().parse().ok()?))
+    };
+    let (x0, x1) = range(xs, "X")?;
+    let (y0, y1) = range(ys, "Y")?;
+    (x1 > x0 && y1 > y0).then_some(Bounds { min: [x0, y0], max: [x1, y1] })
 }
 
 /// A line without its comments: `( ... )` and everything after `;`.
@@ -210,6 +227,9 @@ pub fn read(text: &str, limits: &Limits) -> Program {
     let mut no_feed = false;
     for (n, raw) in text.lines().enumerate() {
         let file_line = n + 1;
+        if p.material.is_none() {
+            p.material = material_comment(raw);
+        }
         let mut line: String = strip_comments(raw)
             .chars()
             .filter(|c| !c.is_whitespace())
@@ -620,6 +640,18 @@ mod tests {
         );
         assert_eq!(p.lines, vec!["G21G90", "M4S0", "G1X10Y0S500F1200"]);
         assert_eq!(p.file_lines, vec![3, 5, 6]);
+    }
+
+    #[test]
+    fn the_material_comes_from_carvepaths_comment() {
+        let p = read("( Laser Profile 2 )\n( Material: X -50.000 to 50.000, Y 0.000 to 80.000 mm )\nG21G90\nG1X1Y1S10F600\n", &Limits::default());
+        let m = p.material.unwrap_or(Bounds::at([0.0, 0.0]));
+        assert_eq!((m.min, m.max), ([-50.0, 0.0], [50.0, 80.0]));
+        assert_eq!(p.lines, vec!["G21G90", "G1X1Y1S10F600"]);
+        // Without it, or with one that can't be read: none.
+        assert!(read("G1X1Y1S10F600\n", &Limits::default()).material.is_none());
+        assert!(read("( Material: plywood )\n", &Limits::default()).material.is_none());
+        assert!(read("( Material: X 5 to 1, Y 0 to 1 mm )\n", &Limits::default()).material.is_none());
     }
 
     #[test]
