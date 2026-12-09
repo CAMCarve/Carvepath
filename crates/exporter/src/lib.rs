@@ -122,13 +122,25 @@ fn program(ops: &[Operation], warnings: &[String], title: &str, setup: &Setup, s
     // Without a Machine Setup: 5 mm clearance, as a new Machine Setup starts with.
     let safe_z = carvepath_engine::setup::MachineSetup::default().safe_z;
     let post = carvepath_engine::setup::Post::for_side(setup, safe_z, side);
-    let notes: Vec<String> = warnings.iter().map(|w| format!("WARNING: {w}")).collect();
+    let mut notes: Vec<String> = warnings.iter().map(|w| format!("WARNING: {w}")).collect();
     // A file holds one machine's operations (`file_plan` keeps them apart): a laser's go to the
     // laser writer.
     if !ops.is_empty() && ops.iter().all(Operation::is_laser) {
+        if let Some(job) = &setup.job {
+            notes.push(material_note(job));
+        }
         return carvepath_engine::laser::laser_gcode(ops, title, &setup.laser_or_default(), &notes);
     }
     carvepath_engine::ops::job_gcode_notes(ops, title, &post, only, &notes)
+}
+
+/// Where the material lies in the program's coordinates, for a sender to show the job on it
+/// (Carvepath Laser reads it). Turning the material over mirrors it across its own middle, so
+/// side 2's is the same.
+fn material_note(job: &carvepath_engine::setup::JobSetup) -> String {
+    let [x0, y0] = job.origin();
+    let (x, y) = (job.x - x0, job.y - y0);
+    format!("Material: X {:.3} to {:.3}, Y {:.3} to {:.3} mm", x, x + job.width, y, y + job.height)
 }
 
 /// A Job Setup, set and sound: without one there is no X0 Y0 on the material, and the program
@@ -401,6 +413,29 @@ mod tests {
         assert!(require_job(&Setup { job: Some(job), ..Setup::default() }).is_ok());
         let flat = carvepath_engine::setup::JobSetup { thickness: 0.0, ..job };
         assert!(require_job(&Setup { job: Some(flat), ..Setup::default() }).is_err(), "no thickness");
+    }
+
+    #[test]
+    fn a_laser_file_says_where_the_material_is() {
+        use carvepath_engine::ops::{Move, Pass, Tool, ToolKind};
+        use carvepath_engine::setup::{Datum, JobSetup};
+        // Drawn round the design's origin, X0 Y0 at the material's lower left: 0 to 100.
+        let job = JobSetup { x: -50.0, y: -50.0, width: 100.0, height: 80.0, thickness: 3.0, ..JobSetup::default() };
+        assert_eq!(material_note(&job), "Material: X 0.000 to 100.000, Y 0.000 to 80.000 mm");
+        // X0 Y0 in the middle: the material is round it.
+        let centred = JobSetup { datum: Datum::Center, ..job };
+        assert_eq!(material_note(&centred), "Material: X -50.000 to 50.000, Y -40.000 to 40.000 mm");
+
+        let laser = Operation {
+            name: "t".into(),
+            tool: Tool { kind: ToolKind::Laser, diameter: 0.1, ..Tool::default() },
+            passes: vec![Pass { moves: vec![Move { to: [0.0, 0.0, 0.0], rapid: false }, Move { to: [10.0, 0.0, 0.0], rapid: false }] }],
+            warnings: Vec::new(),
+            dwell_s: 0.0,
+        };
+        let setup = Setup { job: Some(job), ..Setup::default() };
+        let text = program(&[laser], &[], "t", &setup, Side::One, None);
+        assert!(text.contains("( Material: X 0.000 to 100.000, Y 0.000 to 80.000 mm )"), "{text}");
     }
 
     #[test]
