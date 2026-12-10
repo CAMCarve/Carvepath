@@ -4,7 +4,7 @@ Carvepath is released as two SolidCraft plugins, each from its own repository: *
 (`CAMCarve/Carvepath`) and **Export G-code** (`CAMCarve/carvepath-exporter`). Both are built
 from this repository and released together.
 
-## Unreleased
+## 0.3.0: Tool › None, experimental laser cutting, SolidCraft 0.59.0
 
 - Added: **Tool › None** in the toolpath forms that take a Tool Database tool. It uses the form's own
   sizes, speeds and feeds as they are, and is never picked for you. Another plugin that makes
