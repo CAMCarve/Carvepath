@@ -3128,6 +3128,10 @@
         },
         {
           "const": "T99"
+        },
+        {
+          "const": "none",
+          "title": "None: use the settings below"
         }
       ],
       "x-solidcraft-section": "Tool"

@@ -136,7 +136,7 @@ fn set_selected(id: &str) -> Result<(), PluginError> {
 
 /// The library tool a toolpath form names ("tool"), with the job's cutting data.
 pub fn lookup(p: &Value) -> Result<Option<Tool>, PluginError> {
-    let Some(key) = crate::form::text(p, "tool") else { return Ok(None) };
+    let Some(key) = crate::form::text(p, "tool").filter(|k| *k != NO_TOOL) else { return Ok(None) };
     // A dialog's live preview runs without folder grants, and a refused read ends the run: so ask
     // first, and use the per-user copy of the tools in a preview.
     if crate::in_preview() {
@@ -182,6 +182,11 @@ fn find_remembered<'a>(tools: &'a [(String, String, Tool)], key: &str) -> Option
 /// undeclared choice is refused whole, and the form loses its tool's defaults. A test checks it.
 const TOOL_CHOICES: u32 = 99;
 
+/// The Tool choice that names no Tool Database tool: the form's own sizes, speeds and feeds are
+/// used as they are. Offered last and never the default; another plugin running a toolpath form
+/// passes it, so the form's hook doesn't pick a library tool over the sizes it gives.
+pub const NO_TOOL: &str = "none";
+
 /// Dialog defaults for a toolpath form: the named library tool's sizes, speeds and feeds in the
 /// form's units (only fields the form has), and a hint saying which tool matched.
 pub fn form_defaults(entry: &str, values: &Value, units: setup::JobUnits, out: &mut Value) {
@@ -215,21 +220,27 @@ pub fn form_defaults(entry: &str, values: &Value, units: setup::JobUnits, out: &
         let mut numbers: Vec<u32> = tools.iter().filter(|(_, _, t)| kinds.contains(&t.kind)).filter_map(|(_, _, t)| t.number).filter(|n| (1..=TOOL_CHOICES).contains(n)).collect();
         numbers.sort_unstable();
         numbers.dedup();
-        let choices: Vec<String> = numbers.iter().map(|n| format!("T{n}")).collect();
+        let mut choices: Vec<String> = numbers.iter().map(|n| format!("T{n}")).collect();
         if choices.is_empty() {
-            out["tool"]["choices"] = json!([]);
+            out["tool"]["choices"] = json!([NO_TOOL]);
             out["tool"]["hint"] = json!(format!("No tool on {machine} in the Tool Database can cut this: add one there and give it a tool number, or set the tool below"));
             return;
         }
         // The tool picked in the Tool Database panel, when this toolpath can use it.
         let picked = selected().and_then(|id| tools.iter().find(|(tid, _, _)| *tid == id)).and_then(|(_, _, t)| t.number).map(|n| format!("T{n}"));
         let default = picked.filter(|t| choices.contains(t)).unwrap_or_else(|| choices[0].clone());
+        choices.push(NO_TOOL.into());
         out["tool"]["default"] = json!(default);
         out["tool"]["choices"] = json!(choices);
         chosen = Some(default);
     }
     // The form's tool: as set, else the default just chosen.
-    let named = values.get("tool").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(String::from).or(chosen);
+    let given = values.get("tool").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+    if given == Some(NO_TOOL) {
+        out["tool"]["hint"] = json!(format!("No Tool Database tool: the settings below are used as they are. On {machine}: {listing}"));
+        return;
+    }
+    let named = given.map(String::from).or(chosen);
     let Some(named) = named else {
         out["tool"]["hint"] = json!(format!("Type a tool number or name. On {machine}: {listing}"));
         return;
@@ -1219,11 +1230,20 @@ mod tests {
     }
 
     #[test]
+    fn the_no_tool_choice_names_no_library_tool() {
+        // Answered before any host call: another plugin's run can't read the library file.
+        assert!(matches!(lookup(&json!({ "tool": NO_TOOL })), Ok(None)));
+        assert!(matches!(lookup(&json!({ "tool": format!(" {NO_TOOL} ") })), Ok(None)));
+        assert!(matches!(lookup(&json!({})), Ok(None)));
+    }
+
+    #[test]
     fn tool_choices_match_the_manifest() {
         let manifest: Value = serde_json::from_str(include_str!("../../../packaging/plugin/plugin.json")).unwrap_or(Value::Null);
         let declared: Vec<String> = manifest["$defs"]["tool"]["oneOf"].as_array().cloned().unwrap_or_default().iter().filter_map(|o| o["const"].as_str().map(String::from)).collect();
-        let offered: Vec<String> = (1..=TOOL_CHOICES).map(|n| format!("T{n}")).collect();
-        assert_eq!(declared, offered, "the manifest's Tool choices are T1 to TOOL_CHOICES, in order");
+        let mut offered: Vec<String> = (1..=TOOL_CHOICES).map(|n| format!("T{n}")).collect();
+        offered.push(NO_TOOL.into());
+        assert_eq!(declared, offered, "the manifest's Tool choices are T1 to TOOL_CHOICES, in order, then NO_TOOL");
     }
 
     #[test]

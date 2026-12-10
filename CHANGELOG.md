@@ -6,6 +6,10 @@ from this repository and released together.
 
 ## Unreleased
 
+- Added: **Tool › None** in the toolpath forms that take a Tool Database tool. It uses the form's own
+  sizes, speeds and feeds as they are, and is never picked for you. Another plugin that makes
+  toolpaths through Carvepath passes it, so the form doesn't put the database's first tool in place
+  of the bit sizes the plugin gives.
 - Changed: Carvepath now asks for **SolidCraft 0.59.0** or newer. That release takes plugin
   manifests up to 128 KiB, twice the old limit, so Carvepath's forms have room to grow; older
   releases refuse to install it. The Export G-code plugin asks for no particular version.
