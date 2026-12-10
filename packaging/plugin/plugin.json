@@ -1,7 +1,7 @@
 {
   "id": "carvepath",
   "name": "Carvepath",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "updates": {
     "github": "CAMCarve/Carvepath"
   },
