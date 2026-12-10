@@ -9,16 +9,7 @@
 //!   reporting events; the app runs it on a thread of its own.
 //! - [`sim`]: a simulated GRBL laser, a [`machine::Port`] for tests and for trying the app
 //!   without a machine.
-#![cfg_attr(
-    not(test),
-    deny(
-        clippy::unwrap_used,
-        clippy::expect_used,
-        clippy::panic,
-        clippy::unimplemented,
-        clippy::todo
-    )
-)]
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo))]
 
 pub mod gcode;
 pub mod grbl;

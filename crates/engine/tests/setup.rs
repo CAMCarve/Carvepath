@@ -1,4 +1,4 @@
-use carvepath_engine::ops::{job_gcode, job_gcode_post, Move, Operation, Pass, Tool, ToolKind};
+use carvepath_engine::ops::{Move, Operation, Pass, Tool, ToolKind, job_gcode, job_gcode_post};
 use carvepath_engine::setup::{self, Datum, Flip, JobSetup, JobType, MachineSetup, Post, Setup, Side, ToolChange, Units, ZZero};
 
 fn op(name: &str, pts: &[[f64; 3]]) -> Operation {
@@ -6,7 +6,8 @@ fn op(name: &str, pts: &[[f64; 3]]) -> Operation {
         name: name.into(),
         tool: Tool { kind: ToolKind::EndMill, diameter: 6.0, ..Tool::default() },
         passes: vec![Pass { moves: pts.iter().map(|&to| Move { to, rapid: false }).collect() }],
-        warnings: Vec::new(), dwell_s: 0.0,
+        warnings: Vec::new(),
+        dwell_s: 0.0,
     }
 }
 
@@ -27,7 +28,10 @@ fn datum_points_and_bed_zero() {
 #[test]
 fn warns_about_cutting_into_the_bed_and_off_the_material() {
     let j = JobSetup { width: 100.0, height: 50.0, thickness: 6.0, ..JobSetup::default() };
-    let notes = setup::check_against(&[op("Through", &[[5.0, 5.0, -6.5]]), op("Wide", &[[-5.0, 5.0, -1.0], [20.0, 5.0, -1.0]]), op("Fine", &[[5.0, 5.0, -1.0]])], &j);
+    let notes = setup::check_against(
+        &[op("Through", &[[5.0, 5.0, -6.5]]), op("Wide", &[[-5.0, 5.0, -1.0], [20.0, 5.0, -1.0]]), op("Fine", &[[5.0, 5.0, -1.0]])],
+        &j,
+    );
     assert_eq!(notes.len(), 2, "{notes:?}");
     assert!(notes[0].starts_with("Through cuts 0.50 mm into the bed"));
     assert!(notes[1].starts_with("Wide goes outside the material"));
@@ -47,8 +51,20 @@ fn without_a_setup_the_program_is_unchanged_but_for_the_spindle_pause() {
 #[test]
 fn machine_setup_writes_home_units_tool_changes_and_spindle_wait() {
     let job = JobSetup { thickness: 10.0, z_zero: ZZero::Bed, ..JobSetup::default() };
-    let machine = MachineSetup { safe_z: 6.0, home_x: 0.0, home_y: 0.0, home_z: 25.4, units: Units::Inch, tool_change: ToolChange::M6, spindle_delay_s: 3.0, ..MachineSetup::default() };
-    let post = Post::from_setup(&Setup { job: Some(job), machine: Some(machine), model_thickness: None, laser: None, material_name: None, machine_name: None, library: None }, 5.0);
+    let machine = MachineSetup {
+        safe_z: 6.0,
+        home_x: 0.0,
+        home_y: 0.0,
+        home_z: 25.4,
+        units: Units::Inch,
+        tool_change: ToolChange::M6,
+        spindle_delay_s: 3.0,
+        ..MachineSetup::default()
+    };
+    let post = Post::from_setup(
+        &Setup { job: Some(job), machine: Some(machine), model_thickness: None, laser: None, material_name: None, machine_name: None, library: None },
+        5.0,
+    );
     assert_eq!(post.safe_z, 16.0);
     let mut a = op("A", &[[25.4, 50.8, -2.54]]);
     let b = Operation { tool: Tool { kind: ToolKind::VBit, angle_deg: 60.0, number: Some(2), ..Tool::default() }, ..op("B", &[[0.0, 0.0, -1.0]]) };
@@ -72,7 +88,10 @@ fn a_tool_without_a_number_is_never_given_another_tool_s_number() {
     // A tool that isn't in the tool database (no number) after one that is: no T.. M6 is made up
     // for it, which could be another tool's in the machine's table; it is loaded by hand.
     let machine = MachineSetup { tool_change: ToolChange::M6, ..MachineSetup::default() };
-    let post = Post::from_setup(&Setup { job: None, machine: Some(machine), model_thickness: None, laser: None, material_name: None, machine_name: None, library: None }, 5.0);
+    let post = Post::from_setup(
+        &Setup { job: None, machine: Some(machine), model_thickness: None, laser: None, material_name: None, machine_name: None, library: None },
+        5.0,
+    );
     let mut a = op("A", &[[0.0, 0.0, -1.0]]);
     a.tool.number = Some(2);
     let b = Operation { tool: Tool { kind: ToolKind::ThreadMill, diameter: 4.0, ..Tool::default() }, ..op("B", &[[1.0, 0.0, -1.0]]) };
@@ -85,7 +104,15 @@ fn a_tool_without_a_number_is_never_given_another_tool_s_number() {
 
 #[test]
 fn setup_is_found_in_a_large_reply_without_parsing_all_of_it() {
-    let s = Setup { job: Some(JobSetup { width: 123.0, ..JobSetup::default() }), machine: None, model_thickness: None, laser: None, material_name: None, machine_name: None, library: None };
+    let s = Setup {
+        job: Some(JobSetup { width: 123.0, ..JobSetup::default() }),
+        machine: None,
+        model_thickness: None,
+        laser: None,
+        material_name: None,
+        machine_name: None,
+        library: None,
+    };
     let reply = serde_json::json!({ "metadata": { "org.carvepath.images-1-0": { "z": "x".repeat(100_000) }, setup::METADATA_KEY: s } }).to_string();
     assert_eq!(setup::stored_in_reply(&reply), s);
     assert_eq!(setup::stored_in_reply("{}"), Setup::default());
@@ -117,7 +144,11 @@ fn side_two_is_mirrored_for_the_flip_and_zeroed_on_the_right_face() {
     assert_eq!(cut(&JobSetup { z_zero: ZZero::Bed, ..j }, Side::Two)[2], 8.0);
     // Single-sided jobs ignore zero_same_side.
     assert_eq!(JobSetup { job_type: JobType::SingleSided, ..same }.z_shift_for(Side::Two), 0.0);
-    let post = Post::for_side(&Setup { job: Some(same), machine: None, model_thickness: None, laser: None, material_name: None, machine_name: None, library: None }, 5.0, Side::Two);
+    let post = Post::for_side(
+        &Setup { job: Some(same), machine: None, model_thickness: None, laser: None, material_name: None, machine_name: None, library: None },
+        5.0,
+        Side::Two,
+    );
     assert_eq!((post.safe_z, post.surface_z), (15.0, 10.0));
 }
 
@@ -133,7 +164,18 @@ fn older_setups_read_with_the_new_fields_defaulted() {
 fn plunge_gap_rapids_down_before_feeding_in() {
     use carvepath_engine::setup::ModelPosition;
     let m = MachineSetup { safe_z: 10.0, plunge_gap: Some(2.0), ..MachineSetup::default() };
-    let post = Post::from_setup(&Setup { job: Some(JobSetup { thickness: 12.0, z_zero: ZZero::Bed, ..JobSetup::default() }), machine: Some(m), model_thickness: None, laser: None, material_name: None, machine_name: None, library: None }, 5.0);
+    let post = Post::from_setup(
+        &Setup {
+            job: Some(JobSetup { thickness: 12.0, z_zero: ZZero::Bed, ..JobSetup::default() }),
+            machine: Some(m),
+            model_thickness: None,
+            laser: None,
+            material_name: None,
+            machine_name: None,
+            library: None,
+        },
+        5.0,
+    );
     assert_eq!((post.safe_z, post.plunge_z), (22.0, Some(14.0)));
     let mut ops = vec![op("A", &[[1.0, 1.0, -3.0], [2.0, 1.0, -3.0]])];
     setup::place(&mut ops, &JobSetup { thickness: 12.0, z_zero: ZZero::Bed, ..JobSetup::default() });
@@ -202,7 +244,11 @@ fn the_model_placement_is_the_job_setups_with_older_designs_read_from_the_machin
     use carvepath_engine::setup::ModelPosition;
     let job = JobSetup { thickness: 20.0, ..JobSetup::default() };
     // A design from before: the gap lived in the Machine Setup.
-    let older = Setup { job: Some(job), machine: Some(MachineSetup { model_position: ModelPosition::GapBelow, model_gap: 2.0, ..MachineSetup::default() }), ..Setup::default() };
+    let older = Setup {
+        job: Some(job),
+        machine: Some(MachineSetup { model_position: ModelPosition::GapBelow, model_gap: 2.0, ..MachineSetup::default() }),
+        ..Setup::default()
+    };
     assert_eq!(older.model_placement(), (ModelPosition::GapBelow, 2.0));
     assert_eq!(older.model_gap_above(10.0), Some(8.0), "20 thick, 10 mm model, 2 mm below it");
     // Saved from the Job Setup now: the job's own placement wins.

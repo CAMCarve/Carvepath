@@ -33,15 +33,7 @@ pub struct Streamer {
 
 impl Streamer {
     pub fn new(lines: Vec<String>, mode: Mode) -> Streamer {
-        Streamer {
-            lines,
-            mode,
-            next: 0,
-            in_flight: VecDeque::new(),
-            acked: 0,
-            halted: None,
-            errors: Vec::new(),
-        }
+        Streamer { lines, mode, next: 0, in_flight: VecDeque::new(), acked: 0, halted: None, errors: Vec::new() }
     }
 
     /// The next line to write (with its newline) and its index, if the controller has room

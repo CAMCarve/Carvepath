@@ -26,7 +26,13 @@ fn true_tip(hm: &Heightmap, tool: &Tool, allowance: f64, x: f64, y: f64) -> f64 
             }
             let lift = match tool.kind {
                 ToolKind::BallNose => (reach * reach - dist * dist).sqrt() - r,
-                _ => if dist <= r { allowance } else { (allowance * allowance - (dist - r).powi(2)).max(0.0).sqrt() },
+                _ => {
+                    if dist <= r {
+                        allowance
+                    } else {
+                        (allowance * allowance - (dist - r).powi(2)).max(0.0).sqrt()
+                    }
+                }
             };
             best = best.max(hm.sample(x + dx, y + dy) + lift);
         }
@@ -86,7 +92,18 @@ fn roughing_stays_above_allowance_and_reaches_the_floor() {
     let mut levels: Vec<i64> = op.passes.iter().flat_map(|p| p.moves.iter()).map(|m| (m.to[2] * 1000.0).round() as i64).collect();
     levels.sort();
     levels.dedup();
-    let flat: Vec<i64> = levels.iter().copied().filter(|&z| op.passes.iter().flat_map(|p| p.moves.windows(2)).any(|w| (w[0].to[2] * 1000.0).round() as i64 == z && (w[1].to[2] * 1000.0).round() as i64 == z && (w[0].to[0] - w[1].to[0]).hypot(w[0].to[1] - w[1].to[1]) > 0.05 && (w[0].to[2] - w[1].to[2]).abs() < 1e-9)).collect();
+    let flat: Vec<i64> = levels
+        .iter()
+        .copied()
+        .filter(|&z| {
+            op.passes.iter().flat_map(|p| p.moves.windows(2)).any(|w| {
+                (w[0].to[2] * 1000.0).round() as i64 == z
+                    && (w[1].to[2] * 1000.0).round() as i64 == z
+                    && (w[0].to[0] - w[1].to[0]).hypot(w[0].to[1] - w[1].to[1]) > 0.05
+                    && (w[0].to[2] - w[1].to[2]).abs() < 1e-9
+            })
+        })
+        .collect();
     assert_eq!(flat, vec![-4700, -3525, -2350, -1175]);
 }
 
@@ -167,7 +184,13 @@ fn heightmap_from_samples_places_the_model() {
     let g = src.grid(min, max, 3.0).unwrap();
     assert!(g.d > 0.0 && g.nx >= 2 && g.ny >= 2);
     // Model top 3 -> Z -0.5; bottom 1 -> -(2 * 2) - 0.5; no hit -> the floor.
-    let samples: Vec<Option<f64>> = (0..g.count()).map(|k| match k % 3 { 0 => Some(3.0), 1 => Some(2.0), _ => None }).collect();
+    let samples: Vec<Option<f64>> = (0..g.count())
+        .map(|k| match k % 3 {
+            0 => Some(3.0),
+            1 => Some(2.0),
+            _ => None,
+        })
+        .collect();
     let hm = src.heightmap(&g, min, max, &samples).unwrap();
     assert!((hm.z[0] + 0.5).abs() < 1e-9);
     assert!((hm.z[1] + 2.5).abs() < 1e-9);
@@ -195,7 +218,18 @@ fn pick_replies_keep_the_named_body() {
 fn meshes_are_sampled_from_above() {
     // A square pyramid 10 x 10, 4 high, apex at (5, 5), plus a triangle
     // hidden under it (it must not show) and one standing on edge.
-    let pos = vec![[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [10.0, 10.0, 0.0], [0.0, 10.0, 0.0], [5.0, 5.0, 4.0], [2.0, 2.0, -1.0], [8.0, 2.0, -1.0], [5.0, 8.0, -1.0], [1.0, 1.0, 0.0], [1.0, 1.0, 3.0]];
+    let pos = vec![
+        [0.0, 0.0, 0.0],
+        [10.0, 0.0, 0.0],
+        [10.0, 10.0, 0.0],
+        [0.0, 10.0, 0.0],
+        [5.0, 5.0, 4.0],
+        [2.0, 2.0, -1.0],
+        [8.0, 2.0, -1.0],
+        [5.0, 8.0, -1.0],
+        [1.0, 1.0, 0.0],
+        [1.0, 1.0, 3.0],
+    ];
     let tris = vec![[0, 1, 4], [1, 2, 4], [2, 3, 4], [3, 0, 4], [5, 6, 7], [8, 9, 0]];
     let src = ReliefSource::default();
     let (min, max) = ([0.0, 0.0, -1.0], [10.0, 10.0, 4.0]);
@@ -331,10 +365,11 @@ fn reach(op: &carvepath_engine::ops::Operation, band: f64) -> ([f64; 4], f64) {
 
 #[test]
 fn a_bodys_sides_are_cut_down_to_the_floor_all_round() {
-    use carvepath_engine::job::{compute_relief, Kind};
+    use carvepath_engine::job::{Kind, compute_relief};
     let hm = block_filling_its_map();
     let finish = FinishParams { tool: Tool { kind: ToolKind::BallNose, diameter: 3.175, stepover: 0.1, ..Tool::default() }, ..Default::default() };
-    let rough = RoughParams { tool: Tool { diameter: 6.35, pass_depth: 3.0, stepover: 0.4, ..Tool::default() }, allowance: 0.3, ..Default::default() };
+    let rough =
+        RoughParams { tool: Tool { diameter: 6.35, pass_depth: 3.0, stepover: 0.4, ..Tool::default() }, allowance: 0.3, ..Default::default() };
     for (kind, r, depth) in [(Kind::Finishing3d(finish.clone()), 1.5875, -8.0), (Kind::Roughing3d(rough.clone()), 3.175 + 0.3, -7.7)] {
         let op = compute_relief(&def_for(kind), &hm).unwrap().remove(0);
         let ([x0, x1, y0, y1], outside) = reach(&op, r);

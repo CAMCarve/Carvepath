@@ -12,9 +12,9 @@
 use serde::{Deserialize, Serialize};
 
 use crate::clearing::pocket as concentric_loops;
-use crate::ops::{pass_depths, ramp_closed, Move, Operation, Pass, Tool, ToolKind};
+use crate::ops::{Move, Operation, Pass, Tool, ToolKind, pass_depths, ramp_closed};
 pub use crate::signed_area;
-use crate::{err, point_in_loop, simplify, Error, P2};
+use crate::{Error, P2, err, point_in_loop, simplify};
 
 /// How the model is placed in the stock.
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -194,11 +194,7 @@ impl Heightmap {
         self.y(self.ny - 1)
     }
     fn at(&self, i: i64, j: i64) -> f64 {
-        if i < 0 || j < 0 || i >= self.nx as i64 || j >= self.ny as i64 {
-            self.floor
-        } else {
-            self.z[j as usize * self.nx + i as usize]
-        }
+        if i < 0 || j < 0 || i >= self.nx as i64 || j >= self.ny as i64 { self.floor } else { self.z[j as usize * self.nx + i as usize] }
     }
     pub fn lowest(&self) -> f64 {
         self.z.iter().copied().fold(f64::MAX, f64::min)
@@ -558,9 +554,7 @@ pub fn contours(g: &Heightmap, f: impl Fn(usize, usize) -> f64) -> Vec<Vec<P2>> 
             for &x in &exits {
                 // Pair with the entry before it (corner cut off), or after it
                 // when a saddle's middle is inside (the two corners joined).
-                let pick = (1..4)
-                    .map(|s| if saddle_joined { (x + s) % 4 } else { (x + 4 - s) % 4 })
-                    .find(|k| entries.contains(k));
+                let pick = (1..4).map(|s| if saddle_joined { (x + s) % 4 } else { (x + 4 - s) % 4 }).find(|k| entries.contains(k));
                 // A cell always has as many entries as exits; skip rather than crash if not.
                 let Some(pick) = pick else { continue };
                 next.insert(edges[x], edges[pick]);
@@ -599,11 +593,13 @@ fn simplify_loop(l: &[P2], tol: f64) -> Vec<P2> {
         return l.to_vec();
     }
     // Split at the point farthest from the first so both halves are open runs.
-    let far = (0..l.len()).max_by(|&a, &b| {
-        let da = (l[a][0] - l[0][0]).hypot(l[a][1] - l[0][1]);
-        let db = (l[b][0] - l[0][0]).hypot(l[b][1] - l[0][1]);
-        da.total_cmp(&db)
-    }).unwrap_or(0);
+    let far = (0..l.len())
+        .max_by(|&a, &b| {
+            let da = (l[a][0] - l[0][0]).hypot(l[a][1] - l[0][1]);
+            let db = (l[b][0] - l[0][0]).hypot(l[b][1] - l[0][1]);
+            da.total_cmp(&db)
+        })
+        .unwrap_or(0);
     let as3 = |s: &[P2]| s.iter().map(|p| [p[0], p[1], 0.0]).collect::<Vec<_>>();
     let mut first: Vec<P2> = l[..=far].to_vec();
     let mut second: Vec<P2> = l[far..].to_vec();
@@ -773,7 +769,6 @@ pub fn bbox_from_measure(reply: &serde_json::Value, body: &str) -> Result<([f64;
 /// Rays per `view.pick` call.
 pub const RAYS_PER_PICK: usize = 1024;
 
-
 /// The most triangles `model.mesh` hands a plugin.
 pub const MESH_BUDGET_TRIANGLES: usize = 16384;
 
@@ -902,7 +897,16 @@ pub fn cache_key(body: &str, min: [f64; 3], max: [f64; 3], faces: u64, src: &Rel
     let r = |v: f64| (v * 1e4).round() / 1e4;
     format!(
         "{body}|{:?}|{:?}|{faces}|{}x{}@{},{},{}|s{},{},{}",
-        min.map(r), max.map(r), g.nx, g.ny, r(g.x0), r(g.y0), r(g.d), src.scale, src.z_scale, src.top_offset
+        min.map(r),
+        max.map(r),
+        g.nx,
+        g.ny,
+        r(g.x0),
+        r(g.y0),
+        r(g.d),
+        src.scale,
+        src.z_scale,
+        src.top_offset
     )
 }
 

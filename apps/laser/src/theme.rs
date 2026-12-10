@@ -3,8 +3,8 @@
 //! grouped forms, alerts).
 
 use eframe::egui::{
-    self, Align, Align2, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Layout, Margin, Pos2, Rect, Response, RichText, Sense, Shadow, Stroke, StrokeKind, TextStyle,
-    Theme, Ui, Vec2, WidgetInfo, WidgetText, Role, pos2, vec2,
+    self, Align, Align2, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Layout, Margin, Pos2, Rect, Response, RichText, Role,
+    Sense, Shadow, Stroke, StrokeKind, TextStyle, Theme, Ui, Vec2, WidgetInfo, WidgetText, pos2, vec2,
 };
 use eframe::epaint::text::{FontTweak, VariationCoords};
 
@@ -147,7 +147,9 @@ fn visuals(v: &mut egui::Visuals, p: &Pal) {
     w.noninteractive.bg_stroke = Stroke::new(0.5, p.separator);
     w.noninteractive.fg_stroke = Stroke::new(1.0, p.label);
     w.noninteractive.corner_radius = r;
-    for (wv, fill) in [(&mut w.inactive, p.control), (&mut w.hovered, p.control), (&mut w.active, p.control_pressed), (&mut w.open, p.control_pressed)] {
+    for (wv, fill) in
+        [(&mut w.inactive, p.control), (&mut w.hovered, p.control), (&mut w.active, p.control_pressed), (&mut w.open, p.control_pressed)]
+    {
         wv.bg_fill = if p.dark { p.track } else { p.field };
         wv.weak_bg_fill = fill;
         wv.bg_stroke = Stroke::new(0.5, if p.dark { Color32::from_white_alpha(20) } else { p.control_border });
@@ -293,7 +295,13 @@ pub fn button_sized(ui: &mut Ui, text: &str, kind: Kind, enabled: bool, min_widt
     if bordered && !p.dark {
         painter.rect_filled(rect.translate(vec2(0.0, 0.5)), CornerRadius::same(6), Color32::from_black_alpha(18));
     }
-    painter.rect(rect, CornerRadius::same(6), fill.gamma_multiply(if bordered { 1.0 } else { alpha }), Stroke::new(0.5, if bordered { p.control_border } else { Color32::TRANSPARENT }), StrokeKind::Inside);
+    painter.rect(
+        rect,
+        CornerRadius::same(6),
+        fill.gamma_multiply(if bordered { 1.0 } else { alpha }),
+        Stroke::new(0.5, if bordered { p.control_border } else { Color32::TRANSPARENT }),
+        StrokeKind::Inside,
+    );
     painter.galley(rect.center() - galley.size() / 2.0, galley, fg.gamma_multiply(alpha));
     resp
 }

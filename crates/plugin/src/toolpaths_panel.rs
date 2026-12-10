@@ -6,7 +6,7 @@ use crate::craft::plugin::types::{PluginError, Value as UiValue};
 use crate::craft::plugin::{forms, ui};
 use crate::panel::{datum as d, next_rev, row_key, store, stored};
 use carvepath_engine::setup;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 const PANEL: &str = "toolpaths";
 /// Per-user: the toolpath picked in the list, by name.
@@ -154,7 +154,12 @@ fn total_text(seconds: f64, unknown: usize) -> String {
 /// Whether a toolpath still matches the design: its sketch or body and the setup as they were
 /// when it was made. Blank when that isn't known (made before 0.2.4, or the design couldn't be
 /// read).
-fn status(job: &carvepath_engine::job::Job, def: &carvepath_engine::job::ToolpathDef, st: &setup::Setup, seen: &mut std::collections::HashMap<String, String>) -> &'static str {
+fn status(
+    job: &carvepath_engine::job::Job,
+    def: &carvepath_engine::job::ToolpathDef,
+    st: &setup::Setup,
+    seen: &mut std::collections::HashMap<String, String>,
+) -> &'static str {
     if !job.sources.contains_key(&def.name) {
         return "";
     }
@@ -201,12 +206,13 @@ pub fn open() -> Result<Value, PluginError> {
 /// A click in the list picks that toolpath.
 pub fn on_change(p: &Value) -> Result<Value, PluginError> {
     if p["event"].as_str() == Some("select")
-        && let Some(row) = p["row"].as_str() {
-            let name = row_key(row);
-            if crate::read_job()?.toolpaths.iter().any(|t| t.name == name) {
-                set_selected(name)?;
-            }
+        && let Some(row) = p["row"].as_str()
+    {
+        let name = row_key(row);
+        if crate::read_job()?.toolpaths.iter().any(|t| t.name == name) {
+            set_selected(name)?;
         }
+    }
     refresh()?;
     Ok(json!({ "selected": selected() }))
 }
@@ -275,7 +281,9 @@ fn redraw_named(job: &carvepath_engine::job::Job, name: &str) -> Result<Value, P
     let (Some(entry), Some(params)) = (form.and_then(|f| f["entry"].as_str()), form.map(|f| &f["params"])) else {
         return Err(crate::bad(
             "toolpath",
-            format!("{name} was made before Carvepath kept toolpath settings, so it can't be redrawn: make it again with the same name to replace it"),
+            format!(
+                "{name} was made before Carvepath kept toolpath settings, so it can't be redrawn: make it again with the same name to replace it"
+            ),
         ));
     };
     let Some(tp) = crate::form::toolpath(entry) else {

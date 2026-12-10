@@ -1,8 +1,8 @@
 //! cargo run --release --example image_job -- image out-prefix width depth
-use std::time::Instant;
 use carvepath_engine::image::*;
-use carvepath_engine::ops::{job_gcode, Tool, ToolKind};
+use carvepath_engine::ops::{Tool, ToolKind, job_gcode};
 use carvepath_engine::relief::*;
+use std::time::Instant;
 
 fn main() {
     let a: Vec<String> = std::env::args().collect();
@@ -31,7 +31,15 @@ fn main() {
     let t = Instant::now();
     let hf = rel.heightmap(&g, 0.0, 0.0, fin_tool.diameter).unwrap();
     let fin = finishing(&hf, &FinishParams { tool: fin_tool, ..Default::default() }).unwrap();
-    println!("finish grid {}x{} d={:.3}: {} points, cut {:.0} mm ({:?})", hf.nx, hf.ny, hf.d, fin.passes[0].moves.len(), fin.cut_length(), t.elapsed());
+    println!(
+        "finish grid {}x{} d={:.3}: {} points, cut {:.0} mm ({:?})",
+        hf.nx,
+        hf.ny,
+        hf.d,
+        fin.passes[0].moves.len(),
+        fin.cut_length(),
+        t.elapsed()
+    );
     let t = Instant::now();
     let photo = photo_vcarve(&gp, &PhotoParams { place, line_spacing: 0.8, ..Default::default() }).unwrap();
     println!("photo: {} moves, cut {:.0} mm, deepest {:.3} ({:?})", photo.passes[0].moves.len(), photo.cut_length(), photo.deepest(), t.elapsed());
@@ -43,20 +51,26 @@ fn main() {
         for p in &op.passes {
             for w in p.moves.windows(2) {
                 let (a, b) = (w[0].to, w[1].to);
-                let k = (((b[0]-a[0]).hypot(b[1]-a[1])) / (tc.d * 0.5)).ceil().max(1.0) as usize;
+                let k = (((b[0] - a[0]).hypot(b[1] - a[1])) / (tc.d * 0.5)).ceil().max(1.0) as usize;
                 for i in 0..=k {
                     let t = i as f64 / k as f64;
-                    let q = [a[0]+(b[0]-a[0])*t, a[1]+(b[1]-a[1])*t, a[2]+(b[2]-a[2])*t];
+                    let q = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
                     let h = tc.d;
-                    let gx = (tc.sample(q[0]+h, q[1]) - tc.sample(q[0]-h, q[1])) / (2.0*h);
-                    let gy = (tc.sample(q[0], q[1]+h) - tc.sample(q[0], q[1]-h)) / (2.0*h);
-                    let e = (tc.sample(q[0], q[1]) - q[2]) / (1.0 + gx*gx + gy*gy).sqrt() - allow;
-                    worst = worst.max(e); n += 1;
-                    if e > 0.02 { n_bad += 1; }
+                    let gx = (tc.sample(q[0] + h, q[1]) - tc.sample(q[0] - h, q[1])) / (2.0 * h);
+                    let gy = (tc.sample(q[0], q[1] + h) - tc.sample(q[0], q[1] - h)) / (2.0 * h);
+                    let e = (tc.sample(q[0], q[1]) - q[2]) / (1.0 + gx * gx + gy * gy).sqrt() - allow;
+                    worst = worst.max(e);
+                    n += 1;
+                    if e > 0.02 {
+                        n_bad += 1;
+                    }
                 }
             }
         }
-        println!("{}: deepest into the full-resolution model (beyond allowance, along the normal) {:.4} mm; {} of {} points more than 0.02", op.name, worst, n_bad, n);
+        println!(
+            "{}: deepest into the full-resolution model (beyond allowance, along the normal) {:.4} mm; {} of {} points more than 0.02",
+            op.name, worst, n_bad, n
+        );
     }
     std::fs::write(format!("{out}-relief.nc"), job_gcode(&[rough, fin], "relief", 5.0, None)).unwrap();
     std::fs::write(format!("{out}-photo.nc"), job_gcode(&[photo], "photo", 5.0, None)).unwrap();

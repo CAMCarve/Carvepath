@@ -46,7 +46,18 @@ fn is_zero_u32(v: &u32) -> bool {
 
 impl Default for Cutting {
     fn default() -> Self {
-        Cutting { material: String::new(), machine: String::new(), pass_depth: 1.5, stepover: 0.4, rpm: 18000.0, feed: 1000.0, plunge_feed: 300.0, power_pct: 0.0, passes: 0, air_assist: false }
+        Cutting {
+            material: String::new(),
+            machine: String::new(),
+            pass_depth: 1.5,
+            stepover: 0.4,
+            rpm: 18000.0,
+            feed: 1000.0,
+            plunge_feed: 300.0,
+            power_pct: 0.0,
+            passes: 0,
+            air_assist: false,
+        }
     }
 }
 
@@ -79,7 +90,16 @@ pub struct Geometry {
 
 impl Default for Geometry {
     fn default() -> Self {
-        Geometry { kind: ToolKind::EndMill, diameter: 6.35, angle_deg: 90.0, tip_diameter: 0.0, tip_radius: 0.0, corner_radius: 0.0, flutes: 2, flute_length: 0.0 }
+        Geometry {
+            kind: ToolKind::EndMill,
+            diameter: 6.35,
+            angle_deg: 90.0,
+            tip_diameter: 0.0,
+            tip_radius: 0.0,
+            corner_radius: 0.0,
+            flutes: 2,
+            flute_length: 0.0,
+        }
     }
 }
 
@@ -100,17 +120,12 @@ pub struct LibTool {
     pub units: Option<crate::setup::JobUnits>,
 }
 
-
 impl LibTool {
     /// The units its sizes and feeds are shown in: its own, else inches when its name says so.
     pub fn units(&self) -> crate::setup::JobUnits {
         self.units.unwrap_or_else(|| {
             let n = format!(" {} ", self.name.to_lowercase());
-            if n.contains(" in ") || n.contains('"') || n.contains("inch") {
-                crate::setup::JobUnits::In
-            } else {
-                crate::setup::JobUnits::Mm
-            }
+            if n.contains(" in ") || n.contains('"') || n.contains("inch") { crate::setup::JobUnits::In } else { crate::setup::JobUnits::Mm }
         })
     }
 
@@ -164,7 +179,6 @@ pub struct Group {
     pub name: String,
     pub tools: Vec<LibTool>,
 }
-
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(default)]
@@ -238,7 +252,10 @@ impl Library {
             if g.kind == ToolKind::Laser {
                 for c in &t.cutting {
                     if !(c.feed > 0.0 && c.power_pct > 0.0 && c.power_pct <= 100.0) {
-                        return Err(format!("{} ({}, {}): a laser needs a speed above 0 and a power above 0 and at most 100%", t.name, c.material, c.machine));
+                        return Err(format!(
+                            "{} ({}, {}): a laser needs a speed above 0 and a power above 0 and at most 100%",
+                            t.name, c.material, c.machine
+                        ));
                     }
                 }
                 continue;
@@ -359,7 +376,12 @@ pub fn starter() -> Library {
             })
             .collect()
     };
-    let mut lib = Library { version: VERSION, materials: MATERIALS.iter().map(|m| m.to_string()).collect(), machines: vec![MACHINE.to_string()], groups: Vec::new() };
+    let mut lib = Library {
+        version: VERSION,
+        materials: MATERIALS.iter().map(|m| m.to_string()).collect(),
+        machines: vec![MACHINE.to_string()],
+        groups: Vec::new(),
+    };
     let mut number = 0;
     let mut tool = |name: &str, g: Geometry, rows: Rows, notes: &str| {
         number += 1;
@@ -375,36 +397,105 @@ pub fn starter() -> Library {
     };
     let em = |d: f64, fl: f64| Geometry { kind: ToolKind::EndMill, diameter: d, flutes: 2, flute_length: fl, ..Geometry::default() };
     let groups = vec![
-        ("End Mills", vec![
-            tool("1/8 in end mill", em(3.175, 12.7), end_mill_18, "2-flute upcut"),
-            tool("1/4 in end mill", em(6.35, 25.4), end_mill_14, "2-flute upcut"),
-            tool("6 mm end mill", em(6.0, 22.0), end_mill_6mm, "2-flute upcut"),
-        ]),
-        ("Ball Nose", vec![
-            tool("1/8 in ball nose", Geometry { kind: ToolKind::BallNose, diameter: 3.175, flutes: 2, flute_length: 12.7, ..Geometry::default() }, ball_18, ""),
-            tool("1/4 in ball nose", Geometry { kind: ToolKind::BallNose, diameter: 6.35, flutes: 2, flute_length: 25.4, ..Geometry::default() }, ball_14, ""),
-            tool("1/4 in bull nose r1", Geometry { kind: ToolKind::BullNose, diameter: 6.35, corner_radius: 1.0, flutes: 2, flute_length: 19.0, ..Geometry::default() }, bull_14, "corner radius 1 mm"),
-        ]),
-        ("Tapered Ball Nose", vec![tool(
-            "1/16 in tapered ball nose",
-            Geometry { kind: ToolKind::TaperedBallNose, diameter: 6.35, angle_deg: 7.2, tip_radius: 0.79375, flutes: 2, flute_length: 25.4, ..Geometry::default() },
-            tapered,
-            "1/32 in tip radius, 3.6 degrees per side, 1/4 in shank",
-        )]),
-        ("V-Bits", vec![
-            tool("60 deg V-bit", Geometry { kind: ToolKind::VBit, diameter: 12.7, angle_deg: 60.0, flutes: 2, flute_length: 11.0, ..Geometry::default() }, v_bit, "1/2 in"),
-            tool("90 deg V-bit", Geometry { kind: ToolKind::VBit, diameter: 12.7, angle_deg: 90.0, flutes: 2, flute_length: 6.35, ..Geometry::default() }, v_bit, "1/2 in"),
-        ]),
-        ("Engraving", vec![tool(
-            "30 deg engraver 0.2 mm tip",
-            Geometry { kind: ToolKind::VBit, diameter: 3.175, angle_deg: 30.0, tip_diameter: 0.2, flutes: 1, flute_length: 5.5, ..Geometry::default() },
-            engraver,
-            "",
-        )]),
-        ("Drills", vec![
-            tool("3 mm drill", Geometry { kind: ToolKind::Drill, diameter: 3.0, angle_deg: 118.0, flutes: 2, flute_length: 30.0, ..Geometry::default() }, drill_3, ""),
-            tool("6 mm drill", Geometry { kind: ToolKind::Drill, diameter: 6.0, angle_deg: 118.0, flutes: 2, flute_length: 50.0, ..Geometry::default() }, drill_6, ""),
-        ]),
+        (
+            "End Mills",
+            vec![
+                tool("1/8 in end mill", em(3.175, 12.7), end_mill_18, "2-flute upcut"),
+                tool("1/4 in end mill", em(6.35, 25.4), end_mill_14, "2-flute upcut"),
+                tool("6 mm end mill", em(6.0, 22.0), end_mill_6mm, "2-flute upcut"),
+            ],
+        ),
+        (
+            "Ball Nose",
+            vec![
+                tool(
+                    "1/8 in ball nose",
+                    Geometry { kind: ToolKind::BallNose, diameter: 3.175, flutes: 2, flute_length: 12.7, ..Geometry::default() },
+                    ball_18,
+                    "",
+                ),
+                tool(
+                    "1/4 in ball nose",
+                    Geometry { kind: ToolKind::BallNose, diameter: 6.35, flutes: 2, flute_length: 25.4, ..Geometry::default() },
+                    ball_14,
+                    "",
+                ),
+                tool(
+                    "1/4 in bull nose r1",
+                    Geometry { kind: ToolKind::BullNose, diameter: 6.35, corner_radius: 1.0, flutes: 2, flute_length: 19.0, ..Geometry::default() },
+                    bull_14,
+                    "corner radius 1 mm",
+                ),
+            ],
+        ),
+        (
+            "Tapered Ball Nose",
+            vec![tool(
+                "1/16 in tapered ball nose",
+                Geometry {
+                    kind: ToolKind::TaperedBallNose,
+                    diameter: 6.35,
+                    angle_deg: 7.2,
+                    tip_radius: 0.79375,
+                    flutes: 2,
+                    flute_length: 25.4,
+                    ..Geometry::default()
+                },
+                tapered,
+                "1/32 in tip radius, 3.6 degrees per side, 1/4 in shank",
+            )],
+        ),
+        (
+            "V-Bits",
+            vec![
+                tool(
+                    "60 deg V-bit",
+                    Geometry { kind: ToolKind::VBit, diameter: 12.7, angle_deg: 60.0, flutes: 2, flute_length: 11.0, ..Geometry::default() },
+                    v_bit,
+                    "1/2 in",
+                ),
+                tool(
+                    "90 deg V-bit",
+                    Geometry { kind: ToolKind::VBit, diameter: 12.7, angle_deg: 90.0, flutes: 2, flute_length: 6.35, ..Geometry::default() },
+                    v_bit,
+                    "1/2 in",
+                ),
+            ],
+        ),
+        (
+            "Engraving",
+            vec![tool(
+                "30 deg engraver 0.2 mm tip",
+                Geometry {
+                    kind: ToolKind::VBit,
+                    diameter: 3.175,
+                    angle_deg: 30.0,
+                    tip_diameter: 0.2,
+                    flutes: 1,
+                    flute_length: 5.5,
+                    ..Geometry::default()
+                },
+                engraver,
+                "",
+            )],
+        ),
+        (
+            "Drills",
+            vec![
+                tool(
+                    "3 mm drill",
+                    Geometry { kind: ToolKind::Drill, diameter: 3.0, angle_deg: 118.0, flutes: 2, flute_length: 30.0, ..Geometry::default() },
+                    drill_3,
+                    "",
+                ),
+                tool(
+                    "6 mm drill",
+                    Geometry { kind: ToolKind::Drill, diameter: 6.0, angle_deg: 118.0, flutes: 2, flute_length: 50.0, ..Geometry::default() },
+                    drill_6,
+                    "",
+                ),
+            ],
+        ),
     ];
     for (name, tools) in groups {
         let mut g = Group { name: name.to_string(), tools: Vec::new() };
@@ -426,7 +517,15 @@ pub fn starter() -> Library {
         geometry: Geometry { kind: ToolKind::Laser, diameter: 0.1, flutes: 1, ..Geometry::default() },
         cutting: laser_rows
             .iter()
-            .map(|&(m, feed, passes)| Cutting { material: m.into(), machine: MACHINE.into(), feed, power_pct: 100.0, passes, air_assist: true, ..Cutting::default() })
+            .map(|&(m, feed, passes)| Cutting {
+                material: m.into(),
+                machine: MACHINE.into(),
+                feed,
+                power_pct: 100.0,
+                passes,
+                air_assist: true,
+                ..Cutting::default()
+            })
             .collect(),
         numbers: vec![Number { machine: MACHINE.to_string(), number: 90 }],
         units: Some(crate::setup::JobUnits::Mm),

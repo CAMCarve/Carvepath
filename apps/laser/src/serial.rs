@@ -10,11 +10,7 @@ pub struct Serial(Box<dyn SerialPort>);
 
 impl Serial {
     pub fn open(path: &str, baud: u32) -> Result<Serial, String> {
-        serialport::new(path, baud)
-            .timeout(Duration::from_millis(10))
-            .open()
-            .map(Serial)
-            .map_err(|e| format!("can't open {path}: {e}"))
+        serialport::new(path, baud).timeout(Duration::from_millis(10)).open().map(Serial).map_err(|e| format!("can't open {path}: {e}"))
     }
 }
 

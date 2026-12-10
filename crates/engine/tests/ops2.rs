@@ -15,10 +15,8 @@ fn seg_d(q: [f64; 2], a: [f64; 3], b: [f64; 3]) -> f64 {
 
 #[test]
 fn quick_engrave_follows_lines_at_depth() {
-    let paths = vec![
-        Path { points: vec![[0.0, 0.0], [10.0, 0.0], [10.0, 5.0]], closed: false },
-        Path { points: rect(20.0, 0.0, 30.0, 6.0), closed: true },
-    ];
+    let paths =
+        vec![Path { points: vec![[0.0, 0.0], [10.0, 0.0], [10.0, 5.0]], closed: false }, Path { points: rect(20.0, 0.0, 30.0, 6.0), closed: true }];
     let p = EngraveParams { depth: 0.4, ..EngraveParams::default() };
     let op = quick_engrave(&paths, &[], &p).unwrap();
     assert_eq!(op.passes.len(), 2);
@@ -58,11 +56,14 @@ fn quick_engrave_fill_covers_the_shape() {
 fn depth_at(op: &Operation, x: f64) -> f64 {
     // Deepest pass's z at x along a flute that runs along the x axis.
     let last = op.passes.last().unwrap();
-    last.moves.windows(2).find(|w| w[0].to[0] <= x + 1e-9 && w[1].to[0] >= x - 1e-9)
+    last.moves
+        .windows(2)
+        .find(|w| w[0].to[0] <= x + 1e-9 && w[1].to[0] >= x - 1e-9)
         .map(|w| {
             let t = if w[1].to[0] > w[0].to[0] { (x - w[0].to[0]) / (w[1].to[0] - w[0].to[0]) } else { 0.0 };
             w[0].to[2] + (w[1].to[2] - w[0].to[2]) * t
-        }).unwrap()
+        })
+        .unwrap()
 }
 
 #[test]
@@ -126,10 +127,16 @@ fn helix_turns_and_dir(moves: &[Move], c: [f64; 2]) -> (f64, f64, f64) {
         let a = dy.atan2(dx);
         if let Some(pa) = prev {
             let mut d = a - pa;
-            while d > std::f64::consts::PI { d -= std::f64::consts::TAU; }
-            while d < -std::f64::consts::PI { d += std::f64::consts::TAU; }
+            while d > std::f64::consts::PI {
+                d -= std::f64::consts::TAU;
+            }
+            while d < -std::f64::consts::PI {
+                d += std::f64::consts::TAU;
+            }
             if d.abs() > 1e-9 {
-                if z0.is_nan() { z0 = m.to[2]; }
+                if z0.is_nan() {
+                    z0 = m.to[2];
+                }
                 z1 = m.to[2];
             }
             total += d;
@@ -142,7 +149,13 @@ fn helix_turns_and_dir(moves: &[Move], c: [f64; 2]) -> (f64, f64, f64) {
 #[test]
 fn internal_right_hand_thread_climbs_counter_clockwise() {
     // M6 x 1 in a 6 mm hole with a 3 mm thread mill.
-    let p = ThreadParams { tool: Tool { kind: ToolKind::ThreadMill, diameter: 3.0, ..Tool::default() }, pitch: 1.0, length: 10.0, radial_passes: 2, ..ThreadParams::default() };
+    let p = ThreadParams {
+        tool: Tool { kind: ToolKind::ThreadMill, diameter: 3.0, ..Tool::default() },
+        pitch: 1.0,
+        length: 10.0,
+        radial_passes: 2,
+        ..ThreadParams::default()
+    };
     let op = thread_mill(&[([20.0, 10.0], 3.0)], &p).unwrap();
     assert_eq!(op.passes.len(), 2);
     let last = &op.passes[1].moves;
@@ -163,14 +176,22 @@ fn internal_right_hand_thread_climbs_counter_clockwise() {
 fn external_and_left_hand_threads() {
     let tool = Tool { kind: ToolKind::ThreadMill, diameter: 3.0, ..Tool::default() };
     // External RH on a 10 mm boss: top-down, clockwise, ending at 5 - 0.6134 + 1.5.
-    let ext = thread_mill(&[([0.0, 0.0], 5.0)], &ThreadParams { tool: tool.clone(), internal: false, pitch: 1.5, length: 6.0, radial_passes: 1, ..ThreadParams::default() }).unwrap();
+    let ext = thread_mill(
+        &[([0.0, 0.0], 5.0)],
+        &ThreadParams { tool: tool.clone(), internal: false, pitch: 1.5, length: 6.0, radial_passes: 1, ..ThreadParams::default() },
+    )
+    .unwrap();
     let (sweep, z0, z1) = helix_turns_and_dir(&ext.passes[0].moves, [0.0, 0.0]);
     assert!((sweep / std::f64::consts::TAU + 4.0).abs() < 1e-6, "4 turns CW, got {}", sweep / std::f64::consts::TAU);
     assert!(z0 > z1, "top down");
     let helix_r: Vec<f64> = ext.passes[0].moves.iter().filter(|m| m.to[2] < -0.01 && m.to[2] > -5.99).map(|m| m.to[0].hypot(m.to[1])).collect();
     assert!(helix_r.iter().all(|r| (r - (5.0 - 0.6134 * 1.5 + 1.5)).abs() < 1e-9));
     // Internal LH: rising, clockwise.
-    let lh = thread_mill(&[([0.0, 0.0], 4.0)], &ThreadParams { tool: tool.clone(), right_hand: false, length: 5.0, radial_passes: 1, ..ThreadParams::default() }).unwrap();
+    let lh = thread_mill(
+        &[([0.0, 0.0], 4.0)],
+        &ThreadParams { tool: tool.clone(), right_hand: false, length: 5.0, radial_passes: 1, ..ThreadParams::default() },
+    )
+    .unwrap();
     let (sweep, z0, z1) = helix_turns_and_dir(&lh.passes[0].moves, [0.0, 0.0]);
     assert!(sweep < 0.0 && z0 < z1);
     // A thread mill that doesn't fit is refused.
@@ -179,7 +200,13 @@ fn external_and_left_hand_threads() {
 
 #[test]
 fn thread_gcode_rises_one_pitch_per_turn() {
-    let p = ThreadParams { tool: Tool { kind: ToolKind::ThreadMill, diameter: 3.0, ..Tool::default() }, pitch: 1.25, length: 5.0, radial_passes: 1, ..ThreadParams::default() };
+    let p = ThreadParams {
+        tool: Tool { kind: ToolKind::ThreadMill, diameter: 3.0, ..Tool::default() },
+        pitch: 1.25,
+        length: 5.0,
+        radial_passes: 1,
+        ..ThreadParams::default()
+    };
     let op = thread_mill(&[([0.0, 0.0], 4.0)], &p).unwrap();
     let g = job_gcode(&[op], "thread", 5.0, None);
     assert!(g.contains("3 mm thread mill") && g.contains("M3 S"));

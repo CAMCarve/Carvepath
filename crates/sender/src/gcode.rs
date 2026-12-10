@@ -82,12 +82,7 @@ impl Default for Limits {
     fn default() -> Self {
         // The D1 Pro: S1000 is full power; 432 x 406 mm work area (verify against the manual);
         // rapids are a guess for the estimate only.
-        Limits {
-            s_max: 1000.0,
-            max_line: 79,
-            rapid: 6000.0,
-            area: [432.0, 406.0],
-        }
+        Limits { s_max: 1000.0, max_line: 79, rapid: 6000.0, area: [432.0, 406.0] }
     }
 }
 
@@ -170,8 +165,7 @@ fn words(line: &str) -> Option<Vec<(char, f64)>> {
         }
         i += 1;
         let start = i;
-        while i < b.len() && (b[i].is_ascii_digit() || b[i] == b'.' || b[i] == b'-' || b[i] == b'+')
-        {
+        while i < b.len() && (b[i].is_ascii_digit() || b[i] == b'.' || b[i] == b'-' || b[i] == b'+') {
             i += 1;
         }
         let v: f64 = line.get(start..i)?.parse().ok()?;
@@ -183,11 +177,7 @@ fn words(line: &str) -> Option<Vec<(char, f64)>> {
 fn fmt(v: f64) -> String {
     let s = format!("{v:.3}");
     let s = s.trim_end_matches('0').trim_end_matches('.');
-    if s == "-0" {
-        "0".to_string()
-    } else {
-        s.to_string()
-    }
+    if s == "-0" { "0".to_string() } else { s.to_string() }
 }
 
 /// The modal state that drawing and checking need.
@@ -207,15 +197,7 @@ struct State {
 /// Read a program for the laser.
 pub fn read(text: &str, limits: &Limits) -> Program {
     let mut p = Program::default();
-    let mut st = State {
-        pos: [0.0, 0.0],
-        absolute: true,
-        unit: 1.0,
-        motion: None,
-        laser: false,
-        s: 0.0,
-        feed: 0.0,
-    };
+    let mut st = State { pos: [0.0, 0.0], absolute: true, unit: 1.0, motion: None, laser: false, s: 0.0, feed: 0.0 };
     let mut z_moves = 0usize;
     let mut tool_changes = 0usize;
     let mut pauses = 0usize;
@@ -230,11 +212,7 @@ pub fn read(text: &str, limits: &Limits) -> Program {
         if p.material.is_none() {
             p.material = material_comment(raw);
         }
-        let mut line: String = strip_comments(raw)
-            .chars()
-            .filter(|c| !c.is_whitespace())
-            .collect::<String>()
-            .to_ascii_uppercase();
+        let mut line: String = strip_comments(raw).chars().filter(|c| !c.is_whitespace()).collect::<String>().to_ascii_uppercase();
         if line.contains(['?', '!', '~']) {
             // Real-time commands to GRBL: it would act on them the moment they arrive.
             realtime += 1;
@@ -334,12 +312,7 @@ pub fn read(text: &str, limits: &Limits) -> Program {
             limits.rapid
         };
         let add = |a: P2, b: P2, p: &mut Program| {
-            p.segments.push(Segment {
-                from: a,
-                to: b,
-                cut,
-                line: index,
-            });
+            p.segments.push(Segment { from: a, to: b, cut, line: index });
             grow(&mut p.bounds, a);
             grow(&mut p.bounds, b);
             if cut {
@@ -352,10 +325,7 @@ pub fn read(text: &str, limits: &Limits) -> Program {
                 let ccw = motion == 3;
                 let centre = match (i, j, r) {
                     (_, _, Some(r)) => radius_centre(from, to, r * st.unit, ccw),
-                    (i, j, None) => Some([
-                        from[0] + i.unwrap_or(0.0) * st.unit,
-                        from[1] + j.unwrap_or(0.0) * st.unit,
-                    ]),
+                    (i, j, None) => Some([from[0] + i.unwrap_or(0.0) * st.unit, from[1] + j.unwrap_or(0.0) * st.unit]),
                 };
                 match centre {
                     Some(c) => {
@@ -399,85 +369,37 @@ pub fn read(text: &str, limits: &Limits) -> Program {
         );
     }
     if tool_changes > 0 {
-        check(
-            Severity::Danger,
-            format!(
-                "It has {tool_changes} tool change{} (M6): a router program, not a laser one.",
-                plural(tool_changes)
-            ),
-        );
+        check(Severity::Danger, format!("It has {tool_changes} tool change{} (M6): a router program, not a laser one.", plural(tool_changes)));
     }
     if z_moves > 0 {
-        check(
-            Severity::Warning,
-            format!(
-                "{z_moves} line{} move Z; the D1 Pro has no Z axis, so focus is set by hand.",
-                plural(z_moves)
-            ),
-        );
+        check(Severity::Warning, format!("{z_moves} line{} move Z; the D1 Pro has no Z axis, so focus is set by hand.", plural(z_moves)));
     }
     if !p.segments.iter().any(|s| s.cut) && !p.segments.is_empty() {
-        check(
-            Severity::Warning,
-            "No move fires the laser (no M3 or M4 with an S above 0).".into(),
-        );
+        check(Severity::Warning, "No move fires the laser (no M3 or M4 with an S above 0).".into());
     }
     if no_feed {
-        check(
-            Severity::Warning,
-            "A cutting move has no feed rate (F) set before it.".into(),
-        );
+        check(Severity::Warning, "A cutting move has no feed rate (F) set before it.".into());
     }
     if pauses > 0 {
-        check(
-            Severity::Note,
-            format!(
-                "It pauses {pauses} time{} (M0/M1): press Resume to go on.",
-                plural(pauses)
-            ),
-        );
+        check(Severity::Note, format!("It pauses {pauses} time{} (M0/M1): press Resume to go on.", plural(pauses)));
     }
     if realtime > 0 {
         check(
             Severity::Warning,
-            format!(
-                "{realtime} line{} held ?, ! or ~ outside a comment; they were taken out, since GRBL acts on them at once.",
-                plural(realtime)
-            ),
+            format!("{realtime} line{} held ?, ! or ~ outside a comment; they were taken out, since GRBL acts on them at once.", plural(realtime)),
         );
     }
     if !long_lines.is_empty() {
-        check(
-            Severity::Danger,
-            format!(
-                "Line {} is longer than the controller's {} characters.",
-                list(&long_lines),
-                limits.max_line
-            ),
-        );
+        check(Severity::Danger, format!("Line {} is longer than the controller's {} characters.", list(&long_lines), limits.max_line));
     }
     if !unread.is_empty() {
-        check(
-            Severity::Warning,
-            format!(
-                "Line {} can't be read; it is sent as it is and the controller will likely refuse it.",
-                list(&unread)
-            ),
-        );
+        check(Severity::Warning, format!("Line {} can't be read; it is sent as it is and the controller will likely refuse it.", list(&unread)));
     }
     if other_planes {
-        check(
-            Severity::Note,
-            "It has arcs outside the XY plane (G18/G19); the drawing shows them as straight lines."
-                .into(),
-        );
+        check(Severity::Note, "It has arcs outside the XY plane (G18/G19); the drawing shows them as straight lines.".into());
     }
     if g92 {
-        check(
-            Severity::Note,
-            "It sets its own origin (G92): the drawing and bounds may not match the machine."
-                .into(),
-        );
+        check(Severity::Note, "It sets its own origin (G92): the drawing and bounds may not match the machine.".into());
     }
     if let Some(b) = p.frame_bounds()
         && limits.area[0] > 0.0
@@ -485,13 +407,7 @@ pub fn read(text: &str, limits: &Limits) -> Program {
     {
         check(
             Severity::Warning,
-            format!(
-                "It is {} x {} mm; the work area is {} x {} mm.",
-                fmt(b.width()),
-                fmt(b.height()),
-                fmt(limits.area[0]),
-                fmt(limits.area[1])
-            ),
+            format!("It is {} x {} mm; the work area is {} x {} mm.", fmt(b.width()), fmt(b.height()), fmt(limits.area[0]), fmt(limits.area[1])),
         );
     }
     p.checks = checks;
@@ -581,11 +497,7 @@ fn arc_extremes(a: P2, b: P2, c: P2, ccw: bool) -> Vec<P2> {
 pub fn frame_lines(b: &Bounds, feed: f64, power_s: f64) -> Vec<String> {
     let (x0, y0, x1, y1) = (fmt(b.min[0]), fmt(b.min[1]), fmt(b.max[0]), fmt(b.max[1]));
     let f = fmt(feed.max(1.0));
-    let mut v = vec![
-        "G21G90".to_string(),
-        "M5S0".to_string(),
-        format!("G0X{x0}Y{y0}"),
-    ];
+    let mut v = vec!["G21G90".to_string(), "M5S0".to_string(), format!("G0X{x0}Y{y0}")];
     if power_s > 0.0 {
         // Constant power, so a slow corner doesn't dim it.
         v.push(format!("M3S{}", fmt(power_s)));
@@ -634,10 +546,7 @@ mod tests {
 
     #[test]
     fn comments_spaces_and_blank_lines_go() {
-        let p = read(
-            "( LASER program )\n%\ng21 g90 ; mm\n\nM4 S0\nG1 X10 Y0 S500 F1200 (edge)\n",
-            &Limits::default(),
-        );
+        let p = read("( LASER program )\n%\ng21 g90 ; mm\n\nM4 S0\nG1 X10 Y0 S500 F1200 (edge)\n", &Limits::default());
         assert_eq!(p.lines, vec!["G21G90", "M4S0", "G1X10Y0S500F1200"]);
         assert_eq!(p.file_lines, vec![3, 5, 6]);
     }
@@ -656,10 +565,7 @@ mod tests {
 
     #[test]
     fn a_square_cut_has_its_bounds_and_no_checks() {
-        let p = read(
-            "G21G90\nM4S0\nG0X5Y5\nG1X35Y5S600F1500\nG1X35Y35\nG1X5Y35\nG1X5Y5\nM5\n",
-            &Limits::default(),
-        );
+        let p = read("G21G90\nM4S0\nG0X5Y5\nG1X35Y5S600F1500\nG1X35Y35\nG1X5Y35\nG1X5Y5\nM5\n", &Limits::default());
         let b = p.cut_bounds.unwrap_or(Bounds::at([0.0, 0.0]));
         assert_eq!((b.min, b.max), ([5.0, 5.0], [35.0, 35.0]));
         // The travel from 0,0 counts in the bounds of every move but not the cut's.
@@ -672,10 +578,7 @@ mod tests {
 
     #[test]
     fn a_router_program_is_a_danger() {
-        let p = read(
-            "G21G90G17\nG0Z5\nT1M6\nM3S18000\nG1Z-1F300\nG1X10F1000\nM5\nM30\n",
-            &Limits::default(),
-        );
+        let p = read("G21G90G17\nG0Z5\nT1M6\nM3S18000\nG1Z-1F300\nG1X10F1000\nM5\nM30\n", &Limits::default());
         assert!(p.needs_confirmation());
         assert!(p.checks.iter().any(|c| c.text.contains("S18000")));
         assert!(p.checks.iter().any(|c| c.text.contains("tool change")));
@@ -691,10 +594,7 @@ mod tests {
 
     #[test]
     fn relative_moves_add_up() {
-        let p = read(
-            "G91\nM4S100F600\nG1X10\nG1Y10\nG1X-10\n",
-            &Limits::default(),
-        );
+        let p = read("G91\nM4S100F600\nG1X10\nG1Y10\nG1X-10\n", &Limits::default());
         let b = p.cut_bounds.unwrap_or(Bounds::at([0.0, 0.0]));
         assert_eq!((b.min, b.max), ([0.0, 0.0], [10.0, 10.0]));
     }
@@ -704,13 +604,7 @@ mod tests {
         // A 10 mm radius circle round 20,20, starting at its right.
         let p = read("M4S300F900\nG0X30Y20\nG2X30Y20I-10J0\n", &Limits::default());
         let b = p.cut_bounds.unwrap_or(Bounds::at([0.0, 0.0]));
-        assert!(
-            close(b.min[0], 10.0)
-                && close(b.max[0], 30.0)
-                && close(b.min[1], 10.0)
-                && close(b.max[1], 30.0),
-            "{b:?}"
-        );
+        assert!(close(b.min[0], 10.0) && close(b.max[0], 30.0) && close(b.min[1], 10.0) && close(b.max[1], 30.0), "{b:?}");
     }
 
     #[test]
@@ -719,13 +613,7 @@ mod tests {
         // beyond its ends, and bulging out past the chord.
         let p = read("M4S300F900\nG0X10Y0\nG3X0Y10I-10J0\n", &Limits::default());
         let b = p.cut_bounds.unwrap_or(Bounds::at([0.0, 0.0]));
-        assert!(
-            close(b.min[0], 0.0)
-                && close(b.max[0], 10.0)
-                && close(b.min[1], 0.0)
-                && close(b.max[1], 10.0),
-            "{b:?}"
-        );
+        assert!(close(b.min[0], 0.0) && close(b.max[0], 10.0) && close(b.min[1], 0.0) && close(b.max[1], 10.0), "{b:?}");
         // Clockwise the other way: three quarters, out to -10 on both axes.
         let p = read("M4S300F900\nG0X10Y0\nG2X0Y10I-10J0\n", &Limits::default());
         let b = p.cut_bounds.unwrap_or(Bounds::at([0.0, 0.0]));
@@ -762,24 +650,9 @@ mod tests {
 
     #[test]
     fn a_frame_goes_round_and_ends_off() {
-        let b = Bounds {
-            min: [5.0, 5.0],
-            max: [35.0, 25.5],
-        };
+        let b = Bounds { min: [5.0, 5.0], max: [35.0, 25.5] };
         let v = frame_lines(&b, 3000.0, 0.0);
-        assert_eq!(
-            v,
-            vec![
-                "G21G90",
-                "M5S0",
-                "G0X5Y5",
-                "G1X35Y5F3000",
-                "G1X35Y25.5",
-                "G1X5Y25.5",
-                "G1X5Y5",
-                "M5S0"
-            ]
-        );
+        assert_eq!(v, vec!["G21G90", "M5S0", "G0X5Y5", "G1X35Y5F3000", "G1X35Y25.5", "G1X5Y25.5", "G1X5Y5", "M5S0"]);
         let lit = frame_lines(&b, 3000.0, 10.0);
         assert!(lit.contains(&"M3S10".to_string()));
         // Framed with the laser off, it draws nothing.

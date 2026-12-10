@@ -6,22 +6,22 @@
 
 wit_bindgen::generate!({ world: "carvepath", path: "../../wit" });
 
+use carvepath_engine::image::{self as img, Gray, ImagePlace};
+use carvepath_engine::job::{self, Job, Kind, METADATA_KEY, Plane, ToolpathDef, compute, compute_relief};
+use carvepath_engine::ops::Operation;
+use carvepath_engine::relief;
+use carvepath_engine::{parse_sketch, setup};
 use craft::plugin::commands;
 use craft::plugin::types::{CommandFailure, FieldFailure, PluginError};
-use serde_json::{json, Map, Value};
+use form::{Source, Toolpath, flag, text, word};
+use serde_json::{Map, Value, json};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use carvepath_engine::job::{self, compute, compute_relief, Job, Kind, Plane, ToolpathDef, METADATA_KEY};
-use carvepath_engine::relief;
-use carvepath_engine::image::{self as img, Gray, ImagePlace};
-use carvepath_engine::ops::Operation;
-use carvepath_engine::{parse_sketch, setup};
-use form::{flag, text, word, Source, Toolpath};
 
 mod form;
 mod panel;
-mod toolpaths_panel;
 mod tooldb;
+mod toolpaths_panel;
 mod units_table;
 
 struct Plugin;
@@ -84,9 +84,8 @@ fn run_text(cmd: &str, params: &Value) -> Result<String, PluginError> {
 
 fn run(cmd: &str, params: Value) -> Result<Value, PluginError> {
     let reply = run_text(cmd, &params)?;
-    serde_json::from_str(&reply).map_err(|e| {
-        PluginError::CommandFailed(CommandFailure { command: cmd.into(), reason: format!("reply is not JSON: {e}") })
-    })
+    serde_json::from_str(&reply)
+        .map_err(|e| PluginError::CommandFailed(CommandFailure { command: cmd.into(), reason: format!("reply is not JSON: {e}") }))
 }
 
 /// The design (`document.inspect`, without timeline or bodies) as text.
@@ -104,9 +103,10 @@ fn doc() -> Result<Rc<Value>, PluginError> {
     if let Some(d) = DOC.with_borrow(Clone::clone) {
         return Ok(d);
     }
-    let d: Rc<Value> = Rc::new(serde_json::from_str(&doc_text()?).map_err(|e| {
-        PluginError::CommandFailed(CommandFailure { command: "document.inspect".into(), reason: format!("reply is not JSON: {e}") })
-    })?);
+    let d: Rc<Value> =
+        Rc::new(serde_json::from_str(&doc_text()?).map_err(|e| {
+            PluginError::CommandFailed(CommandFailure { command: "document.inspect".into(), reason: format!("reply is not JSON: {e}") })
+        })?);
     DOC.set(Some(d.clone()));
     Ok(d)
 }
@@ -266,15 +266,19 @@ fn delete_preview(name: &str) -> Result<(), PluginError> {
 }
 
 fn summary(ops: &[Operation]) -> Value {
-    json!(ops.iter().map(|o| json!({
-        "operation": o.name,
-        "tool": o.tool.name(),
-        "chip_load_mm": o.tool.chip_load().map(|c| (c * 10000.0).round() / 10000.0),
-        "warning": Some(setup::check_tools(std::slice::from_ref(o)).join("; ")).filter(|w| !w.is_empty()),
-        "passes": o.passes.len(),
-        "deepest_mm": (o.deepest() * 1000.0).round() / 1000.0,
-        "cut_length_mm": (o.cut_length() * 10.0).round() / 10.0,
-    })).collect::<Vec<_>>())
+    json!(
+        ops.iter()
+            .map(|o| json!({
+                "operation": o.name,
+                "tool": o.tool.name(),
+                "chip_load_mm": o.tool.chip_load().map(|c| (c * 10000.0).round() / 10000.0),
+                "warning": Some(setup::check_tools(std::slice::from_ref(o)).join("; ")).filter(|w| !w.is_empty()),
+                "passes": o.passes.len(),
+                "deepest_mm": (o.deepest() * 1000.0).round() / 1000.0,
+                "cut_length_mm": (o.cut_length() * 10.0).round() / 10.0,
+            }))
+            .collect::<Vec<_>>()
+    )
 }
 
 /// The design's toolpaths for a reply, each with what it is made from under `source`.
@@ -309,7 +313,10 @@ fn kind_for(t: &Toolpath, p: &Value) -> Result<Kind, PluginError> {
 /// A new toolpath's definition: named as the form says, else afresh.
 fn new_def(job: &Job, kind: Kind, p: &Value, sketch: String, profiles: Vec<usize>, curves: Vec<String>, form: &Value) -> ToolpathDef {
     // A leading "#" is left off: the Toolpaths panel's Total row is "#total".
-    let name = text(p, "name").map(|n| n.trim_start_matches('#').trim().to_string()).filter(|n| !n.is_empty()).unwrap_or_else(|| job.fresh_name(kind.label()));
+    let name = text(p, "name")
+        .map(|n| n.trim_start_matches('#').trim().to_string())
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| job.fresh_name(kind.label()));
     // The form, named as saved, so reopening it replaces this toolpath.
     let mut form = form.clone();
     form["params"]["name"] = json!(name);
@@ -320,7 +327,13 @@ fn new_def(job: &Job, kind: Kind, p: &Value, sketch: String, profiles: Vec<usize
 /// in one write, then draw it (`shown`, in `plane`'s coordinates) or delete an earlier drawing.
 /// Save a toolpath, with how long its `ops` take as a file of their own, and draw it (`shown`)
 /// or remove its drawing.
-fn store(job: &mut Job, def: ToolpathDef, ops: &[Operation], mut values: Map<String, Value>, shown: Option<(Vec<Operation>, Plane)>) -> Result<Value, PluginError> {
+fn store(
+    job: &mut Job,
+    def: ToolpathDef,
+    ops: &[Operation],
+    mut values: Map<String, Value>,
+    shown: Option<(Vec<Operation>, Plane)>,
+) -> Result<Value, PluginError> {
     let name = def.name.clone();
     job.upsert(def);
     let st = read_setup()?;
@@ -372,7 +385,9 @@ fn read_image(place: &ImagePlace, job: &Job, replacing: &str) -> Result<(Gray, M
         return Ok((g, Map::new()));
     }
     let bytes = craft::plugin::files::read_file("images", place.image.trim()).map_err(|e| match e {
-        PluginError::LimitExceeded(m) => bad("image", format!("{}: too big to read ({m}); a plugin reads files up to about 1 MiB: save it smaller (or as JPEG)", place.image)),
+        PluginError::LimitExceeded(m) => {
+            bad("image", format!("{}: too big to read ({m}); a plugin reads files up to about 1 MiB: save it smaller (or as JPEG)", place.image))
+        }
         other => other,
     })?;
     let g = Gray::decode(&bytes).map_err(|e| bad("image", format!("{}: {}", place.image, e.0)))?;
@@ -403,10 +418,10 @@ fn save_image_toolpath(t: &Toolpath, p: &Value, form: &Value) -> Result<Value, P
         Kind::Roughing3d(r) => r.image.as_ref(),
         Kind::Finishing3d(f) => f.image.as_ref(),
         _ => None,
+    } && record_model_thickness(&mut st, img.depth)
+    {
+        values.extend(setup_values(&st));
     }
-        && record_model_thickness(&mut st, img.depth) {
-            values.extend(setup_values(&st));
-        }
     let placed = job::with_model_gap(&def, &st);
     let ops = job::compute_image(&placed, &g).map_err(|e| bad("settings", e.to_string()))?;
     let shown = if flag(p, "preview", true) {
@@ -756,7 +771,13 @@ impl exports::craft::plugin::ui_provider::Guest for Plugin {
 fn job_material(s: &setup::Setup, typed: &str) -> Result<String, PluginError> {
     let Some((name, materials)) = tooldb::design_materials(s) else { return Ok(typed.to_string()) };
     materials.iter().find(|m| m.eq_ignore_ascii_case(typed)).cloned().ok_or_else(|| {
-        bad("material", format!("{typed} isn't a material of the Tool Database {name} ({}): pick one of those, or add it in the Tool Database panel's Material", materials.join(", ")))
+        bad(
+            "material",
+            format!(
+                "{typed} isn't a material of the Tool Database {name} ({}): pick one of those, or add it in the Tool Database panel's Material",
+                materials.join(", ")
+            ),
+        )
     })
 }
 
@@ -814,8 +835,12 @@ fn job_setup_fields(s: &setup::Setup, values: &Value) -> Value {
 fn dialect_hint(d: setup::Dialect) -> &'static str {
     match d {
         setup::Dialect::Grbl => "What Carvepath has always written; tested on a Buildbotics controller",
-        setup::Dialect::Mach => "T.. M6 is followed by G43 H... Waits are written as G4 P in seconds, so set Mach's or UCCNC's General Config to read dwells in seconds",
-        setup::Dialect::Masso => "With T.. M6, Masso measures each tool. Waits are written as G4 P in milliseconds, converted from the seconds you type",
+        setup::Dialect::Mach => {
+            "T.. M6 is followed by G43 H... Waits are written as G4 P in seconds, so set Mach's or UCCNC's General Config to read dwells in seconds"
+        }
+        setup::Dialect::Masso => {
+            "With T.. M6, Masso measures each tool. Waits are written as G4 P in milliseconds, converted from the seconds you type"
+        }
         setup::Dialect::LinuxCnc => "T.. M6 is followed by G43 H.., the tool table's length",
         setup::Dialect::Marlin => "No tool changer (M6): tool changes pause. Arcs need ARC_SUPPORT, and M3 the spindle feature",
     }
@@ -838,7 +863,10 @@ fn machine_setup_fields(s: &setup::Setup, values: &Value) -> Value {
     let dialect = values.get("post").and_then(|v| serde_json::from_value::<setup::Dialect>(v.clone()).ok()).unwrap_or(m.dialect);
     o["post"] = json!({ "default": word(m.dialect), "hint": dialect_hint(dialect) });
     // The wait is typed in seconds whatever the controller: show how it will be written.
-    let wait = values.get("spindle_delay_s").and_then(|v| v.as_f64().or_else(|| v.as_str().and_then(|t| t.trim().parse().ok()))).unwrap_or(m.spindle_delay_s);
+    let wait = values
+        .get("spindle_delay_s")
+        .and_then(|v| v.as_f64().or_else(|| v.as_str().and_then(|t| t.trim().parse().ok())))
+        .unwrap_or(m.spindle_delay_s);
     let unit = if dialect.syntax().dwell == setup::Dwell::PMillis { "milliseconds" } else { "seconds" };
     o["spindle_delay_s"]["hint"] = json!(format!("Written as {} ({unit}, for {})", dialect.syntax().dwell_code(wait, 1), dialect.name()));
     if !dialect.syntax().m6 {
@@ -933,11 +961,8 @@ fn may_be_nested(entry: &str, p: &Value) -> bool {
 impl exports::craft::plugin::entry::Guest for Plugin {
     fn execute(entry: String, params: String) -> Result<String, PluginError> {
         begin_run();
-        let p: Value = if params.trim().is_empty() {
-            json!({})
-        } else {
-            serde_json::from_str(&params).map_err(|e| bad("params", format!("not JSON: {e}")))?
-        };
+        let p: Value =
+            if params.trim().is_empty() { json!({}) } else { serde_json::from_str(&params).map_err(|e| bad("params", format!("not JSON: {e}")))? };
         if !p.is_object() {
             return Err(bad("params", "must be a JSON object"));
         }
@@ -978,7 +1003,10 @@ impl exports::craft::plugin::entry::Guest for Plugin {
         // The Tool Database panel shows the design's own database, and only once one is loaded
         // for it: other commands bring it up to date, or hide it. (It starts hidden, declared
         // `initially_visible: false`, but stays open when the user moves to a design without one.)
-        let tool_db = matches!(entry.as_str(), "tool-database" | tooldb::LOAD_FORM | tooldb::EDIT_FORM | "tool-new" | "tool-copy" | "tool-delete" | "tool-edit");
+        let tool_db = matches!(
+            entry.as_str(),
+            "tool-database" | tooldb::LOAD_FORM | tooldb::EDIT_FORM | "tool-new" | "tool-copy" | "tool-delete" | "tool-edit"
+        );
         if !tool_db && sync_tools && !in_preview() {
             tooldb::sync_panel_quietly();
         }

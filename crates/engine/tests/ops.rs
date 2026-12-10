@@ -1,5 +1,5 @@
 use carvepath_engine::ops::*;
-use carvepath_engine::{parse_sketch, sketch_circles, sketch_regions, Params, Region};
+use carvepath_engine::{Params, Region, parse_sketch, sketch_circles, sketch_regions};
 
 fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> Vec<[f64; 2]> {
     vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
@@ -71,15 +71,27 @@ fn profile_outside_of_a_plate_with_a_hole_cuts_into_the_hole() {
 
 #[test]
 fn profile_tabs_hold_the_part() {
-    let p = ProfileParams { tool: end_mill(3.0), depth: 6.0, tabs: 4, tab_length: 5.0, tab_thickness: 2.0, ramp_angle_deg: 0.0, ..ProfileParams::default() };
+    let p = ProfileParams {
+        tool: end_mill(3.0),
+        depth: 6.0,
+        tabs: 4,
+        tab_length: 5.0,
+        tab_thickness: 2.0,
+        ramp_angle_deg: 0.0,
+        ..ProfileParams::default()
+    };
     let op = profile(&rect_region(), &p).unwrap();
     let last = &op.passes[2];
     let low: Vec<_> = last.moves.iter().filter(|m| (m.to[2] + 6.0).abs() < 1e-9).collect();
     let tab: Vec<_> = last.moves.iter().filter(|m| (m.to[2] + 4.0).abs() < 1e-9).collect();
     assert!(!low.is_empty() && !tab.is_empty(), "final pass dips to -6 and lifts to -4 over tabs");
     // Total lifted length = 4 tabs x (5 mm tab + 3 mm tool).
-    let lifted: f64 = last.moves.windows(2).filter(|w| (w[0].to[2] + 4.0).abs() < 1e-9 && (w[1].to[2] + 4.0).abs() < 1e-9)
-        .map(|w| (w[1].to[0] - w[0].to[0]).hypot(w[1].to[1] - w[0].to[1])).sum();
+    let lifted: f64 = last
+        .moves
+        .windows(2)
+        .filter(|w| (w[0].to[2] + 4.0).abs() < 1e-9 && (w[1].to[2] + 4.0).abs() < 1e-9)
+        .map(|w| (w[1].to[0] - w[0].to[0]).hypot(w[1].to[1] - w[0].to[1]))
+        .sum();
     assert!((lifted - 32.0).abs() < 0.05, "lifted {lifted:.3} mm, want 32");
     // Earlier passes (above the tab top) are not touched.
     assert!(op.passes[0].moves.iter().all(|m| (m.to[2] + 2.0).abs() < 1e-9));
@@ -87,8 +99,11 @@ fn profile_tabs_hold_the_part() {
 
 /// Length of a pass's moves that stay at height `z`.
 fn length_at(ps: &Pass, z: f64) -> f64 {
-    ps.moves.windows(2).filter(|w| (w[0].to[2] - z).abs() < 1e-9 && (w[1].to[2] - z).abs() < 1e-9)
-        .map(|w| (w[1].to[0] - w[0].to[0]).hypot(w[1].to[1] - w[0].to[1])).sum()
+    ps.moves
+        .windows(2)
+        .filter(|w| (w[0].to[2] - z).abs() < 1e-9 && (w[1].to[2] - z).abs() < 1e-9)
+        .map(|w| (w[1].to[0] - w[0].to[0]).hypot(w[1].to[1] - w[0].to[1]))
+        .sum()
 }
 
 #[test]
@@ -101,7 +116,15 @@ fn profile_shapes_too_short_for_their_tabs_get_as_many_as_fit_and_a_warning() {
         Region { outer: rect(60.0, 0.0, 70.0, 10.0), holes: vec![] },
         Region { outer: rect(80.0, 0.0, 81.0, 1.0), holes: vec![] },
     ];
-    let p = ProfileParams { tool: end_mill(3.0), depth: 6.0, tabs: 4, tab_length: 12.0, tab_thickness: 2.0, ramp_angle_deg: 0.0, ..ProfileParams::default() };
+    let p = ProfileParams {
+        tool: end_mill(3.0),
+        depth: 6.0,
+        tabs: 4,
+        tab_length: 12.0,
+        tab_thickness: 2.0,
+        ramp_angle_deg: 0.0,
+        ..ProfileParams::default()
+    };
     let op = profile(&regions, &p).unwrap();
     let lifted = |i: usize| length_at(&op.passes[i], -4.0);
     assert!((lifted(2) - 4.0 * 15.0).abs() < 0.05, "the plate keeps its 4: {:.2}", lifted(2));
@@ -122,7 +145,15 @@ fn profile_shapes_too_short_for_their_tabs_get_as_many_as_fit_and_a_warning() {
 fn profile_tabs_by_spacing_follow_each_shapes_size() {
     // The plate's cut is 129.4 mm round: a tab every 30 mm gives 4 (129.4 / 30 = 4.3).
     let tabs = |spacing: f64| {
-        let p = ProfileParams { tool: end_mill(3.0), depth: 6.0, tab_spacing: spacing, tab_length: 5.0, tab_thickness: 2.0, ramp_angle_deg: 0.0, ..ProfileParams::default() };
+        let p = ProfileParams {
+            tool: end_mill(3.0),
+            depth: 6.0,
+            tab_spacing: spacing,
+            tab_length: 5.0,
+            tab_thickness: 2.0,
+            ramp_angle_deg: 0.0,
+            ..ProfileParams::default()
+        };
         let op = profile(&rect_region(), &p).unwrap();
         assert!(op.warnings.is_empty(), "{:?}", op.warnings);
         length_at(&op.passes[2], -4.0) / 8.0
@@ -132,17 +163,38 @@ fn profile_tabs_by_spacing_follow_each_shapes_size() {
     // However far apart, every shape gets one.
     assert!((tabs(1000.0) - 1.0).abs() < 0.01);
     // The count is ignored when spaced.
-    let p = ProfileParams { tool: end_mill(3.0), tabs: 7, tab_spacing: 30.0, tab_length: 5.0, tab_thickness: 2.0, ramp_angle_deg: 0.0, ..ProfileParams::default() };
+    let p = ProfileParams {
+        tool: end_mill(3.0),
+        tabs: 7,
+        tab_spacing: 30.0,
+        tab_length: 5.0,
+        tab_thickness: 2.0,
+        ramp_angle_deg: 0.0,
+        ..ProfileParams::default()
+    };
     assert!((length_at(&profile(&rect_region(), &p).unwrap().passes[2], -4.0) - 32.0).abs() < 0.05);
 }
 
 #[test]
 fn profile_ramped_tabs_ride_over_without_stopping() {
     let tool = end_mill(3.0);
-    let flat = ProfileParams { tool: tool.clone(), depth: 6.0, tabs: 4, tab_length: 5.0, tab_thickness: 2.0, ramp_angle_deg: 0.0, ..ProfileParams::default() };
+    let flat = ProfileParams {
+        tool: tool.clone(),
+        depth: 6.0,
+        tabs: 4,
+        tab_length: 5.0,
+        tab_thickness: 2.0,
+        ramp_angle_deg: 0.0,
+        ..ProfileParams::default()
+    };
     let ramped = ProfileParams { tab_shape: TabShape::Ramped, ..flat.clone() };
     let (f, r) = (profile(&rect_region(), &flat).unwrap(), profile(&rect_region(), &ramped).unwrap());
-    let vertical = |ps: &Pass| ps.moves.windows(2).filter(|w| (w[0].to[0] - w[1].to[0]).hypot(w[0].to[1] - w[1].to[1]) < 1e-9 && (w[0].to[2] - w[1].to[2]).abs() > 1e-9).count();
+    let vertical = |ps: &Pass| {
+        ps.moves
+            .windows(2)
+            .filter(|w| (w[0].to[0] - w[1].to[0]).hypot(w[0].to[1] - w[1].to[1]) < 1e-9 && (w[0].to[2] - w[1].to[2]).abs() > 1e-9)
+            .count()
+    };
     assert_eq!(vertical(&f.passes[2]), 8, "flat tabs: up and down at each of 4 tabs");
     assert_eq!(vertical(&r.passes[2]), 0, "ramped tabs: no stop to move in Z");
     // The tab's full height is as long as a flat tab's.
@@ -168,7 +220,17 @@ fn profile_ramped_tabs_ride_over_without_stopping() {
 
 #[test]
 fn profile_ramped_tabs_with_a_ramped_entry_and_a_final_pass() {
-    let p = ProfileParams { tool: end_mill(3.0), depth: 6.0, tabs: 3, tab_shape: TabShape::Ramped, tab_length: 5.0, tab_thickness: 2.0, ramp_angle_deg: 3.0, final_pass: 0.3, ..ProfileParams::default() };
+    let p = ProfileParams {
+        tool: end_mill(3.0),
+        depth: 6.0,
+        tabs: 3,
+        tab_shape: TabShape::Ramped,
+        tab_length: 5.0,
+        tab_thickness: 2.0,
+        ramp_angle_deg: 3.0,
+        final_pass: 0.3,
+        ..ProfileParams::default()
+    };
     let op = profile(&rect_region(), &p).unwrap();
     assert!(op.warnings.is_empty(), "{:?}", op.warnings);
     for ps in &op.passes[2..] {
@@ -177,8 +239,12 @@ fn profile_ramped_tabs_with_a_ramped_entry_and_a_final_pass() {
         assert!(length_at(ps, -4.0) > 3.0 * 8.0 - 0.1, "{:.3}", length_at(ps, -4.0));
     }
     let last = op.passes.last().unwrap();
-    assert!(last.moves.windows(2).all(|w| (w[0].to[0] - w[1].to[0]).hypot(w[0].to[1] - w[1].to[1]) > 1e-9 || (w[0].to[2] - w[1].to[2]).abs() < 1e-9 || w[0].to[2] > -4.0 - 1e-9),
-        "the final pass only moves straight down on its way in");
+    assert!(
+        last.moves.windows(2).all(|w| (w[0].to[0] - w[1].to[0]).hypot(w[0].to[1] - w[1].to[1]) > 1e-9
+            || (w[0].to[2] - w[1].to[2]).abs() < 1e-9
+            || w[0].to[2] > -4.0 - 1e-9),
+        "the final pass only moves straight down on its way in"
+    );
 }
 
 /// The stretches of a pass held up over tabs (above `floor`), each as its points.
@@ -208,8 +274,18 @@ fn profile_tabs_keep_off_corners_when_asked() {
             || ((near(q[1], -1.5) || near(q[1], 21.5)) && (-1e-3..=40.001).contains(&q[0]))
     };
     for shape in [TabShape::Flat, TabShape::Ramped] {
-        let p = ProfileParams { tool: end_mill(3.0), depth: 6.0, tabs: 5, tab_length: 3.0, tab_thickness: 1.0, tab_shape: shape, ramp_angle_deg: 0.0, ..ProfileParams::default() };
-        let last = |avoid: bool| profile(&rect_region(), &ProfileParams { tab_avoid_corners: avoid, ..p.clone() }).unwrap().passes.last().unwrap().clone();
+        let p = ProfileParams {
+            tool: end_mill(3.0),
+            depth: 6.0,
+            tabs: 5,
+            tab_length: 3.0,
+            tab_thickness: 1.0,
+            tab_shape: shape,
+            ramp_angle_deg: 0.0,
+            ..ProfileParams::default()
+        };
+        let last =
+            |avoid: bool| profile(&rect_region(), &ProfileParams { tab_avoid_corners: avoid, ..p.clone() }).unwrap().passes.last().unwrap().clone();
         let (before, after) = (tab_runs(&last(false), -6.0), tab_runs(&last(true), -6.0));
         assert_eq!(before.len(), 5, "{shape:?}");
         assert_eq!(after.len(), 5, "{shape:?}: every tab is kept");
@@ -223,8 +299,21 @@ fn profile_tabs_keep_off_corners_when_asked() {
 #[test]
 fn profile_tabs_stay_put_where_there_is_no_straight_stretch() {
     // A circle is curved all round: its tabs stay evenly spaced.
-    let circle: Vec<[f64; 2]> = (0..360).map(|k| { let a = (k as f64).to_radians(); [25.0 * a.cos(), 25.0 * a.sin()] }).collect();
-    let p = ProfileParams { tool: end_mill(3.0), depth: 6.0, tabs: 4, tab_length: 5.0, tab_thickness: 2.0, ramp_angle_deg: 0.0, ..ProfileParams::default() };
+    let circle: Vec<[f64; 2]> = (0..360)
+        .map(|k| {
+            let a = (k as f64).to_radians();
+            [25.0 * a.cos(), 25.0 * a.sin()]
+        })
+        .collect();
+    let p = ProfileParams {
+        tool: end_mill(3.0),
+        depth: 6.0,
+        tabs: 4,
+        tab_length: 5.0,
+        tab_thickness: 2.0,
+        ramp_angle_deg: 0.0,
+        ..ProfileParams::default()
+    };
     let region = vec![Region { outer: circle, holes: vec![] }];
     let a = profile(&region, &p).unwrap();
     let b = profile(&region, &ProfileParams { tab_avoid_corners: true, ..p.clone() }).unwrap();
@@ -235,7 +324,17 @@ fn profile_tabs_stay_put_where_there_is_no_straight_stretch() {
 fn profile_tabs_off_corners_on_a_big_sheet_part() {
     // A 1200 x 600 mm part with tabs every 150 mm: placing them stays quick, and they all fit.
     let regions = vec![Region { outer: rect(0.0, 0.0, 1200.0, 600.0), holes: vec![] }];
-    let p = ProfileParams { tool: end_mill(6.35), depth: 18.0, tab_spacing: 150.0, tab_avoid_corners: true, tab_shape: TabShape::Ramped, tab_length: 8.0, tab_thickness: 3.0, ramp_angle_deg: 0.0, ..ProfileParams::default() };
+    let p = ProfileParams {
+        tool: end_mill(6.35),
+        depth: 18.0,
+        tab_spacing: 150.0,
+        tab_avoid_corners: true,
+        tab_shape: TabShape::Ramped,
+        tab_length: 8.0,
+        tab_thickness: 3.0,
+        ramp_angle_deg: 0.0,
+        ..ProfileParams::default()
+    };
     let started = std::time::Instant::now();
     let op = profile(&regions, &p).unwrap();
     assert!(started.elapsed().as_secs_f64() < 2.0, "{:?}", started.elapsed());
@@ -262,7 +361,16 @@ fn profile_final_pass_leaves_a_skin_then_takes_it_off_at_full_depth() {
 
 #[test]
 fn profile_final_pass_keeps_the_tabs_in_line() {
-    let p = ProfileParams { tool: end_mill(3.0), depth: 6.0, tabs: 4, tab_length: 5.0, tab_thickness: 2.0, ramp_angle_deg: 0.0, final_pass: 0.3, ..ProfileParams::default() };
+    let p = ProfileParams {
+        tool: end_mill(3.0),
+        depth: 6.0,
+        tabs: 4,
+        tab_length: 5.0,
+        tab_thickness: 2.0,
+        ramp_angle_deg: 0.0,
+        final_pass: 0.3,
+        ..ProfileParams::default()
+    };
     let op = profile(&rect_region(), &p).unwrap();
     assert_eq!(op.passes.len(), 4);
     // The tabs' centres, from the deepest pass down and from the final pass, lie side by side.
@@ -316,15 +424,17 @@ fn profile_ramps_in_at_the_angle() {
 // ----------------------------------------------------------------- pocket ----
 
 fn covered(op: &Operation, q: [f64; 2], r: f64, z: f64) -> bool {
-    op.passes.iter().any(|ps| ps.moves.windows(2).any(|w| {
-        (w[0].to[2] - z).abs() < 1e-6 && (w[1].to[2] - z).abs() < 1e-6 && {
-            let (a, b) = (w[0].to, w[1].to);
-            let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
-            let l2 = dx * dx + dy * dy;
-            let t = if l2 == 0.0 { 0.0 } else { (((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / l2).clamp(0.0, 1.0) };
-            ((q[0] - a[0] - t * dx).powi(2) + (q[1] - a[1] - t * dy).powi(2)).sqrt() <= r + 1e-6
-        }
-    }))
+    op.passes.iter().any(|ps| {
+        ps.moves.windows(2).any(|w| {
+            (w[0].to[2] - z).abs() < 1e-6 && (w[1].to[2] - z).abs() < 1e-6 && {
+                let (a, b) = (w[0].to, w[1].to);
+                let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+                let l2 = dx * dx + dy * dy;
+                let t = if l2 == 0.0 { 0.0 } else { (((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / l2).clamp(0.0, 1.0) };
+                ((q[0] - a[0] - t * dx).powi(2) + (q[1] - a[1] - t * dy).powi(2)).sqrt() <= r + 1e-6
+            }
+        })
+    })
 }
 
 fn check_pocket(style: PocketStyle) {
@@ -400,7 +510,8 @@ fn pocket_final_pass_clears_short_of_the_walls_then_laps_them_at_full_depth() {
         // The laps of the walls come last: the outside and the island, each once.
         let finals: Vec<&Pass> = op.passes.iter().rev().take_while(|ps| (nearest(ps) - 2.0).abs() < 0.01).collect();
         assert!(!finals.is_empty(), "{style:?}: the walls are lapped at the tool's radius");
-        let lapped: usize = finals.iter().map(|ps| ps.moves.windows(2).filter(|w| (w[0].to[0] - w[1].to[0]).hypot(w[0].to[1] - w[1].to[1]) > 1e-6).count()).sum();
+        let lapped: usize =
+            finals.iter().map(|ps| ps.moves.windows(2).filter(|w| (w[0].to[0] - w[1].to[0]).hypot(w[0].to[1] - w[1].to[1]) > 1e-6).count()).sum();
         assert!(lapped > 0);
         for ps in &finals {
             assert!(ps.moves.iter().all(|m| (m.to[2] + 4.0).abs() < 1e-9), "{style:?}: the final laps are at full depth");
@@ -433,12 +544,15 @@ fn pocket_too_small_for_the_tool_is_an_error() {
 // --------------------------------------------------------------- drilling ----
 
 fn circles_sketch() -> Vec<([f64; 2], f64)> {
-    let s = parse_sketch(r#"{"curves":[
+    let s = parse_sketch(
+        r#"{"curves":[
         {"id":"c1","type":"circle","center_at":[10,10],"radius":2.5},
         {"id":"c2","type":"circle","center_at":[30,10],"radius":1.5},
         {"id":"c3","type":"circle","center_at":[20,25],"radius":4.0},
         {"id":"c4","type":"circle","center_at":[50,5],"radius":1.0,"construction":true},
-        {"id":"l1","type":"line","start_at":[0,0],"end_at":[5,0]}],"profiles":[]}"#).unwrap();
+        {"id":"l1","type":"line","start_at":[0,0],"end_at":[5,0]}],"profiles":[]}"#,
+    )
+    .unwrap();
     sketch_circles(&s)
 }
 
@@ -501,7 +615,11 @@ fn chamfer_depth_and_offsets() {
         assert!(d < 1e-6, "tip on the edge: {d}");
     }
     // In 0.5 mm passes: the first pass sits 0.5 mm out (on the air side), at -0.5.
-    let p2 = ChamferParams { tool: Tool { kind: ToolKind::VBit, angle_deg: 90.0, pass_depth: 0.5, ..Tool::default() }, width: 1.0, ..ChamferParams::default() };
+    let p2 = ChamferParams {
+        tool: Tool { kind: ToolKind::VBit, angle_deg: 90.0, pass_depth: 0.5, ..Tool::default() },
+        width: 1.0,
+        ..ChamferParams::default()
+    };
     let op2 = chamfer(&rect_region(), &p2).unwrap();
     assert_eq!(op2.passes.len(), 2);
     for m in &op2.passes[0].moves {
@@ -515,7 +633,12 @@ fn chamfer_depth_and_offsets() {
 
 #[test]
 fn chamfer_inside_a_hole_goes_into_the_hole() {
-    let p = ChamferParams { width: 1.0, side: Side::Inside, tool: Tool { kind: ToolKind::VBit, angle_deg: 60.0, pass_depth: 0.6, ..Tool::default() }, ..ChamferParams::default() };
+    let p = ChamferParams {
+        width: 1.0,
+        side: Side::Inside,
+        tool: Tool { kind: ToolKind::VBit, angle_deg: 60.0, pass_depth: 0.6, ..Tool::default() },
+        ..ChamferParams::default()
+    };
     let hole = vec![Region { outer: rect(10.0, 10.0, 20.0, 16.0), holes: vec![] }];
     let op = chamfer(&hole, &p).unwrap();
     let depth = 1.0 / 30f64.to_radians().tan();
@@ -606,12 +729,9 @@ fn same_tool_at_another_speed_sets_the_new_speed() {
 
 #[test]
 fn ticks_point_the_way_the_tool_moves() {
-    use carvepath_engine::ops::{with_direction_ticks, Move, Pass};
+    use carvepath_engine::ops::{Move, Pass, with_direction_ticks};
     // Along +X, 100 mm at Z -1: ticks every 20 mm, wings behind the tip.
-    let pass = Pass { moves: vec![
-        Move { to: [0.0, 0.0, -1.0], rapid: false },
-        Move { to: [100.0, 0.0, -1.0], rapid: false },
-    ] };
+    let pass = Pass { moves: vec![Move { to: [0.0, 0.0, -1.0], rapid: false }, Move { to: [100.0, 0.0, -1.0], rapid: false }] };
     let mut budget = 100;
     let pts = with_direction_ticks(&pass, 20.0, 2.0, &mut budget);
     assert_eq!(budget, 95, "ticks at 10, 30, 50, 70, 90");
@@ -629,11 +749,13 @@ fn ticks_point_the_way_the_tool_moves() {
     assert!(pts[2][0] > 90.0);
     assert_eq!(budget, 0, "the budget caps the ticks");
     // Rapids and plunges get none.
-    let plunge = Pass { moves: vec![
-        Move { to: [0.0, 0.0, 5.0], rapid: true },
-        Move { to: [0.0, 0.0, -1.0], rapid: false },
-        Move { to: [50.0, 0.0, 5.0], rapid: true },
-    ] };
+    let plunge = Pass {
+        moves: vec![
+            Move { to: [0.0, 0.0, 5.0], rapid: true },
+            Move { to: [0.0, 0.0, -1.0], rapid: false },
+            Move { to: [50.0, 0.0, 5.0], rapid: true },
+        ],
+    };
     let mut budget = 100;
     assert_eq!(with_direction_ticks(&plunge, 20.0, 2.0, &mut budget).len(), 3);
 }
@@ -718,7 +840,12 @@ fn an_outside_profile_writes_its_corners_as_arcs() {
     let p = ProfileParams { tool: end_mill(6.35), depth: 2.0, ramp_angle_deg: 0.0, ..ProfileParams::default() };
     let op = profile(&rect_region(), &p).unwrap();
     let with = job_gcode(std::slice::from_ref(&op), "t", 5.0, None);
-    let without = job_gcode_post(std::slice::from_ref(&op), "t", &carvepath_engine::setup::Post { arcs: false, ..carvepath_engine::setup::Post::plain(5.0) }, None);
+    let without = job_gcode_post(
+        std::slice::from_ref(&op),
+        "t",
+        &carvepath_engine::setup::Post { arcs: false, ..carvepath_engine::setup::Post::plain(5.0) },
+        None,
+    );
     let count = |g: &str, w: &str| g.lines().filter(|l| l.starts_with(w)).count();
     let passes = op.passes.len();
     // Climb on an outside profile runs clockwise: four G2 corners a pass, nothing counter-clockwise.
@@ -824,26 +951,38 @@ fn an_offset_pocket_steps_out_loop_to_loop_at_depth_without_lifting() {
 fn a_pocket_never_links_across_an_island() {
     let tool = end_mill(3.0);
     for style in [PocketStyle::Offset, PocketStyle::Raster] {
-    let p = PocketParams { tool: tool.clone(), depth: 2.0, style, ramp_angle_deg: 0.0, ..PocketParams::default() };
-    let op = pocket(&plate_with_hole(), &p).unwrap();
-    // The tool centre keeps its radius clear of the hole (15..25 x 7..13) along every move, but
-    // for the 0.01 mm that straight chords round a curve may cut in; a link across the island
-    // would cut millimetres in.
-    let r = tool.diameter / 2.0 - 0.01;
-    for pass in &op.passes {
-        for w in pass.moves.windows(2) {
-            for i in 0..=20 {
-                let t = i as f64 / 20.0;
-                let x = w[0].to[0] + (w[1].to[0] - w[0].to[0]) * t;
-                let y = w[0].to[1] + (w[1].to[1] - w[0].to[1]) * t;
-                let inside_grown = x > 15.0 - r && x < 25.0 + r && y > 7.0 - r && y < 13.0 + r;
-                let near_corner = (x < 15.0 || x > 25.0) && (y < 7.0 || y > 13.0);
-                let dx = if x < 15.0 { 15.0 - x } else if x > 25.0 { x - 25.0 } else { 0.0 };
-                let dy = if y < 7.0 { 7.0 - y } else if y > 13.0 { y - 13.0 } else { 0.0 };
-                assert!(!inside_grown || (near_corner && dx.hypot(dy) >= r), "{style:?}: ({x:.3}, {y:.3}) cuts into the island");
+        let p = PocketParams { tool: tool.clone(), depth: 2.0, style, ramp_angle_deg: 0.0, ..PocketParams::default() };
+        let op = pocket(&plate_with_hole(), &p).unwrap();
+        // The tool centre keeps its radius clear of the hole (15..25 x 7..13) along every move, but
+        // for the 0.01 mm that straight chords round a curve may cut in; a link across the island
+        // would cut millimetres in.
+        let r = tool.diameter / 2.0 - 0.01;
+        for pass in &op.passes {
+            for w in pass.moves.windows(2) {
+                for i in 0..=20 {
+                    let t = i as f64 / 20.0;
+                    let x = w[0].to[0] + (w[1].to[0] - w[0].to[0]) * t;
+                    let y = w[0].to[1] + (w[1].to[1] - w[0].to[1]) * t;
+                    let inside_grown = x > 15.0 - r && x < 25.0 + r && y > 7.0 - r && y < 13.0 + r;
+                    let near_corner = (x < 15.0 || x > 25.0) && (y < 7.0 || y > 13.0);
+                    let dx = if x < 15.0 {
+                        15.0 - x
+                    } else if x > 25.0 {
+                        x - 25.0
+                    } else {
+                        0.0
+                    };
+                    let dy = if y < 7.0 {
+                        7.0 - y
+                    } else if y > 13.0 {
+                        y - 13.0
+                    } else {
+                        0.0
+                    };
+                    assert!(!inside_grown || (near_corner && dx.hypot(dy) >= r), "{style:?}: ({x:.3}, {y:.3}) cuts into the island");
+                }
             }
         }
-    }
     }
 }
 
@@ -858,17 +997,24 @@ fn passes_are_joined_by_the_moves_between_them() {
     assert_eq!(
         line,
         vec![
-            [0.0, 0.0, -1.0], [10.0, 0.0, -1.0],
+            [0.0, 0.0, -1.0],
+            [10.0, 0.0, -1.0],
             // Up to Z1 and down again, over the same spot.
-            [10.0, 0.0, 5.0], [10.0, 0.0, 5.0], [10.0, 0.0, -2.0], [0.0, 0.0, -2.0],
+            [10.0, 0.0, 5.0],
+            [10.0, 0.0, 5.0],
+            [10.0, 0.0, -2.0],
+            [0.0, 0.0, -2.0],
             // Starts where the last ended: no move.
-            [0.0, 0.0, -2.0], [0.0, 5.0, -2.0],
+            [0.0, 0.0, -2.0],
+            [0.0, 5.0, -2.0],
             // Up, across at Z1, down.
-            [0.0, 5.0, 5.0], [50.0, 50.0, 5.0], [50.0, 50.0, -1.0], [60.0, 50.0, -1.0],
+            [0.0, 5.0, 5.0],
+            [50.0, 50.0, 5.0],
+            [50.0, 50.0, -1.0],
+            [60.0, 50.0, -1.0],
         ]
     );
 }
-
 
 // ---------------------------------------------------------------- drawing ----
 

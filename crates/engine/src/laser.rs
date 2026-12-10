@@ -13,7 +13,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::ops::{self, Operation, Pass, Side, Tool, ToolKind};
-use crate::{err, point_in_loop, Error, Region, P2};
+use crate::{Error, P2, Region, err, point_in_loop};
 
 // --------------------------------------------------------------- toolpath ----
 
@@ -253,7 +253,15 @@ pub fn laser_gcode(ops: &[Operation], title: &str, ls: &LaserSetup, notes: &[Str
     let estimate_at = out.g.len();
     for o in &ops {
         let t = &o.tool;
-        out.comment(&format!("{} - {}, {} pass{}, {}% at {} mm/min", o.name, t.name(), t.laser_passes(), if t.laser_passes() == 1 { "" } else { "es" }, n4(t.power_pct), n4(t.feed)));
+        out.comment(&format!(
+            "{} - {}, {} pass{}, {}% at {} mm/min",
+            o.name,
+            t.name(),
+            t.laser_passes(),
+            if t.laser_passes() == 1 { "" } else { "es" },
+            n4(t.power_pct),
+            n4(t.feed)
+        ));
     }
     out.line("G21 G90 G17");
     if ls.enable_steppers {
@@ -281,10 +289,18 @@ pub fn laser_gcode(ops: &[Operation], title: &str, ls: &LaserSetup, notes: &[Str
                 // Power and speed on the first cut of each pass: G0 between passes leaves them
                 // as they were, but a reader starting mid-file sees them.
                 let sf = if set { String::new() } else { format!(" S{s:.0} F{}", n4(t.feed)) };
-                let run: Vec<[f64; 3]> = std::iter::once(at).chain(pass.moves[k..].iter().take_while(|m| !m.rapid).map(|m| [m.to[0], m.to[1], 0.0])).collect();
+                let run: Vec<[f64; 3]> =
+                    std::iter::once(at).chain(pass.moves[k..].iter().take_while(|m| !m.rapid).map(|m| [m.to[0], m.to[1], 0.0])).collect();
                 if let Some((e, c, ccw)) = ops::fit_arc(&run, ops::ARC_TOLERANCE_MM, ops::ARC_MIN_STEPS, ops::ARC_MAX_RADIUS_MM) {
                     let end = run[e];
-                    out.line(&format!("{} X{} Y{} I{} J{}{sf}", if ccw { "G3" } else { "G2" }, n4(end[0]), n4(end[1]), n4(c[0] - at[0]), n4(c[1] - at[1])));
+                    out.line(&format!(
+                        "{} X{} Y{} I{} J{}{sf}",
+                        if ccw { "G3" } else { "G2" },
+                        n4(end[0]),
+                        n4(end[1]),
+                        n4(c[0] - at[0]),
+                        n4(c[1] - at[1])
+                    ));
                     k += e;
                     at = end;
                 } else {
@@ -360,7 +376,11 @@ mod tests {
             let inner = x > 5.0 && x < 25.0;
             assert_eq!(inner, k % 2 == 0, "pass {k} starts at x {x}");
         }
-        let by_shape = profile(&[Region { outer: square(0.0, 0.0, 40.0), holes: vec![square(10.0, 10.0, 10.0)] }], &LaserParams { order: PassOrder::EachShape, ..params(3) }).unwrap();
+        let by_shape = profile(
+            &[Region { outer: square(0.0, 0.0, 40.0), holes: vec![square(10.0, 10.0, 10.0)] }],
+            &LaserParams { order: PassOrder::EachShape, ..params(3) },
+        )
+        .unwrap();
         let inner: Vec<bool> = by_shape.passes.iter().map(|p| p.moves[0].to[0] > 5.0 && p.moves[0].to[0] < 25.0).collect();
         assert_eq!(inner, vec![true, true, true, false, false, false]);
     }
@@ -402,10 +422,12 @@ mod tests {
     #[test]
     fn circles_become_arcs() {
         let n = 400;
-        let circle: Vec<P2> = (0..n).map(|k| {
-            let t = k as f64 / n as f64 * std::f64::consts::TAU;
-            [30.0 + 10.0 * t.cos(), 30.0 + 10.0 * t.sin()]
-        }).collect();
+        let circle: Vec<P2> = (0..n)
+            .map(|k| {
+                let t = k as f64 / n as f64 * std::f64::consts::TAU;
+                [30.0 + 10.0 * t.cos(), 30.0 + 10.0 * t.sin()]
+            })
+            .collect();
         let o = profile(&[Region { outer: circle, holes: vec![] }], &LaserParams { side: Side::On, ..params(1) }).unwrap();
         let g = laser_gcode(&[o], "c", &LaserSetup::default(), &[]);
         let arcs = g.lines().filter(|l| l.starts_with("G2 ") || l.starts_with("G3 ")).count();
@@ -419,7 +441,12 @@ mod tests {
         let p = LaserParams { tool: Tool { air_assist: true, ..laser(1) }, ..LaserParams::default() };
         let o = profile(&[r], &p).unwrap();
         assert!(!laser_gcode(std::slice::from_ref(&o), "t", &LaserSetup::default(), &[]).contains("M8"));
-        let g = laser_gcode(&[o], "t", &LaserSetup { air_assist_codes: true, enable_steppers: false, dynamic_power: false, ..LaserSetup::default() }, &[]);
+        let g = laser_gcode(
+            &[o],
+            "t",
+            &LaserSetup { air_assist_codes: true, enable_steppers: false, dynamic_power: false, ..LaserSetup::default() },
+            &[],
+        );
         assert!(g.contains("M8") && g.contains("M9") && g.contains("M3 S0") && !g.contains("M17"));
     }
 }

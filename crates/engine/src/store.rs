@@ -2,7 +2,7 @@
 //! value to 64 KiB, so a blob is split over several keys, with an index key
 //! listing the blobs kept (newest first).
 
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 
 /// Characters per chunk key (under the 64 KiB limit with room for JSON).
 pub const CHUNK: usize = 60_000;

@@ -40,12 +40,7 @@ fn rectangle_centreline_depth_is_exact() {
     assert!((deepest - 2.0).abs() < 0.02, "deepest {deepest}");
     // The centre line runs along y = 2 at depth 2 from x = 2 to x = 18
     // (simplification leaves it as one straight segment).
-    let centre = tp
-        .passes
-        .iter()
-        .flat_map(|p| p.windows(2))
-        .find(|w| (w[0][0] - w[1][0]).abs() > 10.0)
-        .expect("a long centre segment");
+    let centre = tp.passes.iter().flat_map(|p| p.windows(2)).find(|w| (w[0][0] - w[1][0]).abs() > 10.0).expect("a long centre segment");
     for q in centre {
         assert!((q[1] - 2.0).abs() < 0.02, "off centre: {q:?}");
         assert!((q[2] + 2.0).abs() < 0.02, "wrong depth: {q:?}");
@@ -80,11 +75,7 @@ fn ob_groove_never_cuts_past_the_letter_edges() {
     let p = Params::default();
     let tp = vcarve(&ob(), &p).unwrap();
     let tan_half = (p.bit_angle_deg.to_radians() / 2.0).tan();
-    let segs: Vec<([f64; 2], [f64; 2])> = tp
-        .loops
-        .iter()
-        .flat_map(|l| (0..l.len()).map(move |i| (l[i], l[(i + 1) % l.len()])))
-        .collect();
+    let segs: Vec<([f64; 2], [f64; 2])> = tp.loops.iter().flat_map(|l| (0..l.len()).map(move |i| (l[i], l[(i + 1) % l.len()]))).collect();
     let seg_dist = |p: [f64; 2], a: [f64; 2], b: [f64; 2]| {
         let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
         let l2 = dx * dx + dy * dy;
@@ -111,13 +102,8 @@ fn ob_depth_matches_stroke_width() {
     let tp = vcarve(&ob(), &Params::default()).unwrap();
     let d = tp.stats.deepest_mm;
     assert!(d > 2.4 && d < 3.0, "deepest {d}");
-    let at_o_side = tp
-        .passes
-        .iter()
-        .flatten()
-        .filter(|q| q[0] > 19.0 && q[0] < 21.0 && (q[1] - 10.09).abs() < 0.3)
-        .map(|q| -q[2])
-        .fold(0.0, f64::max);
+    let at_o_side =
+        tp.passes.iter().flatten().filter(|q| q[0] > 19.0 && q[0] < 21.0 && (q[1] - 10.09).abs() < 0.3).map(|q| -q[2]).fold(0.0, f64::max);
     assert!((at_o_side - 2.40).abs() < 0.05, "depth at the O's right side {at_o_side}");
 }
 
@@ -155,11 +141,7 @@ fn seg_d(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
 }
 
 fn near_pass(p: [f64; 2], passes: &[Vec<[f64; 3]>]) -> f64 {
-    passes
-        .iter()
-        .flat_map(|ps| ps.windows(2))
-        .map(|w| seg_d(p, [w[0][0], w[0][1]], [w[1][0], w[1][1]]))
-        .fold(f64::MAX, f64::min)
+    passes.iter().flat_map(|ps| ps.windows(2)).map(|w| seg_d(p, [w[0][0], w[0][1]], [w[1][0], w[1][1]])).fold(f64::MAX, f64::min)
 }
 
 #[test]
@@ -215,11 +197,7 @@ fn ob_clearing_stays_off_the_walls() {
     let tp = vcarve(&ob(), &p).unwrap();
     assert!(tp.stats.clearing_passes > 0, "the O and b strokes are wide enough to pocket");
     let w = (30f64).to_radians().tan();
-    let segs: Vec<([f64; 2], [f64; 2])> = tp
-        .loops
-        .iter()
-        .flat_map(|l| (0..l.len()).map(move |i| (l[i], l[(i + 1) % l.len()])))
-        .collect();
+    let segs: Vec<([f64; 2], [f64; 2])> = tp.loops.iter().flat_map(|l| (0..l.len()).map(move |i| (l[i], l[(i + 1) % l.len()]))).collect();
     let mut closest = f64::MAX;
     for q in tp.clearing.iter().flatten() {
         let d = segs.iter().map(|(a, b)| seg_d([q[0], q[1]], *a, *b)).fold(f64::MAX, f64::min);
@@ -299,7 +277,10 @@ fn floor_passes_skip_what_the_end_mill_cleared() {
 fn parse_moves(g: &str, section_start: &str, section_end: &str) -> Vec<(bool, [f64; 3])> {
     // (is_feed, position) for every move in a section, tracking modal G0/G1.
     let body = &g[g.find(section_start).unwrap()..];
-    let body = match body.find(section_end) { Some(e) => &body[..e], None => body };
+    let body = match body.find(section_end) {
+        Some(e) => &body[..e],
+        None => body,
+    };
     let (mut pos, mut feed) = ([0.0, 0.0, 0.0], false);
     let mut out = Vec::new();
     for line in body.lines() {
@@ -312,9 +293,18 @@ fn parse_moves(g: &str, section_start: &str, section_end: &str) -> Vec<(bool, [f
             match k {
                 "G" if v == "0" => feed = false,
                 "G" if v == "1" => feed = true,
-                "X" => { pos[0] = v.parse().unwrap(); moved = true; }
-                "Y" => { pos[1] = v.parse().unwrap(); moved = true; }
-                "Z" => { pos[2] = v.parse().unwrap(); moved = true; }
+                "X" => {
+                    pos[0] = v.parse().unwrap();
+                    moved = true;
+                }
+                "Y" => {
+                    pos[1] = v.parse().unwrap();
+                    moved = true;
+                }
+                "Z" => {
+                    pos[2] = v.parse().unwrap();
+                    moved = true;
+                }
                 _ => {}
             }
         }
@@ -352,8 +342,11 @@ fn end_mill_ramps_in_and_cuts_every_loop_fully_at_depth() {
     for pass in &tp.clearing {
         let (_, mv) = ramp_loop(pass, &p);
         let z = pass[0][2];
-        let at_depth: f64 = mv.windows(2).filter(|w| (w[0][2] - z).abs() < 1e-9 && (w[1][2] - z).abs() < 1e-9)
-            .map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum();
+        let at_depth: f64 = mv
+            .windows(2)
+            .filter(|w| (w[0][2] - z).abs() < 1e-9 && (w[1][2] - z).abs() < 1e-9)
+            .map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]))
+            .sum();
         let perimeter: f64 = pass.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum();
         assert!(at_depth >= perimeter - 1e-6, "loop at Z{z}: {at_depth:.3} of {perimeter:.3} mm cut at depth");
     }
@@ -366,8 +359,13 @@ fn short_loops_lap_around_while_ramping() {
     let p = Params { max_depth: 1.0, ramp_angle_deg: 3.0, ..Params::default() };
     let (start, mv) = ramp_loop(&sq, &p);
     assert_eq!(start[2], 0.0, "first layer ramps from the stock top");
-    let ramp_len: f64 = std::iter::once(start).chain(mv.iter().copied()).collect::<Vec<_>>().windows(2)
-        .take_while(|w| w[0][2] > -1.0 + 1e-9).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum();
+    let ramp_len: f64 = std::iter::once(start)
+        .chain(mv.iter().copied())
+        .collect::<Vec<_>>()
+        .windows(2)
+        .take_while(|w| w[0][2] > -1.0 + 1e-9)
+        .map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]))
+        .sum();
     let expected = 1.0 / 3f64.to_radians().tan();
     assert!((ramp_len - expected).abs() < 1e-6, "ramp {ramp_len:.4} mm, expected {expected:.4}");
     assert!(mv.iter().all(|q| q[0] >= -1e-9 && q[0] <= 2.0 + 1e-9 && q[1] >= -1e-9 && q[1] <= 2.0 + 1e-9), "stays on the loop");

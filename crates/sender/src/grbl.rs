@@ -153,23 +153,13 @@ mod tests {
         assert_eq!(parse("ok\r"), Reply::Ok);
         assert_eq!(parse("error:20"), Reply::Error(20));
         assert_eq!(parse("ALARM:3"), Reply::Alarm(3));
-        assert!(matches!(
-            parse("Grbl 1.1h ['$' for help]"),
-            Reply::Welcome(_)
-        ));
-        assert_eq!(
-            parse("[MSG:'$H'|'$X' to unlock]"),
-            Reply::Other("[MSG:'$H'|'$X' to unlock]".into())
-        );
+        assert!(matches!(parse("Grbl 1.1h ['$' for help]"), Reply::Welcome(_)));
+        assert_eq!(parse("[MSG:'$H'|'$X' to unlock]"), Reply::Other("[MSG:'$H'|'$X' to unlock]".into()));
     }
 
     #[test]
     fn grbl_1_1_status() {
-        let Reply::Status(s) =
-            parse("<Run|MPos:12.500,3.000,0.000|FS:1200,600|WCO:2.000,1.000,0.000>")
-        else {
-            panic!("not a status")
-        };
+        let Reply::Status(s) = parse("<Run|MPos:12.500,3.000,0.000|FS:1200,600|WCO:2.000,1.000,0.000>") else { panic!("not a status") };
         assert_eq!(s.base(), "Run");
         assert_eq!(s.mpos, Some([12.5, 3.0, 0.0]));
         assert_eq!((s.feed, s.power), (Some(1200.0), Some(600.0)));
@@ -178,14 +168,10 @@ mod tests {
 
     #[test]
     fn two_axis_and_old_style_status() {
-        let Reply::Status(s) = parse("<Hold:0|MPos:1.000,2.000|FS:0,0>") else {
-            panic!("not a status")
-        };
+        let Reply::Status(s) = parse("<Hold:0|MPos:1.000,2.000|FS:0,0>") else { panic!("not a status") };
         assert_eq!(s.base(), "Hold");
         assert_eq!(s.mpos, Some([1.0, 2.0, 0.0]));
-        let Reply::Status(s) = parse("<Idle,MPos:1.000,2.000,0.000,WPos:0.500,1.000,0.000>") else {
-            panic!("not a status")
-        };
+        let Reply::Status(s) = parse("<Idle,MPos:1.000,2.000,0.000,WPos:0.500,1.000,0.000>") else { panic!("not a status") };
         assert_eq!(s.state, "Idle");
         assert_eq!(s.wpos, Some([0.5, 1.0, 0.0]));
     }

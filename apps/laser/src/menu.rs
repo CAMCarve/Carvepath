@@ -117,7 +117,8 @@ impl Menus {
 
         let settings = item("settings", "Settings…", key(CMD, Code::Comma));
         let quit = item("quit", "Quit Carvepath Laser", key(CMD, Code::KeyQ));
-        let about = AboutMetadata { name: Some("Carvepath Laser".into()), version: Some(env!("CARGO_PKG_VERSION").into()), ..AboutMetadata::default() };
+        let about =
+            AboutMetadata { name: Some("Carvepath Laser".into()), version: Some(env!("CARGO_PKG_VERSION").into()), ..AboutMetadata::default() };
         let app = Submenu::with_items(
             "Carvepath Laser",
             true,
@@ -190,12 +191,18 @@ impl Menus {
 
         let sidebar = item("sidebar", "Hide Sidebar", key(CMD | Modifiers::CONTROL, Code::KeyS));
         let log = item("log", "Show Log", key(shift_cmd, Code::KeyC));
-        let view = Submenu::with_items("View", true, &[&sidebar, &log, &PredefinedMenuItem::separator(), &PredefinedMenuItem::fullscreen(None)]).ok()?;
+        let view =
+            Submenu::with_items("View", true, &[&sidebar, &log, &PredefinedMenuItem::separator(), &PredefinedMenuItem::fullscreen(None)]).ok()?;
 
         let window = Submenu::with_items(
             "Window",
             true,
-            &[&PredefinedMenuItem::minimize(None), &PredefinedMenuItem::maximize(Some("Zoom")), &PredefinedMenuItem::separator(), &PredefinedMenuItem::bring_all_to_front(None)],
+            &[
+                &PredefinedMenuItem::minimize(None),
+                &PredefinedMenuItem::maximize(Some("Zoom")),
+                &PredefinedMenuItem::separator(),
+                &PredefinedMenuItem::bring_all_to_front(None),
+            ],
         )
         .ok()?;
 

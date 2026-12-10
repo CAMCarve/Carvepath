@@ -8,7 +8,7 @@ use carvepath_engine::library::{self, Cutting, Geometry, Group, LibTool, Library
 use carvepath_engine::ops::{Tool, ToolKind};
 use carvepath_engine::setup;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 /// The folder grant the library file lives in.
 pub const GRANT: &str = "library";
@@ -57,12 +57,15 @@ fn on_file(name: &str) -> Result<Option<Library>, PluginError> {
     let file = file_name(name);
     match files::read_file(GRANT, &file) {
         Ok(bytes) => {
-            let text = String::from_utf8(bytes).map_err(|_| bad("library", format!("{file} isn't UTF-8 text, so it can't be read; fix or move it")))?;
+            let text =
+                String::from_utf8(bytes).map_err(|_| bad("library", format!("{file} isn't UTF-8 text, so it can't be read; fix or move it")))?;
             Library::parse(&text).map(Some).map_err(|e| bad("library", format!("{file}: {e}")))
         }
         // The host's answer for a file that isn't there.
         Err(PluginError::InvalidInput(f)) if f.field == "path" => Ok(None),
-        Err(PluginError::PermissionDenied(e)) => Err(bad("library", format!("the tool library folder isn't granted ({e}); reinstall Carvepath and approve the \"library\" folder"))),
+        Err(PluginError::PermissionDenied(e)) => {
+            Err(bad("library", format!("the tool library folder isn't granted ({e}); reinstall Carvepath and approve the \"library\" folder")))
+        }
         Err(e) => Err(e),
     }
 }
@@ -72,7 +75,10 @@ fn read_named(name: &str) -> Result<Library, PluginError> {
     match on_file(name)? {
         Some(lib) => Ok(lib),
         None if name == DEFAULT_LIBRARY => Ok(library::starter()),
-        None => Err(bad("library", format!("there's no tool database {name} ({}) in the tool library folder: load another with Setup › Tool Database", file_name(name)))),
+        None => Err(bad(
+            "library",
+            format!("there's no tool database {name} ({}) in the tool library folder: load another with Setup › Tool Database", file_name(name)),
+        )),
     }
 }
 
@@ -90,7 +96,7 @@ pub fn read() -> Result<Library, PluginError> {
 /// (`plugin.run`) reaches no folder, and a refused read ends the whole run, so only the Tool
 /// Database commands read the file; an edit made outside Carvepath shows once the database is
 /// opened again.
-pub use carvepath_engine::library::{copy_in, copy_value, DESIGN_KEY};
+pub use carvepath_engine::library::{DESIGN_KEY, copy_in, copy_value};
 
 fn design_copy(name: &str) -> Result<Option<Library>, PluginError> {
     Ok(copy_in(&crate::doc()?["metadata"], name))
@@ -203,7 +209,13 @@ fn remembered_tools() -> Vec<(String, String, Tool)> {
         .and_then(|mem| {
             mem["tools"].as_array().map(|a| {
                 a.iter()
-                    .filter_map(|v| Some((v["id"].as_str()?.to_string(), v["name"].as_str()?.to_string(), serde_json::from_value::<Tool>(v["tool"].clone()).ok()?)))
+                    .filter_map(|v| {
+                        Some((
+                            v["id"].as_str()?.to_string(),
+                            v["name"].as_str()?.to_string(),
+                            serde_json::from_value::<Tool>(v["tool"].clone()).ok()?,
+                        ))
+                    })
                     .collect()
             })
         })
@@ -259,13 +271,20 @@ pub fn form_defaults(entry: &str, values: &Value, units: setup::JobUnits, out: &
     // A Tool dropdown of tool numbers: only the numbered tools this toolpath can use.
     let mut chosen: Option<String> = None;
     if let Some(kinds) = crate::form::tools_for(entry) {
-        let mut numbers: Vec<u32> = tools.iter().filter(|(_, _, t)| kinds.contains(&t.kind)).filter_map(|(_, _, t)| t.number).filter(|n| (1..=TOOL_CHOICES).contains(n)).collect();
+        let mut numbers: Vec<u32> = tools
+            .iter()
+            .filter(|(_, _, t)| kinds.contains(&t.kind))
+            .filter_map(|(_, _, t)| t.number)
+            .filter(|n| (1..=TOOL_CHOICES).contains(n))
+            .collect();
         numbers.sort_unstable();
         numbers.dedup();
         let mut choices: Vec<String> = numbers.iter().map(|n| format!("T{n}")).collect();
         if choices.is_empty() {
             out["tool"]["choices"] = json!([NO_TOOL]);
-            out["tool"]["hint"] = json!(format!("No tool on {machine} in the Tool Database can cut this: add one there and give it a tool number, or set the tool below"));
+            out["tool"]["hint"] = json!(format!(
+                "No tool on {machine} in the Tool Database can cut this: add one there and give it a tool number, or set the tool below"
+            ));
             return;
         }
         // The tool picked in the Tool Database panel, when this toolpath can use it.
@@ -361,7 +380,9 @@ fn widget(w: &Value) -> ui::Widget {
     match kind {
         "group" => ui::Widget::Group(body.as_array().map(|a| a.iter().filter_map(|n| n.as_u64().map(|n| n as u32)).collect()).unwrap_or_default()),
         "toolbar" => ui::Widget::Toolbar(
-            body.as_array().map(|a| a.iter().map(|b| ui::ButtonSpec { label: s(b, "label"), icon: opt(b, "icon"), entry: s(b, "entry") }).collect()).unwrap_or_default(),
+            body.as_array()
+                .map(|a| a.iter().map(|b| ui::ButtonSpec { label: s(b, "label"), icon: opt(b, "icon"), entry: s(b, "entry") }).collect())
+                .unwrap_or_default(),
         ),
         "form" => ui::Widget::Form(ui::FormSpec {
             bind: s(body, "bind"),
@@ -380,7 +401,10 @@ fn widget(w: &Value) -> ui::Widget {
                                 Some("choice") => ui::FieldKind::Choice,
                                 _ => ui::FieldKind::Text,
                             },
-                            choices: f["choices"].as_array().map(|c| c.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default(),
+                            choices: f["choices"]
+                                .as_array()
+                                .map(|c| c.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+                                .unwrap_or_default(),
                             on_change: opt(f, "on_change"),
                         })
                         .collect()
@@ -418,7 +442,8 @@ fn widget(w: &Value) -> ui::Widget {
 
 /// The panel declarations: the same file the manifest's runtime.ui is made from.
 pub fn declarations() -> ui::Declarations {
-    let d: DeclJson = serde_json::from_str(include_str!("../../../packaging/plugin/ui.json")).unwrap_or(DeclJson { ui_version: 1, panels: Vec::new() });
+    let d: DeclJson =
+        serde_json::from_str(include_str!("../../../packaging/plugin/ui.json")).unwrap_or(DeclJson { ui_version: 1, panels: Vec::new() });
     ui::Declarations {
         ui_version: d.ui_version,
         panels: d
@@ -436,7 +461,10 @@ pub fn declarations() -> ui::Declarations {
                         _ => ui::DockZone::Right,
                     })
                     .collect(),
-                layout: ui::Layout { root: p.layout.root, nodes: p.layout.nodes.into_iter().map(|n| ui::Node { widget: widget(&n.widget) }).collect() },
+                layout: ui::Layout {
+                    root: p.layout.root,
+                    nodes: p.layout.nodes.into_iter().map(|n| ui::Node { widget: widget(&n.widget) }).collect(),
+                },
             })
             .collect(),
         workspaces: Vec::new(),
@@ -578,7 +606,9 @@ pub fn parse_amount(text: &str) -> Option<(f64, Option<setup::JobUnits>)> {
     let t = text.trim().to_lowercase().replace(',', ".");
     let (num, unit) = if let Some(n) = t.strip_suffix("mm") {
         (n, Some(setup::JobUnits::Mm))
-    } else if let Some(n) = t.strip_suffix("inches").or_else(|| t.strip_suffix("inch")).or_else(|| t.strip_suffix("in")).or_else(|| t.strip_suffix('"')) {
+    } else if let Some(n) =
+        t.strip_suffix("inches").or_else(|| t.strip_suffix("inch")).or_else(|| t.strip_suffix("in")).or_else(|| t.strip_suffix('"'))
+    {
         (n, Some(setup::JobUnits::In))
     } else {
         (t.as_str(), None)
@@ -717,7 +747,10 @@ pub fn load(p: &Value) -> Result<Value, PluginError> {
             match on_file(&name)? {
                 Some(have) if have.to_text() == lib.to_text() => {}
                 Some(_) => {
-                    return Err(bad("name", format!("the tool library folder already has a different {name}: rename one of the two files, then import or open it")));
+                    return Err(bad(
+                        "name",
+                        format!("the tool library folder already has a different {name}: rename one of the two files, then import or open it"),
+                    ));
                 }
                 None => write_named(&name, &lib)?,
             }
@@ -888,7 +921,8 @@ fn edit_field(lib: &mut Library, st: &setup::Setup, id: &str, field: &str, v: Va
         "notes" => t.notes = text(),
         "type" => {
             let l = text();
-            t.geometry.kind = KINDS.iter().find(|(_, x)| x.eq_ignore_ascii_case(&l)).map(|(k, _)| *k).ok_or_else(|| bad("type", "unknown tool type"))?;
+            t.geometry.kind =
+                KINDS.iter().find(|(_, x)| x.eq_ignore_ascii_case(&l)).map(|(k, _)| *k).ok_or_else(|| bad("type", "unknown tool type"))?;
         }
         "diameter" => t.geometry.diameter = len()?,
         "angle" => t.geometry.angle_deg = num()?,
@@ -1004,7 +1038,9 @@ pub fn edit(p: &Value) -> Result<Value, PluginError> {
     refresh(&lib, &st, Some(&id))?;
     open_editor(&lib, &st, &id, from_panel(p))?;
     if !from_panel(p) {
-        return Ok(json!({ "editing": id, "note": format!("Edit Tool opens from the panel; from a script, run {EDIT_FORM} with the fields to change") }));
+        return Ok(
+            json!({ "editing": id, "note": format!("Edit Tool opens from the panel; from a script, run {EDIT_FORM} with the fields to change") }),
+        );
     }
     Ok(json!({ "editing": id }))
 }
@@ -1163,7 +1199,10 @@ pub fn action(entry: &str, p: &Value) -> Result<Value, PluginError> {
         "tool-copy" => {
             let id = sel.clone().ok_or_else(|| bad("tool", "the library has no tools to copy"))?;
             let t = lib.tools().find(|(_, t)| t.id == id).map(|(_, t)| t.clone()).ok_or_else(|| bad("tool", "no such tool"))?;
-            let name = (1..).map(|k| if k == 1 { format!("{} copy", t.name) } else { format!("{} copy {k}", t.name) }).find(|n| lib.find(n, "").is_none()).unwrap_or_default();
+            let name = (1..)
+                .map(|k| if k == 1 { format!("{} copy", t.name) } else { format!("{} copy {k}", t.name) })
+                .find(|n| lib.find(n, "").is_none())
+                .unwrap_or_default();
             let number = next_number(&lib);
             let copy = LibTool { id: lib.fresh_id(&name), name: name.clone(), numbers: vec![Number { machine: machine.clone(), number }], ..t };
             sel = Some(copy.id.clone());
@@ -1293,7 +1332,13 @@ mod tests {
     #[test]
     fn tool_choices_match_the_manifest() {
         let manifest: Value = serde_json::from_str(include_str!("../../../packaging/plugin/plugin.json")).unwrap_or(Value::Null);
-        let declared: Vec<String> = manifest["$defs"]["tool"]["oneOf"].as_array().cloned().unwrap_or_default().iter().filter_map(|o| o["const"].as_str().map(String::from)).collect();
+        let declared: Vec<String> = manifest["$defs"]["tool"]["oneOf"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|o| o["const"].as_str().map(String::from))
+            .collect();
         let mut offered: Vec<String> = (1..=TOOL_CHOICES).map(|n| format!("T{n}")).collect();
         offered.push(NO_TOOL.into());
         assert_eq!(declared, offered, "the manifest's Tool choices are T1 to TOOL_CHOICES, in order, then NO_TOOL");

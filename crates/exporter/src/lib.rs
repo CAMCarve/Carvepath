@@ -6,12 +6,12 @@
 
 wit_bindgen::generate!({ world: "carvepath-exporter", path: "../../wit" });
 
-use craft::plugin::commands;
-use craft::plugin::types::{CommandFailure, FieldFailure, PluginError};
-use serde_json::{json, Value};
 use carvepath_engine::job::Job;
 use carvepath_engine::ops::Operation;
 use carvepath_engine::setup::{Setup, Side};
+use craft::plugin::commands;
+use craft::plugin::types::{CommandFailure, FieldFailure, PluginError};
+use serde_json::{Value, json};
 
 struct Exporter;
 
@@ -32,9 +32,8 @@ fn error_text(e: &PluginError) -> String {
 
 fn run(cmd: &str, params: Value) -> Result<Value, PluginError> {
     let reply = commands::run(cmd, &params.to_string())?;
-    serde_json::from_str(&reply).map_err(|e| {
-        PluginError::CommandFailed(CommandFailure { command: cmd.into(), reason: format!("reply is not JSON: {e}") })
-    })
+    serde_json::from_str(&reply)
+        .map_err(|e| PluginError::CommandFailed(CommandFailure { command: cmd.into(), reason: format!("reply is not JSON: {e}") }))
 }
 
 /// What the design keeps for export: its toolpaths, its metadata (where kept height maps and
@@ -93,10 +92,15 @@ fn job_ops(st: &Stored, options: &Value) -> Result<(SideOps, Vec<String>), Plugi
         ops.extend(o.into_iter().map(|o| (o, side, def.name.clone())));
     }
     let double = setup.job.is_some_and(|j| j.double_sided());
-    if setup.job.is_some() && !double
-        && let Some((_, _, name)) = ops.iter().find(|(_, s, _)| *s == Side::Two) {
-            return Err(bad("toolpaths", format!("{name} is on the underside of the material (its sketch faces down); set the Job Setup's job type to double sided to cut it")));
-        }
+    if setup.job.is_some()
+        && !double
+        && let Some((_, _, name)) = ops.iter().find(|(_, s, _)| *s == Side::Two)
+    {
+        return Err(bad(
+            "toolpaths",
+            format!("{name} is on the underside of the material (its sketch faces down); set the Job Setup's job type to double sided to cut it"),
+        ));
+    }
     Ok((ops, wanted))
 }
 
@@ -115,7 +119,6 @@ fn side_ops(all: &[(Operation, Side, String)], side: Side, setup: &Setup) -> (Ve
     }
     (ops, names, warnings)
 }
-
 
 /// A G-code program: the warnings as comments, then the operations.
 fn program(ops: &[Operation], warnings: &[String], title: &str, setup: &Setup, side: Side, only: Option<&str>) -> String {
@@ -175,14 +178,24 @@ fn lasers_within<'a>(ops: impl IntoIterator<Item = (&'a Operation, &'a str)>, jo
         if lo[0] < job.x - tol || lo[1] < job.y - tol || hi[0] > job.x + job.width + tol || hi[1] > job.y + job.height + tol {
             out.push(format!(
                 "{name} runs X {:.1} to {:.1}, Y {:.1} to {:.1}; the material is X {:.1} to {:.1}, Y {:.1} to {:.1}",
-                lo[0], hi[0], lo[1], hi[1], job.x, job.x + job.width, job.y, job.y + job.height
+                lo[0],
+                hi[0],
+                lo[1],
+                hi[1],
+                job.x,
+                job.x + job.width,
+                job.y,
+                job.y + job.height
             ));
         }
     }
     if out.is_empty() {
         return Ok(());
     }
-    Err(bad("job", format!("a laser toolpath runs off the material ({}). Move the material or make it bigger in Setup › Job Setup, then export", out.join("; "))))
+    Err(bad(
+        "job",
+        format!("a laser toolpath runs off the material ({}). Move the material or make it bigger in Setup › Job Setup, then export", out.join("; ")),
+    ))
 }
 
 /// A laser program's file extension.
@@ -216,7 +229,14 @@ fn split_of(options: &Value) -> Result<Split, PluginError> {
 /// the controller's, or [`LASER_EXTENSION`] for a laser's. Laser operations (the third of each
 /// op) never share a file with router ones, whatever the split: the whole job becomes a file for
 /// each run of one machine, the laser's named "<job> laser".
-fn file_plan(ops: &[(&str, String, bool)], split: Split, job_name: &str, numbered: bool, side: Option<Side>, extension: &str) -> Vec<(String, String, Vec<usize>)> {
+fn file_plan(
+    ops: &[(&str, String, bool)],
+    split: Split,
+    job_name: &str,
+    numbered: bool,
+    side: Option<Side>,
+    extension: &str,
+) -> Vec<(String, String, Vec<usize>)> {
     // Runs of operations that share a file, in cutting order.
     let mut runs: Vec<Vec<usize>> = Vec::new();
     for (i, (toolpath, tool, laser)) in ops.iter().enumerate() {
@@ -329,7 +349,15 @@ fn export_files(st: &Stored, options: &Value) -> Result<Vec<(String, String)>, P
         match laser_files.as_slice() {
             [i] => files[*i].0 = "tmp.gcode".into(),
             [] => return Err(bad("laser_tmp", "no laser toolpath to name tmp.gcode")),
-            _ => return Err(bad("laser_tmp", format!("{} laser files: tmp.gcode can name only one. Export one laser toolpath at a time (Toolpaths), or choose one file for the whole job", laser_files.len()))),
+            _ => {
+                return Err(bad(
+                    "laser_tmp",
+                    format!(
+                        "{} laser files: tmp.gcode can name only one. Export one laser toolpath at a time (Toolpaths), or choose one file for the whole job",
+                        laser_files.len()
+                    ),
+                ));
+            }
         }
     }
     Ok(files)
@@ -446,7 +474,13 @@ mod tests {
         let op = |kind: ToolKind, edge: f64| Operation {
             name: "t".into(),
             tool: Tool { kind, diameter: 0.1, ..Tool::default() },
-            passes: vec![Pass { moves: vec![Move { to: [-edge, 0.0, 0.0], rapid: false }, Move { to: [edge, 0.0, 0.0], rapid: false }, Move { to: [80.0, 80.0, 1.0], rapid: true }] }],
+            passes: vec![Pass {
+                moves: vec![
+                    Move { to: [-edge, 0.0, 0.0], rapid: false },
+                    Move { to: [edge, 0.0, 0.0], rapid: false },
+                    Move { to: [80.0, 80.0, 1.0], rapid: true },
+                ],
+            }],
             warnings: Vec::new(),
             dwell_s: 0.0,
         };
@@ -540,7 +574,6 @@ mod tests {
         assert_eq!(u32::from_le_bytes([z[14], z[15], z[16], z[17]]), crc32fast::hash(b"G21\n"));
     }
 }
-
 
 impl exports::craft::plugin::formats_provider::Guest for Exporter {
     fn export_file(entry: String, options: String) -> Result<Vec<u8>, PluginError> {

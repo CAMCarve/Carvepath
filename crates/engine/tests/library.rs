@@ -74,7 +74,13 @@ fn a_tapered_ball_nose_leaves_less_in_a_narrow_valley_than_a_wide_ball() {
 #[test]
 fn cuts_deeper_than_the_tool_reaches_are_flagged() {
     use carvepath_engine::ops::{Move, Operation, Pass};
-    let op = |tool: Tool, z: f64| Operation { name: "P".into(), tool, passes: vec![Pass { moves: vec![Move { to: [0.0, 0.0, z], rapid: false }] }], warnings: Vec::new(), dwell_s: 0.0 };
+    let op = |tool: Tool, z: f64| Operation {
+        name: "P".into(),
+        tool,
+        passes: vec![Pass { moves: vec![Move { to: [0.0, 0.0, z], rapid: false }] }],
+        warnings: Vec::new(),
+        dwell_s: 0.0,
+    };
     let em = Tool { kind: ToolKind::EndMill, diameter: 6.0, flute_length: 10.0, ..Tool::default() };
     let notes = carvepath_engine::setup::check_tools(&[op(em.clone(), -12.0), op(em.clone(), -9.0), op(Tool { flute_length: 0.0, ..em }, -40.0)]);
     assert_eq!(notes.len(), 1, "{notes:?}");
@@ -95,7 +101,7 @@ fn a_tool_shows_its_own_units() {
 
 #[test]
 fn a_tapered_ball_nose_steps_over_a_fraction_of_its_tip() {
-    use carvepath_engine::relief::{finishing, FinishParams, Heightmap};
+    use carvepath_engine::relief::{FinishParams, Heightmap, finishing};
     let tapered = Tool { kind: ToolKind::TaperedBallNose, diameter: 6.35, angle_deg: 7.2, tip_radius: 0.8, stepover: 0.1, ..Tool::default() };
     assert!((tapered.stepover_width() - 0.16).abs() < 1e-12);
     let ball = Tool { kind: ToolKind::BallNose, diameter: 6.35, stepover: 0.1, ..Tool::default() };
@@ -135,7 +141,11 @@ fn an_export_for_another_material_takes_its_feeds_and_speed() {
     use carvepath_engine::setup::Setup;
     let lib = carvepath_engine::library::starter();
     let machine = lib.machines[0].clone();
-    let lt = lib.tools().map(|(_, t)| t).find(|t| t.cutting.iter().any(|c| c.material == "MDF") && t.cutting.iter().any(|c| c.material == "Hardwood")).unwrap();
+    let lt = lib
+        .tools()
+        .map(|(_, t)| t)
+        .find(|t| t.cutting.iter().any(|c| c.material == "MDF") && t.cutting.iter().any(|c| c.material == "Hardwood"))
+        .unwrap();
     let made = lt.tool_for("MDF", &machine);
     assert_eq!(made.material.as_deref(), Some("MDF"));
     let hard = lt.cutting_for("Hardwood", &machine);

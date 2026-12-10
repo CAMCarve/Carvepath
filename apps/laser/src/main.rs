@@ -25,7 +25,9 @@ use carvepath_sender::grbl::{self, Status};
 use carvepath_sender::machine::{self, Command, Event, JobKind, Options, Port};
 use carvepath_sender::sim::{SimConfig, SimGrbl};
 use carvepath_sender::stream::Mode;
-use eframe::egui::{self, Align, CornerRadius, FontId, Layout, Margin, Rangef, Rect, RichText, Sense, Stroke, UiBuilder, ViewportCommand, pos2, vec2};
+use eframe::egui::{
+    self, Align, CornerRadius, FontId, Layout, Margin, Rangef, Rect, RichText, Sense, Stroke, UiBuilder, ViewportCommand, pos2, vec2,
+};
 use menu::Action;
 use serde::{Deserialize, Serialize};
 use theme::{AlertButton, Icon, Kind};
@@ -126,7 +128,16 @@ struct Settings {
 
 impl Default for Settings {
     fn default() -> Settings {
-        Settings { s_max: 1000.0, area: [432.0, 406.0], frame_feed: 3000.0, frame_power: 0.0, jog_step: 10.0, jog_feed: 3000.0, fill_buffer: false, pointer_power: 1.0 }
+        Settings {
+            s_max: 1000.0,
+            area: [432.0, 406.0],
+            frame_feed: 3000.0,
+            frame_power: 0.0,
+            jog_step: 10.0,
+            jog_feed: 3000.0,
+            fill_buffer: false,
+            pointer_power: 1.0,
+        }
     }
 }
 
@@ -297,7 +308,10 @@ impl App {
         };
         let (tx, crx) = channel();
         let (etx, rx) = channel();
-        let opts = Options { mode: if self.settings.fill_buffer { Mode::CharCount { rx_buffer: 127 } } else { Mode::SendWait }, poll: Duration::from_millis(200) };
+        let opts = Options {
+            mode: if self.settings.fill_buffer { Mode::CharCount { rx_buffer: 127 } } else { Mode::SendWait },
+            poll: Duration::from_millis(200),
+        };
         let ctx = ctx.clone();
         let spawned = thread::Builder::new().name("laser".into()).spawn(move || {
             machine::run(port.as_mut(), &crx, &etx, &opts);
@@ -377,7 +391,8 @@ impl App {
                     }
                 }
                 Event::Halted { kind, index, line, code } => {
-                    let file_line = if kind == JobKind::Program { self.file.as_ref().and_then(|f| f.program.file_lines.get(index).copied()) } else { None };
+                    let file_line =
+                        if kind == JobKind::Program { self.file.as_ref().and_then(|f| f.program.file_lines.get(index).copied()) } else { None };
                     let at = file_line.map(|n| format!("file line {n}")).unwrap_or_else(|| format!("line {}", index + 1));
                     let text = format!("Error {code} on {at} ({line}): {}", grbl::error_text(code));
                     self.say(format!("! {text}. Held: Continue or Stop."));
@@ -600,7 +615,9 @@ impl App {
         let inner = Rect::from_min_max(pos2(rect.left() + lead, rect.top()), pos2(rect.right() - 10.0, rect.bottom()));
         ui.scope_builder(UiBuilder::new().max_rect(inner).layout(Layout::left_to_right(Align::Center)), |ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
-            if !self.show_sidebar && theme::toolbar_item(ui, Icon::Sidebar, "Sidebar", true, None, false).on_hover_text("Show the sidebar (⌃⌘S)").clicked() {
+            if !self.show_sidebar
+                && theme::toolbar_item(ui, Icon::Sidebar, "Sidebar", true, None, false).on_hover_text("Show the sidebar (⌃⌘S)").clicked()
+            {
                 acts.push(Action::Sidebar);
             }
             ui.add_space(8.0);
@@ -629,22 +646,35 @@ impl App {
 
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
-                if theme::toolbar_item(ui, Icon::Log, "Log", true, None, self.show_log).on_hover_text("Show the log and console (⇧⌘C)").clicked() {
+                if theme::toolbar_item(ui, Icon::Log, "Log", true, None, self.show_log).on_hover_text("Show the log and console (⇧⌘C)").clicked()
+                {
                     acts.push(Action::Log);
                 }
                 ui.add_space(10.0);
                 let red = Some(p.red);
-                if theme::toolbar_item(ui, Icon::Stop, "Stop", self.connected(), red, false).on_hover_text("Stop everything now and turn the laser off (⌘. or Esc)").clicked() {
+                if theme::toolbar_item(ui, Icon::Stop, "Stop", self.connected(), red, false)
+                    .on_hover_text("Stop everything now and turn the laser off (⌘. or Esc)")
+                    .clicked()
+                {
                     acts.push(Action::Stop);
                 }
                 let (icon, label) = if self.held() { (Icon::Play, "Resume") } else { (Icon::Pause, "Pause") };
-                if theme::toolbar_item(ui, icon, label, self.can_pause(), None, false).on_hover_text("Hold the job: the head stops and the laser goes off (⇧⌘P)").clicked() {
+                if theme::toolbar_item(ui, icon, label, self.can_pause(), None, false)
+                    .on_hover_text("Hold the job: the head stops and the laser goes off (⇧⌘P)")
+                    .clicked()
+                {
                     acts.push(Action::Pause);
                 }
-                if theme::toolbar_item(ui, Icon::Play, "Start", self.can_start(), Some(p.green), false).on_hover_text("Run the file on the laser (⌘↩)").clicked() {
+                if theme::toolbar_item(ui, Icon::Play, "Start", self.can_start(), Some(p.green), false)
+                    .on_hover_text("Run the file on the laser (⌘↩)")
+                    .clicked()
+                {
                     acts.push(Action::Start);
                 }
-                if theme::toolbar_item(ui, Icon::Frame, "Frame", self.can_frame(), None, false).on_hover_text("Trace the job's outline so you can check where it lands (⌘J)").clicked() {
+                if theme::toolbar_item(ui, Icon::Frame, "Frame", self.can_frame(), None, false)
+                    .on_hover_text("Trace the job's outline so you can check where it lands (⌘J)")
+                    .clicked()
+                {
                     acts.push(Action::Frame);
                 }
                 ui.add_space(10.0);
@@ -708,7 +738,11 @@ impl App {
         let (top, _) = ui.allocate_exact_size(vec2(ui.available_width(), TOOLBAR), Sense::hover());
         Self::drag_area(ui, top, "sidebar-drag");
         let button = Rect::from_center_size(pos2(top.right() - 24.0, top.center().y), vec2(40.0, 30.0));
-        if ui.put(button, |ui: &mut egui::Ui| theme::toolbar_item(ui, Icon::Sidebar, "", true, None, false)).on_hover_text("Hide the sidebar (⌃⌘S)").clicked() {
+        if ui
+            .put(button, |ui: &mut egui::Ui| theme::toolbar_item(ui, Icon::Sidebar, "", true, None, false))
+            .on_hover_text("Hide the sidebar (⌃⌘S)")
+            .clicked()
+        {
             acts.push(Action::Sidebar);
         }
 
@@ -868,16 +902,25 @@ impl App {
             ui.horizontal(|ui| {
                 ui.add_space(((ui.available_width() - width) / 2.0).max(0.0));
                 let (area, _) = ui.allocate_exact_size(vec2(width, width), Sense::hover());
-                let cell = |c: f32, r: f32| Rect::from_min_size(pos2(area.left() + c * (size + gap), area.top() + r * (size + gap)), vec2(size, size));
+                let cell =
+                    |c: f32, r: f32| Rect::from_min_size(pos2(area.left() + c * (size + gap), area.top() + r * (size + gap)), vec2(size, size));
                 let step = self.settings.jog_step;
-                let pad =
-                    [(Icon::Up, 1.0f32, 0.0f32, "Jog Y+", (0.0, step)), (Icon::Left, 0.0, 1.0, "Jog X−", (-step, 0.0)), (Icon::Right, 2.0, 1.0, "Jog X+", (step, 0.0)), (Icon::Down, 1.0, 2.0, "Jog Y−", (0.0, -step))];
+                let pad = [
+                    (Icon::Up, 1.0f32, 0.0f32, "Jog Y+", (0.0, step)),
+                    (Icon::Left, 0.0, 1.0, "Jog X−", (-step, 0.0)),
+                    (Icon::Right, 2.0, 1.0, "Jog X+", (step, 0.0)),
+                    (Icon::Down, 1.0, 2.0, "Jog Y−", (0.0, -step)),
+                ];
                 for (icon, c, r, name, d) in pad {
                     if ui.put(cell(c, r), |ui: &mut egui::Ui| theme::icon_button(ui, icon, size, can_jog, name)).on_hover_text(name).clicked() {
                         jog = Some(d);
                     }
                 }
-                if ui.put(cell(1.0, 1.0), |ui: &mut egui::Ui| theme::icon_button(ui, Icon::Home, size, ready, "Home")).on_hover_text("Home the laser ($H, ⇧⌘H)").clicked() {
+                if ui
+                    .put(cell(1.0, 1.0), |ui: &mut egui::Ui| theme::icon_button(ui, Icon::Home, size, ready, "Home"))
+                    .on_hover_text("Home the laser ($H, ⇧⌘H)")
+                    .clicked()
+                {
                     acts.push(Action::Home);
                 }
             });
@@ -936,25 +979,27 @@ impl App {
 
     fn status_bar(&self, ui: &mut egui::Ui) {
         let p = theme::pal(ui);
-        ui.horizontal_centered(|ui| {
-            match &self.run {
-                Some(r) => {
-                    let frac = if r.total > 0 { r.acked as f32 / r.total as f32 } else { 0.0 };
-                    let (bar, _) = ui.allocate_exact_size(vec2(180.0, 6.0), Sense::hover());
-                    ui.painter().rect_filled(bar, CornerRadius::same(3), p.track);
-                    let mut done = bar;
-                    done.set_width(bar.width() * frac);
-                    ui.painter().rect_filled(done, CornerRadius::same(3), p.accent);
-                    ui.label(RichText::new(format!("{}: {} of {} lines · {}", what(r.kind), r.acked, r.total, clock(r.started.elapsed()))).size(11.0).color(p.secondary));
-                }
-                None => {
-                    let text = match (&self.conn, &self.file) {
-                        (None, _) => "Not connected".to_string(),
-                        (Some(c), None) => format!("Connected to {}", c.name),
-                        (Some(c), Some(f)) => format!("Connected to {} · {} ready", c.name, f.name),
-                    };
-                    ui.label(RichText::new(text).size(11.0).color(p.secondary));
-                }
+        ui.horizontal_centered(|ui| match &self.run {
+            Some(r) => {
+                let frac = if r.total > 0 { r.acked as f32 / r.total as f32 } else { 0.0 };
+                let (bar, _) = ui.allocate_exact_size(vec2(180.0, 6.0), Sense::hover());
+                ui.painter().rect_filled(bar, CornerRadius::same(3), p.track);
+                let mut done = bar;
+                done.set_width(bar.width() * frac);
+                ui.painter().rect_filled(done, CornerRadius::same(3), p.accent);
+                ui.label(
+                    RichText::new(format!("{}: {} of {} lines · {}", what(r.kind), r.acked, r.total, clock(r.started.elapsed())))
+                        .size(11.0)
+                        .color(p.secondary),
+                );
+            }
+            None => {
+                let text = match (&self.conn, &self.file) {
+                    (None, _) => "Not connected".to_string(),
+                    (Some(c), None) => format!("Connected to {}", c.name),
+                    (Some(c), Some(f)) => format!("Connected to {} · {} ready", c.name, f.name),
+                };
+                ui.label(RichText::new(text).size(11.0).color(p.secondary));
             }
         });
     }
@@ -964,17 +1009,26 @@ impl App {
     fn console(&mut self, ui: &mut egui::Ui) {
         let p = theme::pal(ui);
         let ready = self.ready();
-        egui::Panel::bottom("console-line").show_separator_line(false).frame(egui::Frame::new().inner_margin(Margin::symmetric(0, 6))).show(ui, |ui| {
-            ui.horizontal(|ui| {
-                let edit = ui.add_enabled(ready, egui::TextEdit::singleline(&mut self.console).hint_text("Send a line to the laser, such as $I or $$").font(FontId::monospace(11.5)).desired_width(ui.available_width() - 80.0));
-                let enter = edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                if (theme::button(ui, "Send", Kind::Push, ready).clicked() || enter) && ready {
-                    let line = std::mem::take(&mut self.console);
-                    self.manual(&line);
-                    edit.request_focus();
-                }
-            });
-        });
+        egui::Panel::bottom("console-line").show_separator_line(false).frame(egui::Frame::new().inner_margin(Margin::symmetric(0, 6))).show(
+            ui,
+            |ui| {
+                ui.horizontal(|ui| {
+                    let edit = ui.add_enabled(
+                        ready,
+                        egui::TextEdit::singleline(&mut self.console)
+                            .hint_text("Send a line to the laser, such as $I or $$")
+                            .font(FontId::monospace(11.5))
+                            .desired_width(ui.available_width() - 80.0),
+                    );
+                    let enter = edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    if (theme::button(ui, "Send", Kind::Push, ready).clicked() || enter) && ready {
+                        let line = std::mem::take(&mut self.console);
+                        self.manual(&line);
+                        edit.request_focus();
+                    }
+                });
+            },
+        );
         egui::ScrollArea::vertical().stick_to_bottom(true).auto_shrink([false, false]).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 1.0;
             for l in &self.log {
@@ -1034,12 +1088,34 @@ impl App {
         let cancel = AlertButton { text: "Cancel", kind: Kind::Default };
         let answer = match alert {
             Alert::Dangerous => {
-                let why: Vec<String> = self.file.as_ref().map(|f| f.program.checks.iter().filter(|c| c.severity == Severity::Danger).map(|c| c.text.clone()).collect()).unwrap_or_default();
+                let why: Vec<String> = self
+                    .file
+                    .as_ref()
+                    .map(|f| f.program.checks.iter().filter(|c| c.severity == Severity::Danger).map(|c| c.text.clone()).collect())
+                    .unwrap_or_default();
                 let message = format!("{}\n\nStart it only if you are sure it was made for the laser.", why.join("\n"));
-                theme::alert(ctx, "alert-dangerous", "This file may not be for a laser", &message, &[cancel, AlertButton { text: "Start Anyway", kind: Kind::Destructive }])
+                theme::alert(
+                    ctx,
+                    "alert-dangerous",
+                    "This file may not be for a laser",
+                    &message,
+                    &[cancel, AlertButton { text: "Start Anyway", kind: Kind::Destructive }],
+                )
             }
-            Alert::Quit => theme::alert(ctx, "alert-quit", "A job is running", "Closing the window stops the laser and ends the job.", &[cancel, AlertButton { text: "Stop and Quit", kind: Kind::Destructive }]),
-            Alert::Disconnect => theme::alert(ctx, "alert-disconnect", "A job is running", "Disconnecting stops the laser and ends the job.", &[cancel, AlertButton { text: "Stop and Disconnect", kind: Kind::Destructive }]),
+            Alert::Quit => theme::alert(
+                ctx,
+                "alert-quit",
+                "A job is running",
+                "Closing the window stops the laser and ends the job.",
+                &[cancel, AlertButton { text: "Stop and Quit", kind: Kind::Destructive }],
+            ),
+            Alert::Disconnect => theme::alert(
+                ctx,
+                "alert-disconnect",
+                "A job is running",
+                "Disconnecting stops the laser and ends the job.",
+                &[cancel, AlertButton { text: "Stop and Disconnect", kind: Kind::Destructive }],
+            ),
         };
         match answer {
             Some(0) => self.alert = None,
@@ -1077,7 +1153,12 @@ impl App {
             self.settings_frames += 1;
             ctx.request_repaint();
         }
-        let builder = egui::ViewportBuilder::default().with_title("Settings").with_inner_size([460.0, 470.0]).with_resizable(false).with_minimize_button(false).with_maximize_button(false);
+        let builder = egui::ViewportBuilder::default()
+            .with_title("Settings")
+            .with_inner_size([460.0, 470.0])
+            .with_resizable(false)
+            .with_minimize_button(false)
+            .with_maximize_button(false);
         ctx.show_viewport_immediate(settings_id(), builder, |ui, _class| {
             let p = theme::pal(ui);
             if ui.input(|i| i.viewport().close_requested()) || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
@@ -1168,7 +1249,8 @@ impl eframe::App for App {
 
         // Commands from the menu bar. The Edit ones go to egui first, so the text field being
         // typed in gets them this frame.
-        let (edits, mut acts): (Vec<Action>, Vec<Action>) = self.menus.as_ref().map(|m| m.actions()).unwrap_or_default().into_iter().partition(|a| a.is_edit());
+        let (edits, mut acts): (Vec<Action>, Vec<Action>) =
+            self.menus.as_ref().map(|m| m.actions()).unwrap_or_default().into_iter().partition(|a| a.is_edit());
         for a in edits {
             if let Some(e) = edit_event(a) {
                 ctx.input_mut(|i| i.events.push(e));
@@ -1219,11 +1301,19 @@ impl eframe::App for App {
             ui.painter().vline(edge - 0.25, r.response.rect.y_range(), hairline);
         }
         let lead = if self.show_sidebar || fullscreen { 8.0 } else { LIGHTS_ROOM };
-        let r = egui::Panel::top("toolbar").exact_size(TOOLBAR).show_separator_line(false).frame(egui::Frame::new().fill(p.chrome)).show(ui, |ui| self.toolbar(ui, lead));
+        let r = egui::Panel::top("toolbar")
+            .exact_size(TOOLBAR)
+            .show_separator_line(false)
+            .frame(egui::Frame::new().fill(p.chrome))
+            .show(ui, |ui| self.toolbar(ui, lead));
         acts.extend(r.inner);
         let bar = r.response.rect;
         ui.painter().hline(bar.x_range(), bar.bottom() - 0.25, hairline);
-        let r = egui::Panel::bottom("statusbar").exact_size(26.0).show_separator_line(false).frame(egui::Frame::new().fill(p.chrome).inner_margin(Margin::symmetric(12, 0))).show(ui, |ui| self.status_bar(ui));
+        let r = egui::Panel::bottom("statusbar")
+            .exact_size(26.0)
+            .show_separator_line(false)
+            .frame(egui::Frame::new().fill(p.chrome).inner_margin(Margin::symmetric(12, 0)))
+            .show(ui, |ui| self.status_bar(ui));
         ui.painter().hline(r.response.rect.x_range(), r.response.rect.top() + 0.25, hairline);
         if self.show_log {
             let r = egui::Panel::bottom("log")
@@ -1259,7 +1349,14 @@ impl eframe::App for App {
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
-        let saved = Saved { settings: self.settings.clone(), port: self.port.clone(), baud: self.baud, all_ports: self.all_ports, sidebar: self.show_sidebar, log: self.show_log };
+        let saved = Saved {
+            settings: self.settings.clone(),
+            port: self.port.clone(),
+            baud: self.baud,
+            all_ports: self.all_ports,
+            sidebar: self.show_sidebar,
+            log: self.show_log,
+        };
         eframe::set_value(storage, eframe::APP_KEY, &saved);
     }
 
@@ -1274,7 +1371,13 @@ impl eframe::App for App {
 
 /// What egui would have had from the keyboard for an Edit menu command.
 fn edit_event(a: Action) -> Option<egui::Event> {
-    let key = |key, shift| egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers { shift, ..egui::Modifiers::COMMAND } };
+    let key = |key, shift| egui::Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers { shift, ..egui::Modifiers::COMMAND },
+    };
     match a {
         Action::Copy => Some(egui::Event::Copy),
         Action::Cut => Some(egui::Event::Cut),

@@ -21,12 +21,7 @@ pub struct SimConfig {
 
 impl Default for SimConfig {
     fn default() -> Self {
-        SimConfig {
-            rx_buffer: 128,
-            planner: 16,
-            ms_per_block: 0,
-            fail_on: None,
-        }
+        SimConfig { rx_buffer: 128, planner: 16, ms_per_block: 0, fail_on: None }
     }
 }
 
@@ -93,12 +88,7 @@ impl SimGrbl {
             let raw: Vec<u8> = self.rx.drain(..=at).collect();
             let line = String::from_utf8_lossy(&raw).trim().to_string();
             self.received.push(line.clone());
-            if self
-                .cfg
-                .fail_on
-                .as_deref()
-                .is_some_and(|f| line.contains(f))
-            {
+            if self.cfg.fail_on.as_deref().is_some_and(|f| line.contains(f)) {
                 self.say("error:20");
                 continue;
             }
@@ -152,9 +142,7 @@ impl SimGrbl {
             return;
         }
         let every = Duration::from_millis(self.cfg.ms_per_block);
-        while !self.planner.is_empty()
-            && (self.cfg.ms_per_block == 0 || self.last_step.elapsed() >= every)
-        {
+        while !self.planner.is_empty() && (self.cfg.ms_per_block == 0 || self.last_step.elapsed() >= every) {
             if let Some(p) = self.planner.pop_front() {
                 self.pos = p;
             }
@@ -172,12 +160,7 @@ impl Port for SimGrbl {
         for &b in bytes {
             match b {
                 b'?' => {
-                    let st = format!(
-                        "<{}|MPos:{:.3},{:.3},0.000|FS:0,0>",
-                        self.state(),
-                        self.pos[0],
-                        self.pos[1]
-                    );
+                    let st = format!("<{}|MPos:{:.3},{:.3},0.000|FS:0,0>", self.state(), self.pos[0], self.pos[1]);
                     self.say(&st);
                 }
                 b'!' => self.held = !self.planner.is_empty() || self.held,

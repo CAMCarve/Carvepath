@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::ops::{Move, Operation, Pass, Tool, ToolKind};
 use crate::relief::Heightmap;
-use crate::{err, simplify, Error};
+use crate::{Error, err, simplify};
 
 /// The long side images are kept at, pixels.
 pub const KEEP_PIXELS: usize = 1024;
@@ -155,9 +155,8 @@ fn decode_png(bytes: &[u8]) -> Result<Gray, Error> {
     let (w, h) = (info.width as usize, info.height as usize);
     let sixteen = info.bit_depth == png::BitDepth::Sixteen;
     let ch = info.color_type.samples();
-    let sample = |k: usize| -> f64 {
-        if sixteen { u16::from_be_bytes([buf[2 * k], buf[2 * k + 1]]) as f64 / 65535.0 } else { buf[k] as f64 / 255.0 }
-    };
+    let sample =
+        |k: usize| -> f64 { if sixteen { u16::from_be_bytes([buf[2 * k], buf[2 * k + 1]]) as f64 / 65535.0 } else { buf[k] as f64 / 255.0 } };
     let mut px = Vec::with_capacity(w * h);
     for p in 0..w * h {
         let b = p * ch;
@@ -185,10 +184,9 @@ fn decode_jpeg(bytes: &[u8]) -> Result<Gray, Error> {
     let px = match info.pixel_format {
         jpeg_decoder::PixelFormat::L8 => data.iter().map(|&v| v as u16 * 257).collect(),
         jpeg_decoder::PixelFormat::L16 => data.chunks(2).map(|c| u16::from_be_bytes([c[0], c[1]])).collect(),
-        jpeg_decoder::PixelFormat::RGB24 => data
-            .chunks(3)
-            .map(|c| (luminance(c[0] as f64, c[1] as f64, c[2] as f64) / 255.0 * 65535.0).round() as u16)
-            .collect(),
+        jpeg_decoder::PixelFormat::RGB24 => {
+            data.chunks(3).map(|c| (luminance(c[0] as f64, c[1] as f64, c[2] as f64) / 255.0 * 65535.0).round() as u16).collect()
+        }
         jpeg_decoder::PixelFormat::CMYK32 => data
             .chunks(4)
             .map(|c| {
@@ -328,9 +326,9 @@ impl ImageRelief {
             resolution
         } else {
             {
-            let k = if detail > 0.0 { detail } else { 1.0 };
-            (w.max(h) / (600.0 * k)).max(tool_diameter / (24.0 * k)).max(self.place.pixel(g)).max(0.02)
-        }
+                let k = if detail > 0.0 { detail } else { 1.0 };
+                (w.max(h) / (600.0 * k)).max(tool_diameter / (24.0 * k)).max(self.place.pixel(g)).max(0.02)
+            }
         };
         let mut res = res;
         while ((w / res) as usize + 1) * ((h / res) as usize + 1) > crate::relief::MAX_SAMPLES {

@@ -49,7 +49,10 @@ pub fn show(ui: &mut Ui, v: &View) {
         None => whole,
     };
     let sr = rect_of(&sheet);
-    painter.add(Shadow { offset: [0, 2], blur: 12, spread: 0, color: Color32::from_black_alpha(if p.dark { 90 } else { 26 }) }.as_shape(sr, CornerRadius::same(3)));
+    painter.add(
+        Shadow { offset: [0, 2], blur: 12, spread: 0, color: Color32::from_black_alpha(if p.dark { 90 } else { 26 }) }
+            .as_shape(sr, CornerRadius::same(3)),
+    );
     painter.rect_filled(sr, CornerRadius::same(3), sheet_fill);
     let grid = Stroke::new(0.5, if p.dark { Color32::from_white_alpha(10) } else { Color32::from_black_alpha(10) });
     let step = if scale * 10.0 > 6.0 { 10.0 } else { 50.0 };
@@ -87,7 +90,12 @@ pub fn show(ui: &mut Ui, v: &View) {
         }
         if let Some(fb) = prog.frame_bounds() {
             let r = Rect::from_two_pos(at(fb.min), at(fb.max)).expand(2.0);
-            painter.add(egui::Shape::dashed_line(&[r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()], Stroke::new(1.0, p.orange), 5.0, 3.0));
+            painter.add(egui::Shape::dashed_line(
+                &[r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()],
+                Stroke::new(1.0, p.orange),
+                5.0,
+                3.0,
+            ));
         }
     }
 
@@ -102,6 +110,13 @@ pub fn show(ui: &mut Ui, v: &View) {
     if v.program.is_none() {
         let c = sr.center();
         theme::text_at(&painter, c - Vec2::new(0.0, 10.0), egui::Align2::CENTER_CENTER, "No File Open", 17.0, p.secondary);
-        theme::text_at(&painter, c + Vec2::new(0.0, 14.0), egui::Align2::CENTER_CENTER, "Choose File › Open, or drop a G-code file here.", 12.0, p.tertiary);
+        theme::text_at(
+            &painter,
+            c + Vec2::new(0.0, 14.0),
+            egui::Align2::CENTER_CENTER,
+            "Choose File › Open, or drop a G-code file here.",
+            12.0,
+            p.tertiary,
+        );
     }
 }

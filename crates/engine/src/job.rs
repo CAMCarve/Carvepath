@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 use crate::ops::{self, Operation, Tool, ToolKind};
-use crate::{err, Error, Params, Sketch};
+use crate::{Error, Params, Sketch, err};
 
 /// Where the list lives in the design's metadata.
 pub const METADATA_KEY: &str = "org.carvepath.job";
@@ -221,7 +221,9 @@ impl ToolpathDef {
         if self.profiles.is_empty() && self.curves.is_empty() {
             return Ok(sketch.clone());
         }
-        let gone = || Error(format!("{}: a picked shape is no longer in sketch '{}' (it was edited): edit the toolpath and pick again", self.name, sketch.name));
+        let gone = || {
+            Error(format!("{}: a picked shape is no longer in sketch '{}' (it was edited): edit the toolpath and pick again", self.name, sketch.name))
+        };
         let mut keep: std::collections::BTreeSet<String> = self.curves.iter().cloned().collect();
         let mut profiles = Vec::new();
         for i in &self.profiles {
@@ -378,7 +380,9 @@ pub fn compute(def: &ToolpathDef, sketch: &Sketch) -> Result<Vec<Operation>, Err
             }
             Ok(named(vec![ops::thread_mill(&circles, p)?]))
         }
-        Kind::Roughing3d(_) | Kind::Finishing3d(_) | Kind::PhotoVcarve(_) => err(format!("{}: a 3D toolpath is computed from its model, not a sketch", def.name)),
+        Kind::Roughing3d(_) | Kind::Finishing3d(_) | Kind::PhotoVcarve(_) => {
+            err(format!("{}: a 3D toolpath is computed from its model, not a sketch", def.name))
+        }
         Kind::Inlay { inlay, params, v_tool, clear_tool, part } => {
             // The plug's background must be cleared flat around it: uncut
             // background would stop the plug from seating in the pocket.
@@ -625,7 +629,9 @@ pub fn rebuild(
         let mut hm = match models.get(&key) {
             Some(hm) => hm.clone(),
             None => {
-                let hm = crate::relief::read_body(src, &def.sketch, tool_d, meta, &mut run).map_err(|e| Error(format!("{} ({}): {}", def.name, def.sketch, e.0)))?.map;
+                let hm = crate::relief::read_body(src, &def.sketch, tool_d, meta, &mut run)
+                    .map_err(|e| Error(format!("{} ({}): {}", def.name, def.sketch, e.0)))?
+                    .map;
                 models.insert(key, hm.clone());
                 hm
             }
@@ -663,7 +669,9 @@ fn settled(v: &serde_json::Value, drop: &[&str]) -> serde_json::Value {
             serde_json::json!(if r == 0.0 { 0.0 } else { r })
         }),
         Value::Array(a) => Value::Array(a.iter().map(|x| settled(x, drop)).collect()),
-        Value::Object(o) => Value::Object(o.iter().filter(|(k, _)| !drop.contains(&k.as_str())).map(|(k, x)| (k.clone(), settled(x, drop))).collect()),
+        Value::Object(o) => {
+            Value::Object(o.iter().filter(|(k, _)| !drop.contains(&k.as_str())).map(|(k, x)| (k.clone(), settled(x, drop))).collect())
+        }
         other => other.clone(),
     }
 }
@@ -672,7 +680,8 @@ fn settled(v: &serde_json::Value, drop: &[&str]) -> serde_json::Value {
 /// plane. Constraints, solver state and flags are left out: they don't move the toolpath.
 pub fn sketch_source(inspected: &serde_json::Value) -> String {
     let keep = ["curves", "profiles", "profiles_3d", "wires", "world_plane"];
-    let picked: serde_json::Map<String, serde_json::Value> = keep.iter().map(|k| (k.to_string(), settled(&inspected[*k], &["fixed", "fully_constrained"]))).collect();
+    let picked: serde_json::Map<String, serde_json::Value> =
+        keep.iter().map(|k| (k.to_string(), settled(&inspected[*k], &["fixed", "fully_constrained"]))).collect();
     serde_json::Value::Object(picked).to_string()
 }
 

@@ -1,6 +1,6 @@
 // Renders a sample job's toolpaths (top view) to out/job.svg.
-use carvepath_engine::ops::*;
 use carvepath_engine::Region;
+use carvepath_engine::ops::*;
 
 fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> Vec<[f64; 2]> {
     vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
@@ -11,14 +11,22 @@ fn main() {
     let pocket_area = vec![Region { outer: rect(10.0, 10.0, 50.0, 40.0), holes: vec![rect(25.0, 20.0, 35.0, 30.0)] }];
     let em = Tool { kind: ToolKind::EndMill, diameter: 6.0, pass_depth: 3.0, ..Tool::default() };
     let ops = vec![
-        pocket(&pocket_area, &PocketParams { tool: em.clone(), depth: 4.0, style: PocketStyle::Raster, raster_angle_deg: 0.0, ..PocketParams::default() }).unwrap(),
+        pocket(
+            &pocket_area,
+            &PocketParams { tool: em.clone(), depth: 4.0, style: PocketStyle::Raster, raster_angle_deg: 0.0, ..PocketParams::default() },
+        )
+        .unwrap(),
         drill(&[([65.0, 15.0], 2.0), ([65.0, 35.0], 2.0)], &DrillParams::default()).unwrap(),
         chamfer(&plate, &ChamferParams { width: 1.5, ..ChamferParams::default() }).unwrap(),
         profile(&plate, &ProfileParams { tool: em, depth: 12.0, tabs: 4, tab_length: 8.0, tab_thickness: 3.0, ..ProfileParams::default() }).unwrap(),
     ];
     let colours = ["#22d3ee", "#f472b6", "#fde047", "#a3e635"];
     let (m, w, h) = (8.0, 96.0, 66.0);
-    let mut s = format!(r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{}" height="{}"><rect width="100%" height="100%" fill="#1f2430"/>"##, w * 14.0, h * 14.0);
+    let mut s = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{}" height="{}"><rect width="100%" height="100%" fill="#1f2430"/>"##,
+        w * 14.0,
+        h * 14.0
+    );
     let tx = |x: f64| x + m;
     let ty = |y: f64| h - (y + m);
     for poly in [rect(0.0, 0.0, 80.0, 50.0), rect(10.0, 10.0, 50.0, 40.0), rect(25.0, 20.0, 35.0, 30.0)] {
@@ -41,7 +49,13 @@ fn main() {
             let last = o.passes.last().unwrap();
             for w2 in last.moves.windows(2) {
                 if (w2[0].to[2] + 9.0).abs() < 1e-6 && (w2[1].to[2] + 9.0).abs() < 1e-6 {
-                    s += &format!(r##"<line x1="{:.3}" y1="{:.3}" x2="{:.3}" y2="{:.3}" stroke="#ef4444" stroke-width="1.4"/>"##, tx(w2[0].to[0]), ty(w2[0].to[1]), tx(w2[1].to[0]), ty(w2[1].to[1]));
+                    s += &format!(
+                        r##"<line x1="{:.3}" y1="{:.3}" x2="{:.3}" y2="{:.3}" stroke="#ef4444" stroke-width="1.4"/>"##,
+                        tx(w2[0].to[0]),
+                        ty(w2[0].to[1]),
+                        tx(w2[1].to[0]),
+                        ty(w2[1].to[1])
+                    );
                 }
             }
         }

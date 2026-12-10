@@ -489,7 +489,10 @@ pub fn check_against(ops: &[Operation], job: &JobSetup) -> Vec<String> {
             let tol = 1e-3;
             let out = lo[0] < job.x - tol || lo[1] < job.y - tol || hi[0] > job.x + job.width + tol || hi[1] > job.y + job.height + tol;
             if out {
-                notes.push(format!("{} goes outside the material (it spans X {:.1} to {:.1}, Y {:.1} to {:.1} in the design)", o.name, lo[0], hi[0], lo[1], hi[1]));
+                notes.push(format!(
+                    "{} goes outside the material (it spans X {:.1} to {:.1}, Y {:.1} to {:.1} in the design)",
+                    o.name, lo[0], hi[0], lo[1], hi[1]
+                ));
             }
         }
     }
@@ -675,7 +678,20 @@ impl Post {
     }
     /// The program as Carvepath has always written it: mm, Z0 on the material top, no home moves.
     pub fn plain(safe_z: f64) -> Post {
-        Post { safe_z, home: None, return_home: false, units: Units::Mm, tool_change: ToolChange::Pause, spindle_delay_s: 0.0, spindle_start: SpindleStart::None, z_zero: ZZero::Surface, surface_z: 0.0, plunge_z: None, arcs: true, syntax: Syntax::GRBL }
+        Post {
+            safe_z,
+            home: None,
+            return_home: false,
+            units: Units::Mm,
+            tool_change: ToolChange::Pause,
+            spindle_delay_s: 0.0,
+            spindle_start: SpindleStart::None,
+            z_zero: ZZero::Surface,
+            surface_z: 0.0,
+            plunge_z: None,
+            arcs: true,
+            syntax: Syntax::GRBL,
+        }
     }
     /// From the design's setup; `fallback_safe_z` when there is no Machine Setup.
     pub fn from_setup(setup: &Setup, fallback_safe_z: f64) -> Post {
@@ -683,7 +699,14 @@ impl Post {
         let dz = job.map_or(0.0, |j| j.z_shift());
         let z_zero = job.map_or(ZZero::Surface, |j| j.z_zero);
         match setup.machine {
-            None => Post { safe_z: fallback_safe_z + dz, z_zero, surface_z: dz, spindle_start: SpindleStart::Pause, units: setup.machine_or_default().units, ..Post::plain(fallback_safe_z) },
+            None => Post {
+                safe_z: fallback_safe_z + dz,
+                z_zero,
+                surface_z: dz,
+                spindle_start: SpindleStart::Pause,
+                units: setup.machine_or_default().units,
+                ..Post::plain(fallback_safe_z)
+            },
             Some(m) => Post {
                 safe_z: m.safe_z + dz,
                 home: Some([m.home_x, m.home_y, m.home_z + dz]),

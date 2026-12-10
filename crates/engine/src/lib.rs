@@ -21,12 +21,12 @@ use std::collections::{HashMap, HashSet};
 
 pub mod clearing;
 pub mod estimate;
-pub mod ops;
+pub mod image;
 pub mod job;
 pub mod laser;
-pub mod relief;
-pub mod image;
 pub mod library;
+pub mod ops;
+pub mod relief;
 pub mod setup;
 pub mod store;
 
@@ -185,9 +185,7 @@ fn dist(a: P2, b: P2) -> f64 {
 
 /// Flatten one curve to a polyline (start..=end), segments ≤ step.
 fn flatten(c: &Curve, step: f64) -> Result<Vec<P2>, Error> {
-    let need = |o: Option<P2>, what: &str| {
-        o.ok_or_else(|| Error(format!("curve {}: missing {what}", c.id)))
-    };
+    let need = |o: Option<P2>, what: &str| o.ok_or_else(|| Error(format!("curve {}: missing {what}", c.id)));
     match c.kind.as_str() {
         "line" => {
             let (a, b) = (need(c.start_at, "start_at")?, need(c.end_at, "end_at")?);
@@ -202,11 +200,7 @@ fn flatten(c: &Curve, step: f64) -> Result<Vec<P2>, Error> {
         "conic" => {
             // Rational quadratic Bézier; weight of the apex w = rho / (1 - rho).
             // rho = 0.5 (TrueType glyphs) is an ordinary quadratic.
-            let (a, m, b) = (
-                need(c.start_at, "start_at")?,
-                need(c.apex_at, "apex_at")?,
-                need(c.end_at, "end_at")?,
-            );
+            let (a, m, b) = (need(c.start_at, "start_at")?, need(c.apex_at, "apex_at")?, need(c.end_at, "end_at")?);
             let rho = c.rho.unwrap_or(0.5).clamp(1e-6, 1.0 - 1e-6);
             let w = rho / (1.0 - rho);
             let approx = dist(a, m) + dist(m, b);
@@ -216,18 +210,12 @@ fn flatten(c: &Curve, step: f64) -> Result<Vec<P2>, Error> {
                     let t = i as f64 / n as f64;
                     let (b0, b1, b2) = ((1.0 - t).powi(2), 2.0 * t * (1.0 - t) * w, t * t);
                     let d = b0 + b1 + b2;
-                    [
-                        (b0 * a[0] + b1 * m[0] + b2 * b[0]) / d,
-                        (b0 * a[1] + b1 * m[1] + b2 * b[1]) / d,
-                    ]
+                    [(b0 * a[0] + b1 * m[0] + b2 * b[0]) / d, (b0 * a[1] + b1 * m[1] + b2 * b[1]) / d]
                 })
                 .collect())
         }
         "circle" => {
-            let (o, r) = (
-                need(c.center_at, "center_at")?,
-                c.radius.ok_or_else(|| Error(format!("curve {}: missing radius", c.id)))?,
-            );
+            let (o, r) = (need(c.center_at, "center_at")?, c.radius.ok_or_else(|| Error(format!("curve {}: missing radius", c.id)))?);
             let n = ((std::f64::consts::TAU * r) / step).ceil().max(8.0) as usize;
             Ok((0..=n)
                 .map(|i| {
@@ -238,11 +226,7 @@ fn flatten(c: &Curve, step: f64) -> Result<Vec<P2>, Error> {
         }
         "arc" => {
             // SolidCraft arcs run counter-clockwise from start to end about centre.
-            let (o, a, b) = (
-                need(c.center_at, "center_at")?,
-                need(c.start_at, "start_at")?,
-                need(c.end_at, "end_at")?,
-            );
+            let (o, a, b) = (need(c.center_at, "center_at")?, need(c.start_at, "start_at")?, need(c.end_at, "end_at")?);
             let r = dist(o, a);
             let a0 = (a[1] - o[1]).atan2(a[0] - o[0]);
             let mut a1 = (b[1] - o[1]).atan2(b[0] - o[0]);
@@ -257,10 +241,7 @@ fn flatten(c: &Curve, step: f64) -> Result<Vec<P2>, Error> {
                 })
                 .collect())
         }
-        other => err(format!(
-            "curve {}: type '{other}' not supported yet (line, conic, arc, circle)",
-            c.id
-        )),
+        other => err(format!("curve {}: type '{other}' not supported yet (line, conic, arc, circle)", c.id)),
     }
 }
 
@@ -270,9 +251,7 @@ fn build_loop(ids: &[String], curves: &HashMap<&str, &Curve>, step: f64) -> Resu
     const TOL: f64 = 1e-3;
     let mut pieces: Vec<Vec<P2>> = Vec::new();
     for id in ids {
-        let c = curves
-            .get(id.as_str())
-            .ok_or_else(|| Error(format!("profile names unknown curve {id}")))?;
+        let c = curves.get(id.as_str()).ok_or_else(|| Error(format!("profile names unknown curve {id}")))?;
         let piece = flatten(c, step)?;
         if piece.len() < 2 {
             return err(format!("curve {id} is too short to follow"));
@@ -320,9 +299,7 @@ fn point_in_loop(p: P2, poly: &[P2]) -> bool {
     let mut j = n - 1;
     for i in 0..n {
         let (a, b) = (poly[i], poly[j]);
-        if (a[1] > p[1]) != (b[1] > p[1])
-            && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0]
-        {
+        if (a[1] > p[1]) != (b[1] > p[1]) && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0] {
             inside = !inside;
         }
         j = i;
@@ -359,11 +336,7 @@ impl Region {
 fn seg_dist(p: P2, a: P2, b: P2) -> f64 {
     let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
     let l2 = dx * dx + dy * dy;
-    let t = if l2 == 0.0 {
-        0.0
-    } else {
-        (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2).clamp(0.0, 1.0)
-    };
+    let t = if l2 == 0.0 { 0.0 } else { (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2).clamp(0.0, 1.0) };
     dist(p, [a[0] + t * dx, a[1] + t * dy])
 }
 
@@ -372,15 +345,8 @@ fn circumcenter(a: P2, b: P2, c: P2) -> Option<P2> {
     if d.abs() < 1e-12 {
         return None;
     }
-    let (a2, b2, c2) = (
-        a[0] * a[0] + a[1] * a[1],
-        b[0] * b[0] + b[1] * b[1],
-        c[0] * c[0] + c[1] * c[1],
-    );
-    Some([
-        (a2 * (b[1] - c[1]) + b2 * (c[1] - a[1]) + c2 * (a[1] - b[1])) / d,
-        (a2 * (c[0] - b[0]) + b2 * (a[0] - c[0]) + c2 * (b[0] - a[0])) / d,
-    ])
+    let (a2, b2, c2) = (a[0] * a[0] + a[1] * a[1], b[0] * b[0] + b[1] * b[1], c[0] * c[0] + c[1] * c[1]);
+    Some([(a2 * (b[1] - c[1]) + b2 * (c[1] - a[1]) + c2 * (a[1] - b[1])) / d, (a2 * (c[0] - b[0]) + b2 * (a[0] - c[0]) + c2 * (b[0] - a[0])) / d])
 }
 
 // ---------------------------------------------------------- medial axis ----
@@ -397,10 +363,7 @@ fn medial_axis(region: &Region) -> Result<Axis, Error> {
     for l in region.loops() {
         let mut handles = Vec::with_capacity(l.len());
         for p in l {
-            handles.push(
-                cdt.insert(Point2::new(p[0], p[1]))
-                    .map_err(|e| Error(format!("triangulation: {e:?}")))?,
-            );
+            handles.push(cdt.insert(Point2::new(p[0], p[1])).map_err(|e| Error(format!("triangulation: {e:?}")))?);
         }
         for i in 0..handles.len() {
             let (a, b) = (handles[i], handles[(i + 1) % handles.len()]);
@@ -440,10 +403,7 @@ fn medial_axis(region: &Region) -> Result<Axis, Error> {
         let (Some(f1), Some(f2)) = (d.face().as_inner(), d.rev().face().as_inner()) else {
             continue;
         };
-        if let (Some(&a), Some(&b)) = (
-            node_of_face.get(&f1.fix().index()),
-            node_of_face.get(&f2.fix().index()),
-        ) {
+        if let (Some(&a), Some(&b)) = (node_of_face.get(&f1.fix().index()), node_of_face.get(&f2.fix().index())) {
             adj[a].push(b);
             adj[b].push(a);
         }
@@ -632,11 +592,7 @@ pub fn validate(params: &Params) -> Result<(), Error> {
 /// returns how many were left out.
 pub fn sketch_regions(sketch: &Sketch, step: f64) -> Result<(Vec<Region>, usize), Error> {
     let curves: HashMap<&str, &Curve> = sketch.curves.iter().filter(|c| !c.construction).map(|c| (c.id.as_str(), c)).collect();
-    let outers: Vec<Vec<P2>> = sketch
-        .profiles
-        .iter()
-        .map(|p| build_loop(&p.curves, &curves, step))
-        .collect::<Result<_, _>>()?;
+    let outers: Vec<Vec<P2>> = sketch.profiles.iter().map(|p| build_loop(&p.curves, &curves, step)).collect::<Result<_, _>>()?;
     let mut regions = Vec::new();
     let mut skipped = 0;
     for (i, prof) in sketch.profiles.iter().enumerate() {
@@ -662,7 +618,10 @@ pub fn picked_regions(sketch: &Sketch, picked: &[usize], step: f64) -> Result<Ve
         .iter()
         .map(|i| {
             let p = sketch.profiles.iter().find(|p| p.index == *i).ok_or_else(|| {
-                Error(format!("a picked profile is no longer in sketch '{}' (it was edited): edit the toolpath and pick its profiles again", sketch.name))
+                Error(format!(
+                    "a picked profile is no longer in sketch '{}' (it was edited): edit the toolpath and pick its profiles again",
+                    sketch.name
+                ))
             })?;
             let outer = build_loop(&p.curves, &curves, step)?;
             let holes = p.holes.iter().map(|h| build_loop(h, &curves, step)).collect::<Result<Vec<_>, _>>()?;
@@ -673,12 +632,7 @@ pub fn picked_regions(sketch: &Sketch, picked: &[usize], step: f64) -> Result<Ve
 
 /// Circles of a sketch (not construction): centre and radius, for drilling.
 pub fn sketch_circles(sketch: &Sketch) -> Vec<(P2, f64)> {
-    sketch
-        .curves
-        .iter()
-        .filter(|c| !c.construction && c.kind == "circle")
-        .filter_map(|c| Some((c.center_at?, c.radius?)))
-        .collect()
+    sketch.curves.iter().filter(|c| !c.construction && c.kind == "circle").filter_map(|c| Some((c.center_at?, c.radius?))).collect()
 }
 
 /// A chain of sketch curves joined end to end.
@@ -813,10 +767,7 @@ pub fn vcarve_regions(regions: &[Region], params: &Params) -> Result<Toolpath, E
                 // passes stay under floor_ridge; skip what the end mill cleared.
                 if params.floor_ridge > 0.0 {
                     let spacing = 2.0 * params.floor_ridge * tan_half;
-                    let segs: Vec<(P2, P2)> = loops
-                        .iter()
-                        .flat_map(|l| (0..l.len()).map(move |i| (l[i], l[(i + 1) % l.len()])))
-                        .collect();
+                    let segs: Vec<(P2, P2)> = loops.iter().flat_map(|l| (0..l.len()).map(move |i| (l[i], l[(i + 1) % l.len()]))).collect();
                     let cleared = |q: P2| segs.iter().any(|(a, b)| seg_dist(q, *a, *b) <= r - 1e-3);
                     let mut k = 1;
                     while (k as f64) * spacing < r {
@@ -882,25 +833,15 @@ pub fn vcarve_regions(regions: &[Region], params: &Params) -> Result<Toolpath, E
     let passes = order_passes(passes);
     stats.passes = passes.len();
     stats.points = passes.iter().map(|p| p.len()).sum();
-    stats.cut_length_mm = passes
-        .iter()
-        .map(|p| p.windows(2).map(|w| dist([w[0][0], w[0][1]], [w[1][0], w[1][1]])).sum::<f64>())
-        .sum();
+    stats.cut_length_mm = passes.iter().map(|p| p.windows(2).map(|w| dist([w[0][0], w[0][1]], [w[1][0], w[1][1]])).sum::<f64>()).sum();
     stats.clearing_passes = clearing_passes.len();
-    stats.clearing_length_mm = clearing_passes
-        .iter()
-        .map(|p| p.windows(2).map(|w| dist([w[0][0], w[0][1]], [w[1][0], w[1][1]])).sum::<f64>())
-        .sum();
+    stats.clearing_length_mm = clearing_passes.iter().map(|p| p.windows(2).map(|w| dist([w[0][0], w[0][1]], [w[1][0], w[1][1]])).sum::<f64>()).sum();
     Ok(Toolpath { passes, clearing: clearing_passes, loops, stats })
 }
 
 /// Depth change between clearing layers.
 fn layer_step(p: &Params) -> f64 {
-    if p.stepdown > 0.0 {
-        p.max_depth / (p.max_depth / p.stepdown).ceil().max(1.0)
-    } else {
-        p.max_depth
-    }
+    if p.stepdown > 0.0 { p.max_depth / (p.max_depth / p.stepdown).ceil().max(1.0) } else { p.max_depth }
 }
 
 /// The moves that cut one closed clearing loop (all points at depth z): feed

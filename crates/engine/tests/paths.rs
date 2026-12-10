@@ -4,7 +4,8 @@ use carvepath_engine::{parse_sketch, sketch_paths};
 fn curves_chain_into_open_and_closed_paths() {
     // An open L of two lines plus an arc continuing it; a closed triangle; a circle;
     // a construction line (ignored); and a T junction (three lines meeting) that stops chains.
-    let s = parse_sketch(r#"{"curves":[
+    let s = parse_sketch(
+        r#"{"curves":[
         {"id":"a","type":"line","start_at":[0,0],"end_at":[10,0]},
         {"id":"b","type":"line","start_at":[10,10],"end_at":[10,0]},
         {"id":"c","type":"arc","center_at":[15,10],"start_at":[20,10],"end_at":[10,10]},
@@ -16,7 +17,9 @@ fn curves_chain_into_open_and_closed_paths() {
         {"id":"j1","type":"line","start_at":[0,30],"end_at":[10,30]},
         {"id":"j2","type":"line","start_at":[10,30],"end_at":[20,30]},
         {"id":"j3","type":"line","start_at":[10,30],"end_at":[10,40]}
-    ],"profiles":[]}"#).unwrap();
+    ],"profiles":[]}"#,
+    )
+    .unwrap();
     let paths = sketch_paths(&s, 0.2).unwrap();
     let closed: Vec<_> = paths.iter().filter(|p| p.closed).collect();
     let open: Vec<_> = paths.iter().filter(|p| !p.closed).collect();

@@ -4,14 +4,14 @@
 use crate::bad;
 use crate::craft::plugin::types::PluginError;
 use crate::units_table;
+use carvepath_engine::Params;
 use carvepath_engine::image::{self as img, ImagePlace, ImageRelief, PhotoParams};
 use carvepath_engine::job::{self, InlayPart, Kind};
 use carvepath_engine::laser::{LaserParams, LaserSetup, PassOrder};
 use carvepath_engine::ops::{self, Direction, PocketStyle, Side, TabShape, Tool, ToolKind};
 use carvepath_engine::relief::{FinishParams, RasterDir, ReliefSource, RoughParams};
 use carvepath_engine::setup::{self, JobUnits};
-use carvepath_engine::Params;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 // -------------------------------------------------------------- the entries ----
 
@@ -155,11 +155,7 @@ pub fn choice<T: serde::de::DeserializeOwned>(p: &Value, key: &str, default: &st
 
 fn one_of(p: &Value, key: &str, default: &str, allowed: &[&str]) -> Result<String, PluginError> {
     let v = text(p, key).unwrap_or(default).to_ascii_lowercase();
-    if allowed.contains(&v.as_str()) {
-        Ok(v)
-    } else {
-        Err(bad(key, format!("must be one of {}", allowed.join(", "))))
-    }
+    if allowed.contains(&v.as_str()) { Ok(v) } else { Err(bad(key, format!("must be one of {}", allowed.join(", ")))) }
 }
 
 /// An enum's name as the forms spell it.
@@ -637,7 +633,10 @@ mod tests {
         let t = toolpath("laser-profile").unwrap();
         let k = toolpath_kind_from_form(t, &json!({ "power": 60, "passes": 3, "feed": 450, "tool_diameter": 0.15, "side": "inside", "bridge_placement": "spacing", "bridge_spacing": 80, "air_assist": false }), 1.0).unwrap();
         let Kind::LaserProfile(p) = &k else { panic!("{k:?}") };
-        assert_eq!((p.tool.kind, p.tool.power_pct, p.tool.passes, p.tool.feed, p.tool.diameter, p.tool.air_assist), (ToolKind::Laser, 60.0, 3, 450.0, 0.15, false));
+        assert_eq!(
+            (p.tool.kind, p.tool.power_pct, p.tool.passes, p.tool.feed, p.tool.diameter, p.tool.air_assist),
+            (ToolKind::Laser, 60.0, 3, 450.0, 0.15, false)
+        );
         assert_eq!((p.side, p.bridges, p.bridge_spacing), (Side::Inside, 0, 80.0));
         assert_eq!(tools_for("laser-profile"), Some(&[ToolKind::Laser][..]));
         // Router toolpaths never take a laser.
@@ -707,7 +706,8 @@ mod tests {
         let manifest: Value = serde_json::from_str(include_str!("../../../packaging/plugin/plugin.json")).unwrap();
         let entries = manifest["runtime"]["entries"].as_array().unwrap();
         let form = entries.iter().find(|c| c["name"] == "material-setup").unwrap();
-        let offered: Vec<&str> = form["input_schema"]["properties"]["post"]["oneOf"].as_array().unwrap().iter().map(|o| o["const"].as_str().unwrap()).collect();
+        let offered: Vec<&str> =
+            form["input_schema"]["properties"]["post"]["oneOf"].as_array().unwrap().iter().map(|o| o["const"].as_str().unwrap()).collect();
         assert_eq!(offered.len(), setup::Dialect::ALL.len());
         for (c, d) in offered.iter().zip(setup::Dialect::ALL) {
             assert_eq!(*c, word(d));

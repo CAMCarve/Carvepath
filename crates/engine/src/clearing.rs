@@ -2,10 +2,10 @@
 //! edges, a flat end mill pockets the floor and the V-bit traces the floor's
 //! edge at the capped depth.
 
-use cavalier_contours::polyline::{seg_arc_radius_and_center, PlineSource, PlineSourceMut, Polyline};
+use cavalier_contours::polyline::{PlineSource, PlineSourceMut, Polyline, seg_arc_radius_and_center};
 use cavalier_contours::shape_algorithms::{Shape, ShapeOffsetOptions};
 
-use crate::{signed_area, P2};
+use crate::{P2, signed_area};
 
 fn pline(l: &[P2], ccw: bool) -> Polyline<f64> {
     let mut pts: Vec<P2> = l.to_vec();
@@ -52,12 +52,7 @@ pub fn inset(outer: &[P2], holes: &[Vec<P2>], d: f64, step: f64) -> Vec<Vec<P2>>
     plines.extend(holes.iter().map(|h| pline(h, false)));
     let shape = Shape::from_plines(plines);
     let off = if d.abs() < 1e-12 { shape } else { shape.parallel_offset(d, &ShapeOffsetOptions::default()) };
-    off.ccw_plines
-        .iter()
-        .chain(off.cw_plines.iter())
-        .map(|ip| flatten_pline(&ip.polyline, step))
-        .filter(|l| l.len() >= 3)
-        .collect()
+    off.ccw_plines.iter().chain(off.cw_plines.iter()).map(|ip| flatten_pline(&ip.polyline, step)).filter(|l| l.len() >= 3).collect()
 }
 
 /// Concentric pocketing loops for a flat end mill of radius `r`, starting at

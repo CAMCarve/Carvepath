@@ -1,6 +1,6 @@
 use carvepath_engine::job::*;
 use carvepath_engine::ops::*;
-use carvepath_engine::{parse_sketch, Params};
+use carvepath_engine::{Params, parse_sketch};
 
 fn ob() -> carvepath_engine::Sketch {
     parse_sketch(include_str!("data/ob_sketch.json")).unwrap()
@@ -15,11 +15,35 @@ fn job_round_trips_through_json_and_computes() {
         sketch: "Lettering".into(),
         profiles: Vec::new(),
         curves: Vec::new(),
-        drawn: None, form: None, kind: Kind::Vcarve { params: p, v_tool: v_tool_for(&p, 1000.0, 300.0, 18000.0), clear_tool: clear_tool_for(&p, 800.0, 200.0, 18000.0) },
+        drawn: None,
+        form: None,
+        kind: Kind::Vcarve { params: p, v_tool: v_tool_for(&p, 1000.0, 300.0, 18000.0), clear_tool: clear_tool_for(&p, 800.0, 200.0, 18000.0) },
     });
     let em = Tool { diameter: 3.0, pass_depth: 2.0, ..Tool::default() };
-    job.upsert(ToolpathDef { name: job.fresh_name("Profile"), sketch: "Lettering".into(), profiles: Vec::new(), curves: Vec::new(), drawn: None, form: None, kind: Kind::Profile(ProfileParams { tool: em, depth: 4.0, ..ProfileParams::default() }) });
-    job.upsert(ToolpathDef { name: "Inlay".into(), sketch: "Lettering".into(), profiles: Vec::new(), curves: Vec::new(), drawn: None, form: None, kind: Kind::Inlay { inlay: InlayParams { pocket_depth: 3.0, start_depth: 1.5, male_depth: 3.0, margin: 3.0 }, params: p, v_tool: v_tool_for(&p, 1000.0, 300.0, 18000.0), clear_tool: None, part: InlayPart::Female } });
+    job.upsert(ToolpathDef {
+        name: job.fresh_name("Profile"),
+        sketch: "Lettering".into(),
+        profiles: Vec::new(),
+        curves: Vec::new(),
+        drawn: None,
+        form: None,
+        kind: Kind::Profile(ProfileParams { tool: em, depth: 4.0, ..ProfileParams::default() }),
+    });
+    job.upsert(ToolpathDef {
+        name: "Inlay".into(),
+        sketch: "Lettering".into(),
+        profiles: Vec::new(),
+        curves: Vec::new(),
+        drawn: None,
+        form: None,
+        kind: Kind::Inlay {
+            inlay: InlayParams { pocket_depth: 3.0, start_depth: 1.5, male_depth: 3.0, margin: 3.0 },
+            params: p,
+            v_tool: v_tool_for(&p, 1000.0, 300.0, 18000.0),
+            clear_tool: None,
+            part: InlayPart::Female,
+        },
+    });
     let json = serde_json::to_string(&job).unwrap();
     assert!(json.contains(r#""type":"profile""#) && json.contains(r#""type":"vcarve""#));
     let back: Job = serde_json::from_str(&json).unwrap();
@@ -54,7 +78,15 @@ fn partial_settings_fill_from_defaults() {
 fn list_editing() {
     let mut job = Job::default();
     for n in ["A", "B", "C"] {
-        job.upsert(ToolpathDef { name: n.into(), sketch: "S".into(), profiles: Vec::new(), curves: Vec::new(), drawn: None, form: None, kind: Kind::Drill(DrillParams::default()) });
+        job.upsert(ToolpathDef {
+            name: n.into(),
+            sketch: "S".into(),
+            profiles: Vec::new(),
+            curves: Vec::new(),
+            drawn: None,
+            form: None,
+            kind: Kind::Drill(DrillParams::default()),
+        });
     }
     assert!(job.move_to("C", 0));
     assert!(job.remove("B"));
@@ -68,7 +100,15 @@ fn deleting_a_drawing_deletes_its_toolpath() {
     let mut job = Job::default();
     // Drawn, drawn in an older design (no flag), and saved with Draw the toolpath off.
     for (n, drawn) in [("Drawn", Some(true)), ("Old", None), ("Undrawn", Some(false)), ("Kept", Some(true))] {
-        job.upsert(ToolpathDef { name: n.into(), sketch: "S".into(), profiles: Vec::new(), curves: Vec::new(), drawn, form: None, kind: Kind::Drill(DrillParams::default()) });
+        job.upsert(ToolpathDef {
+            name: n.into(),
+            sketch: "S".into(),
+            profiles: Vec::new(),
+            curves: Vec::new(),
+            drawn,
+            form: None,
+            kind: Kind::Drill(DrillParams::default()),
+        });
     }
     let sketches = vec!["S".to_string(), "Kept toolpath".to_string()];
     assert_eq!(job.drop_undrawn(&sketches), vec!["Drawn", "Old"]);
@@ -81,7 +121,15 @@ fn deleting_a_drawing_deletes_its_toolpath() {
 #[test]
 fn to_machine_needs_an_xy_plane() {
     let sketch = ob();
-    let def = ToolpathDef { name: "P".into(), sketch: "Lettering".into(), profiles: Vec::new(), curves: Vec::new(), drawn: None, form: None, kind: Kind::Chamfer(ChamferParams::default()) };
+    let def = ToolpathDef {
+        name: "P".into(),
+        sketch: "Lettering".into(),
+        profiles: Vec::new(),
+        curves: Vec::new(),
+        drawn: None,
+        form: None,
+        kind: Kind::Chamfer(ChamferParams::default()),
+    };
     let mut ops = compute(&def, &sketch).unwrap();
     let before = ops[0].passes[0].moves[0].to;
     to_machine(&mut ops, [100.0, 50.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]).unwrap();
@@ -100,10 +148,19 @@ fn an_inlay_cutting_both_parts_puts_the_plug_beside_the_pocket() {
         sketch: "Lettering".into(),
         profiles: Vec::new(),
         curves: Vec::new(),
-        drawn: None, form: None, kind: Kind::Inlay { inlay: inlay.clone(), params: p, v_tool: v_tool_for(&p, 1000.0, 300.0, 18000.0), clear_tool: clear_tool_for(&p, 800.0, 200.0, 18000.0), part },
+        drawn: None,
+        form: None,
+        kind: Kind::Inlay {
+            inlay: inlay.clone(),
+            params: p,
+            v_tool: v_tool_for(&p, 1000.0, 300.0, 18000.0),
+            clear_tool: clear_tool_for(&p, 800.0, 200.0, 18000.0),
+            part,
+        },
     };
     let xs = |ops: &[Operation], what: &str| -> (f64, f64) {
-        let pts: Vec<f64> = ops.iter().filter(|o| o.name.contains(what)).flat_map(|o| o.passes.iter()).flat_map(|p| p.moves.iter()).map(|m| m.to[0]).collect();
+        let pts: Vec<f64> =
+            ops.iter().filter(|o| o.name.contains(what)).flat_map(|o| o.passes.iter()).flat_map(|p| p.moves.iter()).map(|m| m.to[0]).collect();
         (pts.iter().copied().fold(f64::MAX, f64::min), pts.iter().copied().fold(f64::MIN, f64::max))
     };
     let both = compute(&def(InlayPart::Both), &sketch).unwrap();
@@ -144,7 +201,15 @@ fn inlay_plug_needs_a_clearing_tool_and_then_clears_its_background() {
         sketch: "Lettering".into(),
         profiles: Vec::new(),
         curves: Vec::new(),
-        drawn: None, form: None, kind: Kind::Inlay { inlay: inlay.clone(), params, v_tool: v_tool_for(&params, 1000.0, 300.0, 18000.0), clear_tool: clear, part: InlayPart::Male },
+        drawn: None,
+        form: None,
+        kind: Kind::Inlay {
+            inlay: inlay.clone(),
+            params,
+            v_tool: v_tool_for(&params, 1000.0, 300.0, 18000.0),
+            clear_tool: clear,
+            part: InlayPart::Male,
+        },
     };
     let e = compute(&def(p, None), &sketch).unwrap_err();
     assert!(e.0.contains("needs a flat end mill"), "{}", e.0);
@@ -171,13 +236,17 @@ fn inlay_plug_needs_a_clearing_tool_and_then_clears_its_background() {
                 let mut j = n - 1;
                 for i in 0..n {
                     let (a, b) = (l[i], l[j]);
-                    if (a[1] > q[1]) != (b[1] > q[1]) && q[0] < (b[0] - a[0]) * (q[1] - a[1]) / (b[1] - a[1]) + a[0] { c = !c; }
+                    if (a[1] > q[1]) != (b[1] > q[1]) && q[0] < (b[0] - a[0]) * (q[1] - a[1]) / (b[1] - a[1]) + a[0] {
+                        c = !c;
+                    }
                     j = i;
                 }
                 c
             });
             // Counters of the letters are background too; skip points inside letter outlines' holes.
-            if inside_letter { continue; }
+            if inside_letter {
+                continue;
+            }
             assert!(d >= w + 1.0 - 0.02, "clearing {d:.3} mm from a letter at {q:?}");
         }
     }
@@ -193,7 +262,9 @@ fn picked_profiles_pocket_only_those() {
         sketch: "Lettering".into(),
         profiles,
         curves: Vec::new(),
-        drawn: None, form: None, kind: Kind::Pocket(PocketParams { tool: em.clone(), depth: 1.0, ..PocketParams::default() }),
+        drawn: None,
+        form: None,
+        kind: Kind::Pocket(PocketParams { tool: em.clone(), depth: 1.0, ..PocketParams::default() }),
     };
     let all: usize = compute(&def(Vec::new()), &sketch).unwrap().iter().map(|o| o.passes.len()).sum();
     let first = sketch.profiles[0].index;
@@ -205,7 +276,8 @@ fn picked_profiles_pocket_only_those() {
 
 /// A board outline drawn around two 25 mm squares, in one sketch.
 fn squares_in_a_board() -> carvepath_engine::Sketch {
-    let line = |id: &str, a: [f64; 2], b: [f64; 2]| format!(r#"{{"id":"{id}","type":"line","start_at":[{},{}],"end_at":[{},{}]}}"#, a[0], a[1], b[0], b[1]);
+    let line =
+        |id: &str, a: [f64; 2], b: [f64; 2]| format!(r#"{{"id":"{id}","type":"line","start_at":[{},{}],"end_at":[{},{}]}}"#, a[0], a[1], b[0], b[1]);
     let rect = |p: &str, x0: f64, y0: f64, x1: f64, y1: f64| {
         vec![
             line(&format!("{p}1"), [x0, y0], [x1, y0]),
@@ -236,10 +308,13 @@ fn an_outside_profile_of_a_picked_square_runs_outside_it() {
         sketch: "Sketch1".into(),
         profiles: vec![1],
         curves: Vec::new(),
-        drawn: None, form: None, kind: Kind::Profile(ProfileParams { tool: em, depth: 6.0, side: Side::Outside, ..ProfileParams::default() }),
+        drawn: None,
+        form: None,
+        kind: Kind::Profile(ProfileParams { tool: em, depth: 6.0, side: Side::Outside, ..ProfileParams::default() }),
     };
     let ops = compute(&def, &sketch).unwrap();
-    let cuts: Vec<[f64; 3]> = ops.iter().flat_map(|o| o.passes.iter()).flat_map(|p| p.moves.iter()).filter(|m| !m.rapid && m.to[2] < -0.01).map(|m| m.to).collect();
+    let cuts: Vec<[f64; 3]> =
+        ops.iter().flat_map(|o| o.passes.iter()).flat_map(|p| p.moves.iter()).filter(|m| !m.rapid && m.to[2] < -0.01).map(|m| m.to).collect();
     assert!(!cuts.is_empty());
     for p in &cuts {
         // The cutter's centre is a radius outside the square, and nowhere near the board's edge
@@ -254,7 +329,9 @@ fn an_outside_profile_of_a_picked_square_runs_outside_it() {
 #[test]
 fn a_sketch_plane_maps_to_the_world_and_knows_its_side() {
     use carvepath_engine::job::Plane;
-    let up = Plane::of_sketch(&serde_json::json!({ "world_plane": { "origin": [10.0, 20.0, 0.0], "x_dir": [1.0, 0.0, 0.0], "y_dir": [0.0, 1.0, 0.0] } })).unwrap();
+    let up =
+        Plane::of_sketch(&serde_json::json!({ "world_plane": { "origin": [10.0, 20.0, 0.0], "x_dir": [1.0, 0.0, 0.0], "y_dir": [0.0, 1.0, 0.0] } }))
+            .unwrap();
     assert_eq!(up.to_world([1.0, 2.0, -3.0]), [11.0, 22.0, -3.0]);
     assert!(!up.faces_down());
     // The underside: X flipped, the normal pointing down, so a depth goes up in the world.
@@ -267,16 +344,32 @@ fn a_sketch_plane_maps_to_the_world_and_knows_its_side() {
 
 #[test]
 fn each_toolpath_keeps_its_time_until_it_goes() {
-    use carvepath_engine::setup::{estimate_ops, Setup, Side};
+    use carvepath_engine::setup::{Setup, Side, estimate_ops};
     let em = Tool { diameter: 3.0, pass_depth: 2.0, ..Tool::default() };
-    let def = |name: &str| ToolpathDef { name: name.into(), sketch: "Lettering".into(), profiles: Vec::new(), curves: Vec::new(), drawn: Some(true), form: None, kind: Kind::Profile(ProfileParams { tool: em.clone(), depth: 4.0, ..ProfileParams::default() }) };
+    let def = |name: &str| ToolpathDef {
+        name: name.into(),
+        sketch: "Lettering".into(),
+        profiles: Vec::new(),
+        curves: Vec::new(),
+        drawn: Some(true),
+        form: None,
+        kind: Kind::Profile(ProfileParams { tool: em.clone(), depth: 4.0, ..ProfileParams::default() }),
+    };
     let ops = compute(&def("A"), &ob()).unwrap();
     // At least the cutting at the feed rate.
     let fast = estimate_ops(&ops, &Setup::default(), Side::One).seconds;
-    let cut: f64 = ops.iter().flat_map(|o| o.passes.iter()).flat_map(|p| p.moves.windows(2)).filter(|w| !w[1].rapid).map(|w| {
-        let d = [w[1].to[0] - w[0].to[0], w[1].to[1] - w[0].to[1], w[1].to[2] - w[0].to[2]];
-        d[0].hypot(d[1]).hypot(d[2])
-    }).sum::<f64>() / em.feed.max(1.0) * 60.0;
+    let cut: f64 = ops
+        .iter()
+        .flat_map(|o| o.passes.iter())
+        .flat_map(|p| p.moves.windows(2))
+        .filter(|w| !w[1].rapid)
+        .map(|w| {
+            let d = [w[1].to[0] - w[0].to[0], w[1].to[1] - w[0].to[1], w[1].to[2] - w[0].to[2]];
+            d[0].hypot(d[1]).hypot(d[2])
+        })
+        .sum::<f64>()
+        / em.feed.max(1.0)
+        * 60.0;
     assert!(fast > 1.0 && fast >= cut * 0.9, "{fast} {cut}");
 
     let mut job = Job::default();
@@ -297,16 +390,26 @@ fn each_toolpath_keeps_its_time_until_it_goes() {
 
 #[test]
 fn a_toolpath_is_out_of_date_when_its_sketch_body_or_setup_changes() {
-    use carvepath_engine::job::{sources_fingerprint, Job};
+    use carvepath_engine::job::{Job, sources_fingerprint};
     use carvepath_engine::setup::{JobSetup, Setup};
-    use serde_json::{json, Value};
+    use serde_json::{Value, json};
     use std::collections::HashMap;
-    let sketch = |x: f64, solved: bool| json!({
-        "curves": [{"type": "line", "start_at": [0.0, 0.0], "end_at": [x, 0.0], "fixed": solved, "fully_constrained": solved}],
-        "profiles": [{"index": 0, "curves": ["l1"]}], "world_plane": {"origin": [0.0, 0.0, 0.0]},
-        "dof": if solved { 0 } else { 4 }, "status": "solved"
-    });
-    let def = ToolpathDef { name: "Profile 1".into(), sketch: "Part".into(), profiles: Vec::new(), curves: Vec::new(), drawn: Some(true), form: None, kind: Kind::Profile(ProfileParams::default()) };
+    let sketch = |x: f64, solved: bool| {
+        json!({
+            "curves": [{"type": "line", "start_at": [0.0, 0.0], "end_at": [x, 0.0], "fixed": solved, "fully_constrained": solved}],
+            "profiles": [{"index": 0, "curves": ["l1"]}], "world_plane": {"origin": [0.0, 0.0, 0.0]},
+            "dof": if solved { 0 } else { 4 }, "status": "solved"
+        })
+    };
+    let def = ToolpathDef {
+        name: "Profile 1".into(),
+        sketch: "Part".into(),
+        profiles: Vec::new(),
+        curves: Vec::new(),
+        drawn: Some(true),
+        form: None,
+        kind: Kind::Profile(ProfileParams::default()),
+    };
     let st = Setup::default();
     let print = |reply: Value, st: &Setup| {
         let mut calls = 0;
@@ -314,7 +417,8 @@ fn a_toolpath_is_out_of_date_when_its_sketch_body_or_setup_changes() {
             calls += 1;
             assert_eq!(cmd, "sketch.inspect");
             Ok(reply.clone())
-        }).unwrap();
+        })
+        .unwrap();
         (f, calls)
     };
     let (made, calls) = print(sketch(100.0, false), &st);
@@ -330,14 +434,21 @@ fn a_toolpath_is_out_of_date_when_its_sketch_body_or_setup_changes() {
     let thick = Setup { job: Some(JobSetup { thickness: 12.0, ..JobSetup::default() }), ..Setup::default() };
     assert_eq!(job.out_of_date("Profile 1", &print(sketch(100.0, false), &thick).0), Some(true));
     // A sketch that is gone is a change; a read that failed for another reason is not known.
-    let gone = sources_fingerprint(&def, &st, &mut HashMap::new(), |_, _| Err(carvepath_engine::Error("invalid parameters for `sketch.inspect`: no sketch `Part`".into()))).unwrap();
+    let gone = sources_fingerprint(&def, &st, &mut HashMap::new(), |_, _| {
+        Err(carvepath_engine::Error("invalid parameters for `sketch.inspect`: no sketch `Part`".into()))
+    })
+    .unwrap();
     assert_eq!(job.out_of_date("Profile 1", &gone), Some(true));
     assert!(sources_fingerprint(&def, &st, &mut HashMap::new(), |_, _| Err(carvepath_engine::Error("host call budget used up".into()))).is_err());
     // Each sketch is read once for all its toolpaths.
     let mut seen = HashMap::new();
     let mut calls = 0;
     for _ in 0..3 {
-        sources_fingerprint(&def, &st, &mut seen, |_, _| { calls += 1; Ok(sketch(100.0, false)) }).unwrap();
+        sources_fingerprint(&def, &st, &mut seen, |_, _| {
+            calls += 1;
+            Ok(sketch(100.0, false))
+        })
+        .unwrap();
     }
     assert_eq!(calls, 1);
     // Made before fingerprints were kept: not known. Deleting a toolpath drops its fingerprint.
