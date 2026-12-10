@@ -4,7 +4,7 @@ Carvepath is released as two SolidCraft plugins, each from its own repository: *
 (`CAMCarve/Carvepath`) and **Export G-code** (`CAMCarve/carvepath-exporter`). Both are built
 from this repository and released together.
 
-## Unreleased
+## 0.4.0: Job Setup › Material, feeds and speeds by material
 
 - Added: **Job Setup › Material**, one of the design's Tool Database materials (the Tool Database
   panel's Material sets the same). New toolpaths take its feeds and speeds, and **G-code export
