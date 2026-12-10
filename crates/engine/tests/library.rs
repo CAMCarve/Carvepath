@@ -128,3 +128,40 @@ fn the_starter_set_has_its_own_speeds_per_tool_and_material() {
     let speeds: std::collections::BTreeSet<u64> = lib.tools().flat_map(|(_, t)| t.cutting.iter().map(|c| c.rpm as u64)).collect();
     assert!(speeds.len() >= 4, "{speeds:?}");
 }
+
+#[test]
+fn an_export_for_another_material_takes_its_feeds_and_speed() {
+    use carvepath_engine::library::{copy_in, copy_value, feeds_for_job};
+    use carvepath_engine::setup::Setup;
+    let lib = carvepath_engine::library::starter();
+    let machine = lib.machines[0].clone();
+    let lt = lib.tools().map(|(_, t)| t).find(|t| t.cutting.iter().any(|c| c.material == "MDF") && t.cutting.iter().any(|c| c.material == "Hardwood")).unwrap();
+    let made = lt.tool_for("MDF", &machine);
+    assert_eq!(made.material.as_deref(), Some("MDF"));
+    let hard = lt.cutting_for("Hardwood", &machine);
+    let setup = |m: &str| Setup { material_name: Some(m.into()), library: Some("shop".into()), ..Setup::default() };
+
+    // Another material: its feeds, plunge and speed; the shape stays.
+    let mut t = made.clone();
+    assert!(feeds_for_job(&mut t, &lib, &setup("hardwood")));
+    assert_eq!((t.feed, t.plunge_feed, t.rpm), (hard.feed, hard.plunge_feed, hard.rpm));
+    assert_eq!((t.pass_depth, t.diameter), (made.pass_depth, made.diameter));
+    assert_eq!(t.material.as_deref(), Some("Hardwood"));
+
+    // The same material: the toolpath's own values, edits and all.
+    let mut edited = made.clone();
+    edited.feed = 1234.0;
+    assert!(!feeds_for_job(&mut edited, &lib, &setup("mdf")));
+    assert_eq!(edited.feed, 1234.0);
+
+    // A tool not from the database, or from before tools recorded their material, is left alone.
+    let mut own = made.clone();
+    own.material = None;
+    assert!(!feeds_for_job(&mut own, &lib, &setup("Hardwood")));
+    assert_eq!(own.feed, made.feed);
+
+    // The design's copy of its database round-trips through its metadata.
+    let meta = serde_json::json!({ carvepath_engine::library::DESIGN_KEY: copy_value("shop", &lib) });
+    assert_eq!(copy_in(&meta, "shop").map(|l| l.to_text()), Some(lib.to_text()));
+    assert!(copy_in(&meta, "other").is_none());
+}

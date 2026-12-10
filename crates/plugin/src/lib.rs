@@ -659,6 +659,9 @@ fn job_setup(p: &Value) -> Result<Value, PluginError> {
     let base = setup::JobSetup { model_position: Some(position), model_gap: Some(gap), ..s.job.unwrap_or_default() };
     let j = form::job_setup_from_form(p, &base)?;
     s.job = Some(j);
+    if let Some(m) = text(p, "material") {
+        s.material_name = Some(job_material(&s, m)?);
+    }
     write_setup(&s)?;
     let preview = if flag(p, "preview", true) { draw_material(&j)? } else { Value::Null };
     let [ox, oy] = j.origin();
@@ -748,6 +751,29 @@ impl exports::craft::plugin::ui_provider::Guest for Plugin {
 }
 
 /// The setup forms' values: what the design has, so reopening one shows the current setup.
+/// Job Setup's Material: one of the design's Tool Database's materials, spelled as it spells it;
+/// any name when no database is loaded (its feeds apply once one with that material is).
+fn job_material(s: &setup::Setup, typed: &str) -> Result<String, PluginError> {
+    let Some((name, materials)) = tooldb::design_materials(s) else { return Ok(typed.to_string()) };
+    materials.iter().find(|m| m.eq_ignore_ascii_case(typed)).cloned().ok_or_else(|| {
+        bad("material", format!("{typed} isn't a material of the Tool Database {name} ({}): pick one of those, or add it in the Tool Database panel's Material", materials.join(", ")))
+    })
+}
+
+/// Job Setup's Material field: the job's material, and the database's to pick from.
+fn material_field(s: &setup::Setup) -> Value {
+    match tooldb::design_materials(s) {
+        Some((name, materials)) => {
+            let current = s.material_name.clone().or_else(|| materials.first().cloned()).unwrap_or_default();
+            json!({ "default": current, "hint": format!("From the Tool Database {name}: {}", materials.join(", ")) })
+        }
+        None => json!({
+            "default": s.material_name.clone().unwrap_or_default(),
+            "hint": "Load a Tool Database (Setup › Tool Database) to pick one of its materials",
+        }),
+    }
+}
+
 fn job_setup_fields(s: &setup::Setup, values: &Value) -> Value {
     let d = |v: Value| json!({ "default": v });
     let j = s.job.unwrap_or_default();
@@ -767,6 +793,7 @@ fn job_setup_fields(s: &setup::Setup, values: &Value) -> Value {
     if s.job.is_none() {
         o["width"]["hint"] = json!("No setup yet: enter your material's size");
     }
+    o["material"] = material_field(s);
     let (position, gap) = s.model_placement();
     o["model_position"] = d(json!(word(position)));
     o["model_gap"] = d(json!(form::length_text(gap, shown)));

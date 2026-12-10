@@ -6,6 +6,13 @@ from this repository and released together.
 
 ## Unreleased
 
+- Added: **Job Setup › Material**, one of the design's Tool Database materials (the Tool Database
+  panel's Material sets the same). New toolpaths take its feeds and speeds, and **G-code export
+  uses it**: a toolpath whose Tool Database tool was set up for another material is exported at
+  this material's feed, plunge feed and spindle speed (pass depth and stepover stay, as they shape
+  the toolpath). A toolpath made for the job's own material keeps its values, edits included.
+  Toolpaths made before this release don't record their material and are exported as they are.
+  The exporter reads the design's copy of its Tool Database: release both plugins together.
 - Added: **the design keeps a copy of its Tool Database** (design data `org.carvepath.tools`),
   written when one is loaded or edited. Toolpaths and the Tool Database panel's refresh use the
   copy, and only the Tool Database commands read the file. A plugin that makes toolpaths through

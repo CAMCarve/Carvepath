@@ -65,6 +65,10 @@ pub struct Tool {
     /// The tool library entry it came from.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub library_name: Option<String>,
+    /// The material whose cutting data its feeds and speed are, when it came from the Tool
+    /// Database: a G-code export for another material takes that material's instead.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub material: Option<String>,
     /// Laser: power, % of full.
     #[serde(skip_serializing_if = "is_zero")]
     pub power_pct: f64,
@@ -101,6 +105,7 @@ impl Default for Tool {
             tip_radius: 0.0,
             number: None,
             library_name: None,
+            material: None,
             power_pct: 0.0,
             passes: 0,
             air_assist: false,

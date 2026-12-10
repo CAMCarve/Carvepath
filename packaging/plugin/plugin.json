@@ -120,6 +120,12 @@
               "description": "Thickness (Z): a number in the job's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)",
               "title": "Thickness (Z)"
             },
+            "material": {
+              "type": "string",
+              "default": "",
+              "description": "The material, from the design's Tool Database: its tools' feeds and speeds are this material's, in new toolpaths and in the G-code exported (a toolpath made for another material is exported at this one's)",
+              "title": "Material"
+            },
             "z_zero": {
               "type": "string",
               "default": "surface",

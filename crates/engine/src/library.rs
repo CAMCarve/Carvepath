@@ -149,6 +149,7 @@ impl LibTool {
             stepover: c.stepover,
             number: self.number_on(machine),
             library_name: Some(self.name.clone()),
+            material: Some(material.to_string()),
             power_pct: c.power_pct,
             passes: c.passes,
             air_assist: c.air_assist,
@@ -432,4 +433,60 @@ pub fn starter() -> Library {
     };
     lib.groups.push(Group { name: "Lasers".into(), tools: vec![laser] });
     lib
+}
+
+/// Where the design keeps a copy of its tool database (`{"library": name, "database": …}`):
+/// written by the plugin when one is loaded or edited, read by toolpaths, the panel and the
+/// exporter, none of which may read the database's file in every run.
+pub const DESIGN_KEY: &str = "org.carvepath.tools";
+
+/// The metadata value of the design's copy of database `name`.
+pub fn copy_value(name: &str, lib: &Library) -> serde_json::Value {
+    let tools: serde_json::Value = serde_json::from_str(&lib.to_text()).unwrap_or(serde_json::Value::Null);
+    serde_json::json!({ "library": name, "database": tools })
+}
+
+/// Database `name` from the design's metadata, when the design keeps a copy of it.
+pub fn copy_in(metadata: &serde_json::Value, name: &str) -> Option<Library> {
+    let v = metadata.get(DESIGN_KEY)?;
+    (v["library"].as_str() == Some(name)).then_some(())?;
+    Library::parse(&v["database"].to_string()).ok()
+}
+
+/// The design's own tool database: its copy of the one its setup names.
+pub fn design_library(metadata: &serde_json::Value, setup: &crate::setup::Setup) -> Option<Library> {
+    copy_in(metadata, setup.library.as_deref()?)
+}
+
+/// The job's material and machine: the setup's (spelled as the database spells them), else the
+/// database's first.
+pub fn job_context(lib: &Library, setup: &crate::setup::Setup) -> (String, String) {
+    let pick = |chosen: &Option<String>, names: &[String]| match chosen {
+        Some(c) => names.iter().find(|n| n.eq_ignore_ascii_case(c)).cloned().unwrap_or_else(|| c.clone()),
+        None => names.first().cloned().unwrap_or_default(),
+    };
+    (pick(&setup.material_name, &lib.materials), pick(&setup.machine_name, &lib.machines))
+}
+
+/// `tool` with the feeds and speed of the job's material, when it came from the Tool Database
+/// for another material: a toolpath made for MDF, exported for a job in hardwood, takes the
+/// hardwood feeds. A tool whose feeds are already the job material's keeps its own (an edit made
+/// in the toolpath's form stays). Returns whether it changed.
+pub fn feeds_for_job(tool: &mut Tool, lib: &Library, setup: &crate::setup::Setup) -> bool {
+    let (material, machine) = job_context(lib, setup);
+    let Some(made_for) = tool.material.as_deref() else { return false };
+    if material.is_empty() || made_for.eq_ignore_ascii_case(&material) {
+        return false;
+    }
+    let key = tool.library_name.clone().or_else(|| tool.number.map(|n| format!("T{n}")));
+    let Some(lt) = key.and_then(|k| lib.find(&k, &machine)) else { return false };
+    let c = lt.cutting_for(&material, &machine);
+    tool.feed = c.feed;
+    tool.plunge_feed = c.plunge_feed;
+    tool.rpm = c.rpm;
+    if tool.kind == ToolKind::Laser {
+        tool.power_pct = c.power_pct;
+    }
+    tool.material = Some(material);
+    true
 }

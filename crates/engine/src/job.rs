@@ -143,6 +143,7 @@ impl Kind {
         }
         t.number = lib.number;
         t.library_name = lib.library_name.clone();
+        t.material = lib.material.clone();
         Ok(())
     }
 }
@@ -587,10 +588,21 @@ pub fn clear_tool_for(params: &Params, feed: f64, plunge: f64, rpm: f64) -> Opti
 /// it once.
 pub type Models = std::collections::HashMap<String, crate::relief::Heightmap>;
 
+/// `def` with its Tool Database tool's feeds and speed for the job's material (see
+/// [`crate::library::feeds_for_job`]), from the design's copy of its database.
+pub fn with_job_feeds(def: &ToolpathDef, meta: &serde_json::Value, setup: &crate::setup::Setup) -> ToolpathDef {
+    let mut def = def.clone();
+    if let Some(lib) = crate::library::design_library(meta, setup) {
+        crate::library::feeds_for_job(def.kind.tool_mut(), &lib, setup);
+    }
+    def
+}
+
 /// One toolpath's operations, rebuilt from the design as it is now, as the exporter writes them:
 /// from its sketch (`sketch.inspect` through `run`), its body (read through `run`, or the map kept
 /// in `meta`) or its image kept in `meta`. Sketch toolpaths are turned to the machine's axes.
-/// Returns them with the side they cut (a sketch facing down cuts side 2).
+/// Returns them with the side they cut (a sketch facing down cuts side 2). A Tool Database tool
+/// cuts at the job material's feeds and speed (see [`with_job_feeds`]).
 pub fn rebuild(
     def: &ToolpathDef,
     meta: &serde_json::Value,
@@ -600,7 +612,7 @@ pub fn rebuild(
 ) -> Result<(Vec<Operation>, crate::setup::Side), Error> {
     use crate::setup::Side;
     let detail = setup.job.map_or(1.0, |j| j.resolution.detail());
-    let def = &with_model_gap(&with_detail(def, detail), setup);
+    let def = &with_model_gap(&with_detail(&with_job_feeds(def, meta, setup), detail), setup);
     if let Some(place) = def.kind.image() {
         let key = crate::image::image_key(&place.image);
         let Some(g) = crate::image::kept_image(meta, &key) else {

@@ -86,23 +86,11 @@ pub fn read() -> Result<Library, PluginError> {
 }
 
 /// Where the design keeps a copy of its tool database: written when one is loaded or edited, read
-/// by everything else (toolpaths, the panel's refresh). A run another plugin started (`plugin.run`)
-/// reaches no folder, and a refused read ends the whole run, so only the Tool Database commands
-/// read the file; an edit made outside Carvepath shows once the database is opened again.
-pub const DESIGN_KEY: &str = "org.carvepath.tools";
-
-/// The metadata value of the design's copy of database `name`.
-pub fn copy_value(name: &str, lib: &Library) -> Value {
-    let tools: Value = serde_json::from_str(&lib.to_text()).unwrap_or(Value::Null);
-    json!({ "library": name, "database": tools })
-}
-
-/// Database `name` from the design's metadata, when the design keeps a copy of it.
-pub fn copy_in(metadata: &Value, name: &str) -> Option<Library> {
-    let v = metadata.get(DESIGN_KEY)?;
-    (v["library"].as_str() == Some(name)).then_some(())?;
-    Library::parse(&v["database"].to_string()).ok()
-}
+/// by everything else (toolpaths, the panel's refresh, the exporter). A run another plugin started
+/// (`plugin.run`) reaches no folder, and a refused read ends the whole run, so only the Tool
+/// Database commands read the file; an edit made outside Carvepath shows once the database is
+/// opened again.
+pub use carvepath_engine::library::{copy_in, copy_value, DESIGN_KEY};
 
 fn design_copy(name: &str) -> Result<Option<Library>, PluginError> {
     Ok(copy_in(&crate::doc()?["metadata"], name))
@@ -168,9 +156,14 @@ fn remembered() -> Option<Value> {
 
 /// The job's material and machine: the design's, else the library's first.
 pub fn context(lib: &Library, s: &setup::Setup) -> (String, String) {
-    let material = s.material_name.clone().or_else(|| lib.materials.first().cloned()).unwrap_or_default();
-    let machine = s.machine_name.clone().or_else(|| lib.machines.first().cloned()).unwrap_or_default();
-    (material, machine)
+    library::job_context(lib, s)
+}
+
+/// The materials of the design's database, from its copy (what Job Setup's Material picks from).
+pub fn design_materials(st: &setup::Setup) -> Option<(String, Vec<String>)> {
+    let name = st.library.clone()?;
+    let lib = design_copy(&name).ok().flatten()?;
+    Some((name, lib.materials))
 }
 
 fn selected() -> Option<String> {
