@@ -76,9 +76,57 @@ fn read_named(name: &str) -> Result<Library, PluginError> {
     }
 }
 
-/// The design's tool database.
+/// The design's tool database, from its file: for the Tool Database commands. The design's copy
+/// is brought up to date from it.
 pub fn read() -> Result<Library, PluginError> {
-    read_named(&current(&crate::read_setup()?))
+    let name = current(&crate::read_setup()?);
+    let lib = read_named(&name)?;
+    keep_in_design(&name, &lib)?;
+    Ok(lib)
+}
+
+/// Where the design keeps a copy of its tool database: written when one is loaded or edited, read
+/// by everything else (toolpaths, the panel's refresh). A run another plugin started (`plugin.run`)
+/// reaches no folder, and a refused read ends the whole run, so only the Tool Database commands
+/// read the file; an edit made outside Carvepath shows once the database is opened again.
+pub const DESIGN_KEY: &str = "org.carvepath.tools";
+
+/// The metadata value of the design's copy of database `name`.
+pub fn copy_value(name: &str, lib: &Library) -> Value {
+    let tools: Value = serde_json::from_str(&lib.to_text()).unwrap_or(Value::Null);
+    json!({ "library": name, "database": tools })
+}
+
+/// Database `name` from the design's metadata, when the design keeps a copy of it.
+pub fn copy_in(metadata: &Value, name: &str) -> Option<Library> {
+    let v = metadata.get(DESIGN_KEY)?;
+    (v["library"].as_str() == Some(name)).then_some(())?;
+    Library::parse(&v["database"].to_string()).ok()
+}
+
+fn design_copy(name: &str) -> Result<Option<Library>, PluginError> {
+    Ok(copy_in(&crate::doc()?["metadata"], name))
+}
+
+/// Keep `lib` (database `name`) as the design's copy, unless it already is (no needless edit).
+fn keep_in_design(name: &str, lib: &Library) -> Result<(), PluginError> {
+    if crate::in_preview() || design_copy(name)?.is_some_and(|have| have.to_text() == lib.to_text()) {
+        return Ok(());
+    }
+    let mut m = serde_json::Map::new();
+    m.insert(DESIGN_KEY.into(), copy_value(name, lib));
+    crate::set_metadata(m)
+}
+
+/// Database `name` for a run: the design's copy; without one (a design from before Carvepath kept
+/// copies), its file, which then becomes the copy.
+fn for_runs_named(name: &str) -> Result<Library, PluginError> {
+    if let Some(lib) = design_copy(name)? {
+        return Ok(lib);
+    }
+    let lib = read_named(name)?;
+    keep_in_design(name, &lib)?;
+    Ok(lib)
 }
 
 fn write_named(name: &str, lib: &Library) -> Result<(), PluginError> {
@@ -90,6 +138,7 @@ fn write_named(name: &str, lib: &Library) -> Result<(), PluginError> {
 pub fn write(lib: &Library) -> Result<(), PluginError> {
     let st = crate::read_setup()?;
     write_named(&current(&st), lib)?;
+    keep_in_design(&current(&st), lib)?;
     remember_for_forms(lib, &st)
 }
 
@@ -146,7 +195,7 @@ pub fn lookup(p: &Value) -> Result<Option<Tool>, PluginError> {
             None => Err(bad("tool", format!("no tool '{key}' in the Tool Database"))),
         };
     }
-    let lib = read()?;
+    let lib = for_runs_named(&current(&crate::read_setup()?))?;
     let (material, machine) = context(&lib, &crate::read_setup()?);
     let t = lib.find(key, &machine).ok_or_else(|| {
         let names: Vec<&str> = lib.tools().map(|(_, t)| t.name.as_str()).collect();
@@ -685,6 +734,7 @@ pub fn load(p: &Value) -> Result<Value, PluginError> {
     };
     st.library = Some(name.clone());
     crate::write_setup(&st)?;
+    keep_in_design(&name, &lib)?;
     store(LAST_KEY, &name)?;
     // The databases loaded before, less any whose file has gone, for the dialog's hint.
     let mut known: Vec<String> = stored(KNOWN_KEY).unwrap_or_default();
@@ -733,7 +783,7 @@ pub fn sync_panel_quietly() {
         let _ = ui::show_panel(PANEL, false);
         return;
     };
-    if let Ok(lib) = read_named(&name) {
+    if let Ok(lib) = for_runs_named(&name) {
         let _ = remember_for_forms(&lib, &st);
         let sel = picked(&lib);
         let _ = refresh(&lib, &st, sel.as_deref());
@@ -1171,6 +1221,16 @@ pub fn action(entry: &str, p: &Value) -> Result<Value, PluginError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_design_keeps_a_copy_of_its_database() {
+        let lib = library::starter();
+        let meta = json!({ DESIGN_KEY: copy_value("shop", &lib) });
+        assert_eq!(copy_in(&meta, "shop").map(|l| l.to_text()), Some(lib.to_text()));
+        // A copy of another database, or none, isn't the design's database.
+        assert!(copy_in(&meta, "other").is_none());
+        assert!(copy_in(&json!({}), "shop").is_none());
+    }
 
     fn editing(name: &str, diameter: f64) -> Editing {
         let tool = LibTool { id: "t1".into(), name: name.into(), geometry: Geometry { diameter, ..Geometry::default() }, ..LibTool::default() };

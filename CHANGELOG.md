@@ -6,6 +6,12 @@ from this repository and released together.
 
 ## Unreleased
 
+- Added: **the design keeps a copy of its Tool Database** (design data `org.carvepath.tools`),
+  written when one is loaded or edited. Toolpaths and the Tool Database panel's refresh use the
+  copy, and only the Tool Database commands read the file. A plugin that makes toolpaths through
+  Carvepath (Easy MDF Door) can now cut with real tools ("T5") and set the Job Setup: a run another
+  plugin starts can't read folders. A change made to the database file outside Carvepath shows once
+  the database is opened again with Setup › Tool Database.
 - Fixed: another plugin making toolpaths through Carvepath (Easy MDF Door, Easy Euro Hinge) failed
   with "permission denied: files.read:library" once the design had a Tool Database loaded.
   Carvepath brought the Tool Database panel up to date after the toolpath, reading the database
