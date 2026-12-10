@@ -4,6 +4,14 @@ Carvepath is released as two SolidCraft plugins, each from its own repository: *
 (`CAMCarve/Carvepath`) and **Export G-code** (`CAMCarve/carvepath-exporter`). Both are built
 from this repository and released together.
 
+## Unreleased
+
+- Fixed: another plugin making toolpaths through Carvepath (Easy MDF Door, Easy Euro Hinge) failed
+  with "permission denied: files.read:library" once the design had a Tool Database loaded.
+  Carvepath brought the Tool Database panel up to date after the toolpath, reading the database
+  file, which a run started by another plugin may not do. It now skips that after toolpath forms
+  with Tool › None and after `toolpaths-manage`.
+
 ## 0.3.0: Tool › None, experimental laser cutting, SolidCraft 0.59.0
 
 - Added: **Tool › None** in the toolpath forms that take a Tool Database tool. It uses the form's own

@@ -893,6 +893,16 @@ fn save(t: &Toolpath, p: &Value, form: &Value) -> Result<Value, PluginError> {
     }
 }
 
+/// Whether this run may be another plugin's (`plugin.run` from an add-on), which reaches no folder:
+/// the host refuses any read of the tool library, and a refused read ends the whole run, even
+/// when the plugin carries on without it. So such a run must not touch the library, and the Tool
+/// Database panel isn't brought up to date after it. A plugin can't tell it is nested, so this
+/// goes by what add-ons send: `toolpaths-manage` (a script entry, with no button), and toolpath
+/// forms with Tool › None (`tooldb::NO_TOOL`; carvepath-addon sends it on every request).
+fn may_be_nested(entry: &str, p: &Value) -> bool {
+    entry == "toolpaths-manage" || (form::toolpath(entry).is_some() && text(p, "tool") == Some(tooldb::NO_TOOL))
+}
+
 impl exports::craft::plugin::entry::Guest for Plugin {
     fn execute(entry: String, params: String) -> Result<String, PluginError> {
         begin_run();
@@ -904,11 +914,12 @@ impl exports::craft::plugin::entry::Guest for Plugin {
         if !p.is_object() {
             return Err(bad("params", "must be a JSON object"));
         }
+        let sync_tools = !may_be_nested(&entry, &p);
         if let Some(t) = form::toolpath(&entry) {
             let out = apply_toolpath_form(t, p)?;
             // Whatever changed the toolpaths or the setup shows in the Toolpaths panel.
             toolpaths_panel::refresh_quietly();
-            if !in_preview() {
+            if sync_tools && !in_preview() {
                 tooldb::sync_panel_quietly();
             }
             return Ok(out.to_string());
@@ -941,7 +952,7 @@ impl exports::craft::plugin::entry::Guest for Plugin {
         // for it: other commands bring it up to date, or hide it. (It starts hidden, declared
         // `initially_visible: false`, but stays open when the user moves to a design without one.)
         let tool_db = matches!(entry.as_str(), "tool-database" | tooldb::LOAD_FORM | tooldb::EDIT_FORM | "tool-new" | "tool-copy" | "tool-delete" | "tool-edit");
-        if !tool_db && !in_preview() {
+        if !tool_db && sync_tools && !in_preview() {
             tooldb::sync_panel_quietly();
         }
         Ok(out.to_string())
