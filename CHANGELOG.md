@@ -12,6 +12,12 @@ from this repository and released together.
 - Changed: **Export G-code needs a valid Job Setup**. A design without one used to export in its own
   coordinates, so a part drawn round the origin ran partly off the machine. Set the material and
   X0 Y0 in Setup › Job Setup first.
+- Fixed: **a dense toolpath failed instead of being made.** Its drawing could need more lines than
+  SolidCraft keeps in one sketch (20,000), as two 35 mm hinge-cup pockets 13 mm deep do, and the
+  whole toolpath was refused. Such a drawing is now simplified to fit: points the line can do
+  without are left out, keeping it within a few thousandths of a millimetre of the path in
+  practice (the reply's `simplified_mm` says how far). A toolpath too long to draw even so is drawn
+  from its start only, and the reply says so. The G-code is unchanged: it is always the whole path.
 - Release both plugins together: the exporter carries its own copy of the engine.
 
 ### Experimental: laser cutting (xTool D1 Pro)

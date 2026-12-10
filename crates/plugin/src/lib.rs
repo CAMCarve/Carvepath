@@ -217,30 +217,13 @@ fn draw_preview(name: &str, ops: &[Operation], plane: &Plane) -> Result<Value, P
     run("sketch.create", json!({ "plane": "XY", "name": sketch_name }))?;
     run("sketch.options", json!({ "sketch_3d": true }))?;
     let mut lines = 0usize;
-    // Direction ticks: one every 20 mm of cut, fewer on long jobs (at most 600 in all), sized to
-    // the tool so they read at the scale of the cut.
-    let total: f64 = ops.iter().map(|o| o.cut_length()).sum();
-    let spacing = (total / 600.0).max(20.0);
-    let mut budget = 600usize;
-    let passes: Vec<Vec<[f64; 3]>> = ops
-        .iter()
-        .flat_map(|op| {
-            let size = (op.tool.diameter * 0.5).clamp(1.5, 5.0);
-            op.passes.iter().map(move |pass| (pass, size))
-        })
-        .map(|(pass, size)| carvepath_engine::ops::with_direction_ticks(pass, spacing, size, &mut budget))
-        .collect();
-    // The whole toolpath as the tool goes: passes joined by the moves between them, up to the
-    // clearance height (Z1) and across, so the order and the travel show.
+    // The whole toolpath as the tool goes, with direction ticks: passes joined by the moves between
+    // them, up to the clearance height (Z1) and across, so the order and the travel show. A sketch
+    // holds at most 20,000 3D curves, one per segment, so a dense toolpath's drawing is simplified
+    // to fit (see `ops::drawing`).
     let safe_z = read_setup()?.machine.unwrap_or_default().safe_z;
-    // Distinct consecutive points only (a 3D line needs length).
-    let mut pts: Vec<[f64; 3]> = Vec::new();
-    for q in carvepath_engine::ops::joined_by_travel(&passes, safe_z) {
-        let w = plane.to_world(q);
-        if pts.last().is_none_or(|l| (0..3).any(|i| (l[i] - w[i]).abs() > 1e-6)) {
-            pts.push(w);
-        }
-    }
+    let drawing = carvepath_engine::ops::drawing(ops, safe_z, carvepath_engine::ops::DRAWING_MAX_POINTS);
+    let pts: Vec<[f64; 3]> = drawing.points.iter().map(|q| plane.to_world(*q)).collect();
     // sketch.line3d takes at most 500 points: draw it in chunks that share their joining point.
     if pts.len() >= 2 {
         for chunk in chunks_sharing_ends(&pts, 500) {
@@ -249,7 +232,16 @@ fn draw_preview(name: &str, ops: &[Operation], plane: &Plane) -> Result<Value, P
         }
     }
     run("sketch.finish", json!({}))?;
-    Ok(json!({ "sketch": sketch_name, "lines": lines }))
+    let mut reply = json!({ "sketch": sketch_name, "lines": lines });
+    if !drawing.complete {
+        reply["note"] = json!("the toolpath is too long to draw whole: the drawing shows its start only (the G-code has all of it)");
+    } else if drawing.tolerance > 0.0 {
+        reply["simplified_mm"] = json!(drawing.tolerance);
+    }
+    if !drawing.ticks && drawing.points.len() >= 2 {
+        reply["ticks"] = json!(false);
+    }
+    Ok(reply)
 }
 
 /// `pts` in runs of at most `max` points (at least 2), each starting where the last ended.

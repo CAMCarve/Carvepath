@@ -869,3 +869,96 @@ fn passes_are_joined_by_the_moves_between_them() {
     );
 }
 
+
+// ---------------------------------------------------------------- drawing ----
+
+/// A circle as a polygon sampled every 0.15 mm, as sketch regions are.
+fn circle_region(c: [f64; 2], r: f64) -> Region {
+    let n = ((2.0 * std::f64::consts::PI * r) / 0.15).ceil() as usize;
+    let outer = (0..n)
+        .map(|i| {
+            let a = i as f64 / n as f64 * 2.0 * std::f64::consts::PI;
+            [c[0] + r * a.cos(), c[1] + r * a.sin()]
+        })
+        .collect();
+    Region { outer, holes: vec![] }
+}
+
+/// Two Euro hinge cups (Ø35, 13 deep) pocketed with a 1/4 in end mill: drawn whole, this is
+/// more 3D curves than SolidCraft keeps in one sketch.
+fn two_cups() -> Operation {
+    let tool = Tool { kind: ToolKind::EndMill, diameter: 6.35, pass_depth: 1.5, stepover: 0.4, ..Tool::default() };
+    let p = PocketParams { tool, depth: 13.0, ..PocketParams::default() };
+    pocket(&[circle_region([39.85, 88.9], 17.5), circle_region([39.85, 643.1], 17.5)], &p).unwrap()
+}
+
+#[test]
+fn a_dense_drawing_is_simplified_to_fit_a_sketch() {
+    let op = two_cups();
+    let moves: usize = op.passes.iter().map(|p| p.moves.len()).sum();
+    assert!(moves > DRAWING_MAX_POINTS, "the case must be over the budget unsimplified: {moves}");
+    let d = drawing(std::slice::from_ref(&op), 5.0, DRAWING_MAX_POINTS);
+    assert!(d.complete && d.ticks, "{d:?}");
+    assert!(d.points.len() <= DRAWING_MAX_POINTS, "{} points", d.points.len());
+    assert!(d.tolerance > 0.0 && d.tolerance <= 0.05, "a fine tolerance is enough: {}", d.tolerance);
+    // Both cups are drawn, all the way down.
+    let near = |c: [f64; 2]| d.points.iter().any(|p| (p[0] - c[0]).hypot(p[1] - c[1]) < 17.5 && (p[2] + 13.0).abs() < 1e-6);
+    assert!(near([39.85, 88.9]) && near([39.85, 643.1]));
+}
+
+#[test]
+fn simplifying_keeps_every_point_within_the_tolerance() {
+    let op = two_cups();
+    let tol = 0.02;
+    for pass in op.passes.iter().take(20) {
+        let pts: Vec<[f64; 3]> = pass.moves.iter().map(|m| m.to).collect();
+        let keep = simplify_indices(&pts, tol);
+        assert_eq!(keep.first(), Some(&0));
+        assert_eq!(keep.last(), Some(&(pts.len() - 1)));
+        assert!(keep.len() < pts.len() / 3 || pts.len() < 10, "arcs sampled at 0.15 mm thin well: {} of {}", keep.len(), pts.len());
+        for w in keep.windows(2) {
+            for p in &pts[w[0]..=w[1]] {
+                assert!(dist_to_segment(*p, pts[w[0]], pts[w[1]]) <= tol + 1e-12);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_small_drawing_is_the_path_point_for_point() {
+    let p = PocketParams { tool: end_mill(6.0), depth: 3.0, ..PocketParams::default() };
+    let op = pocket(&rect_region(), &p).unwrap();
+    let d = drawing(std::slice::from_ref(&op), 5.0, DRAWING_MAX_POINTS);
+    assert_eq!(d.tolerance, 0.0);
+    assert!(d.complete && d.ticks);
+    // Every move of the toolpath is a point of the drawing.
+    for m in op.passes.iter().flat_map(|p| &p.moves) {
+        assert!(d.points.iter().any(|q| (0..3).all(|i| (q[i] - m.to[i]).abs() < 1e-9)), "{:?} missing", m.to);
+    }
+}
+
+#[test]
+fn simplifying_keeps_the_rapid_moves() {
+    // Two straight feeds of 100 points each, joined by a lift, a rapid across and a plunge.
+    let feed = |x0: f64| (0..=100).map(move |i| Move { to: [x0 + i as f64 * 0.1, 0.0, -1.0], rapid: false });
+    let mut moves: Vec<Move> = feed(0.0).collect();
+    moves.push(Move { to: [10.0, 0.0, 5.0], rapid: true });
+    moves.push(Move { to: [20.0, 0.0, 5.0], rapid: true });
+    moves.push(Move { to: [20.0, 0.0, -1.0], rapid: false });
+    moves.extend(feed(20.0));
+    let op = Operation { name: "Test".into(), tool: end_mill(6.0), passes: vec![Pass { moves }], dwell_s: 0.0, warnings: vec![] };
+    let d = drawing(std::slice::from_ref(&op), 5.0, 40);
+    assert!(d.complete && d.tolerance > 0.0, "{d:?}");
+    // The straight runs lost their middles; the rapids' ends are all still there.
+    for q in [[0.0, 0.0, -1.0], [10.0, 0.0, -1.0], [10.0, 0.0, 5.0], [20.0, 0.0, 5.0], [20.0, 0.0, -1.0], [30.0, 0.0, -1.0]] {
+        assert!(d.points.iter().any(|p| (0..3).all(|i| (p[i] - q[i]).abs() < 1e-9)), "{q:?} missing from {:?}", d.points);
+    }
+}
+
+#[test]
+fn a_drawing_that_cannot_fit_is_cut_short_and_says_so() {
+    let op = two_cups();
+    let d = drawing(std::slice::from_ref(&op), 5.0, 50);
+    assert!(!d.complete && !d.ticks);
+    assert_eq!(d.points.len(), 50);
+}

@@ -2159,6 +2159,142 @@ pub fn with_direction_ticks(pass: &Pass, spacing: f64, size: f64, budget: &mut u
     out
 }
 
+// ---------------------------------------------------------------- drawing ----
+
+/// The most points a toolpath's drawing may have. SolidCraft keeps at most 20,000 3D curves in
+/// one sketch, and each segment of a drawn line is a curve of its own; the rest is headroom.
+pub const DRAWING_MAX_POINTS: usize = 19_900;
+
+/// The coarsest tolerance [`drawing`] simplifies to, mm, before it gives up the direction ticks
+/// and then cuts the drawing short.
+const DRAWING_MAX_TOLERANCE: f64 = 2.0;
+
+/// A toolpath's drawing: its passes as the tool goes, joined by the travel moves between them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Drawing {
+    /// The line's points, sketch-plane mm, no two neighbours the same (a 3D line needs length).
+    pub points: Vec<[f64; 3]>,
+    /// How far, mm, the line may stray from the cut path to fit (0: it is the path, point for point).
+    pub tolerance: f64,
+    /// Whether it has the direction ticks.
+    pub ticks: bool,
+    /// False when even simplified it would not fit and was cut short: it shows the start of the
+    /// toolpath only.
+    pub complete: bool,
+}
+
+/// The drawing of `ops`: every pass with its direction ticks — one every 20 mm of cut, fewer on
+/// long jobs (at most 600 in all), sized to the tool — joined by travel moves up to `safe_z`, in
+/// at most `max_points` points. A toolpath too dense for that is simplified: each pass loses the
+/// points its line can do without while staying within a tolerance of the path, the smallest
+/// tolerance that fits (from 5 µm, doubling). Past [`DRAWING_MAX_TOLERANCE`] the ticks go; if it
+/// still does not fit it is cut short (`complete: false`).
+pub fn drawing(ops: &[Operation], safe_z: f64, max_points: usize) -> Drawing {
+    let max_points = max_points.max(2);
+    for ticks in [true, false] {
+        let mut tol = 0.0;
+        while tol <= DRAWING_MAX_TOLERANCE {
+            let points = drawing_points(ops, safe_z, tol, ticks);
+            if points.len() <= max_points {
+                return Drawing { points, tolerance: tol, ticks, complete: true };
+            }
+            tol = if tol == 0.0 { 0.005 } else { tol * 2.0 };
+        }
+    }
+    let mut points = drawing_points(ops, safe_z, DRAWING_MAX_TOLERANCE, false);
+    points.truncate(max_points);
+    Drawing { points, tolerance: DRAWING_MAX_TOLERANCE, ticks: false, complete: false }
+}
+
+/// The drawing's points with each pass simplified to `tol` (0: as it is), with or without ticks.
+fn drawing_points(ops: &[Operation], safe_z: f64, tol: f64, ticks: bool) -> Vec<[f64; 3]> {
+    let total: f64 = ops.iter().map(|o| o.cut_length()).sum();
+    let spacing = (total / 600.0).max(20.0);
+    let mut budget = if ticks { 600usize } else { 0 };
+    let passes: Vec<Vec<[f64; 3]>> = ops
+        .iter()
+        .flat_map(|op| {
+            let size = (op.tool.diameter * 0.5).clamp(1.5, 5.0);
+            op.passes.iter().map(move |pass| (pass, size))
+        })
+        .map(|(pass, size)| {
+            let pass = if tol > 0.0 { simplified(pass, tol) } else { pass.clone() };
+            with_direction_ticks(&pass, spacing, size, &mut budget)
+        })
+        .collect();
+    let mut pts: Vec<[f64; 3]> = Vec::new();
+    for q in joined_by_travel(&passes, safe_z) {
+        if pts.last().is_none_or(|l| (0..3).any(|i| (l[i] - q[i]).abs() > 1e-6)) {
+            pts.push(q);
+        }
+    }
+    pts
+}
+
+/// The pass with the moves its line can do without left out: every point of it stays within
+/// `tol` mm of the line through the moves kept. Rapid moves, and the move each starts from, are
+/// always kept, so feed and rapid stay told apart.
+fn simplified(pass: &Pass, tol: f64) -> Pass {
+    let m = &pass.moves;
+    let n = m.len();
+    if n <= 2 {
+        return pass.clone();
+    }
+    // The ends of every rapid move split the pass into runs of feed moves, simplified one by one.
+    let mut fixed: Vec<usize> = (0..n).filter(|&i| i == 0 || i == n - 1 || m[i].rapid || m.get(i + 1).is_some_and(|x| x.rapid)).collect();
+    fixed.dedup();
+    let pts: Vec<[f64; 3]> = m.iter().map(|x| x.to).collect();
+    let mut keep = vec![false; n];
+    for w in fixed.windows(2) {
+        for i in simplify_indices(&pts[w[0]..=w[1]], tol) {
+            keep[w[0] + i] = true;
+        }
+    }
+    Pass { moves: (0..n).filter(|&i| keep[i]).map(|i| m[i]).collect() }
+}
+
+/// The indices of `pts` a line needs to stay within `tol` of every point (Douglas–Peucker, in
+/// 3D): the first and last always, in order.
+pub fn simplify_indices(pts: &[[f64; 3]], tol: f64) -> Vec<usize> {
+    let n = pts.len();
+    if n <= 2 {
+        return (0..n).collect();
+    }
+    let mut keep = vec![false; n];
+    keep[0] = true;
+    keep[n - 1] = true;
+    // A stack, not recursion: a pass can have hundreds of thousands of points.
+    let mut stack = vec![(0usize, n - 1)];
+    while let Some((a, b)) = stack.pop() {
+        if b <= a + 1 {
+            continue;
+        }
+        let (mut far, mut worst) = (a, -1.0f64);
+        for (i, p) in pts.iter().enumerate().take(b).skip(a + 1) {
+            let d = dist_to_segment(*p, pts[a], pts[b]);
+            if d > worst {
+                (far, worst) = (i, d);
+            }
+        }
+        if worst > tol {
+            keep[far] = true;
+            stack.push((a, far));
+            stack.push((far, b));
+        }
+    }
+    (0..n).filter(|&i| keep[i]).collect()
+}
+
+/// The distance from `p` to the segment `a`–`b`, in 3D.
+pub fn dist_to_segment(p: [f64; 3], a: [f64; 3], b: [f64; 3]) -> f64 {
+    let ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    let ap = [p[0] - a[0], p[1] - a[1], p[2] - a[2]];
+    let len2 = ab[0] * ab[0] + ab[1] * ab[1] + ab[2] * ab[2];
+    let t = if len2 > 0.0 { ((ap[0] * ab[0] + ap[1] * ab[1] + ap[2] * ab[2]) / len2).clamp(0.0, 1.0) } else { 0.0 };
+    let d = [ap[0] - ab[0] * t, ap[1] - ab[1] * t, ap[2] - ab[2] * t];
+    (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt()
+}
+
 // ------------------------------------------------------------- arc fitting ----
 
 /// The longest arc starting at `pts[0]`: how many points it covers after the start, its centre
