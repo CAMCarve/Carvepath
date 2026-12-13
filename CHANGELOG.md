@@ -4,6 +4,19 @@ Carvepath is released as two SolidCraft plugins, each from its own repository: *
 (`CAMCarve/Carvepath`) and **Export G-code** (`CAMCarve/carvepath-exporter`). Both are built
 from this repository and released together.
 
+## 0.5.0: Tool dropdowns by name, buttons without an empty dialog
+
+Carvepath now needs **SolidCraft 0.62.0** or newer (it needed 0.59.0); older releases refuse to
+install it. Export G-code is unchanged apart from its version and still runs on 0.59.0.
+
+- Changed: a toolpath form's **Tool** dropdown lists each tool by number and name ("T2 - 1/4 in
+  end mill") instead of bare tool numbers. Any tool number is offered, not only T1 to T99. The
+  dropdown still lists only the tools this toolpath can use, and **None** still uses the form's
+  own settings. Scripts and other plugins send the tool as before ("T5", or "none").
+- Changed: the ribbon's **Toolpaths** button and its menu item show the Toolpaths panel straight
+  away, without a dialog that only says "This entry has no settings". Every Carvepath command
+  without settings is marked the same way, so any later button for one runs at once too.
+
 ## 0.4.1: source formatting
 
 - Changed: the source is formatted with rustfmt in SolidCraft's settings, and CI checks it. The

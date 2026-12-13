@@ -34,10 +34,9 @@ Install both:
 
 SolidCraft then offers each plugin's new versions on its card in Preferences › Plugins.
 
-Carvepath needs SolidCraft 0.59.0 or newer, the first release that takes plugin manifests up to
-128 KiB (64 KiB before). It also relies on three plugin fixes first released in 0.55.0 (folder
-fields in plugins with panels, panels that start hidden, and dialogs without a Preview box).
-Older releases refuse to install it.
+Carvepath needs SolidCraft 0.62.0 or newer: its Tool dropdowns list the tools by name (0.61.0),
+and its buttons without settings run without an empty dialog (0.62.0). Older releases refuse to
+install it. The Export G-code plugin still runs on 0.59.0 and newer.
 
 To install a .zip you built or downloaded instead, use **Install plugin…** in the same place,
 or the `plugin.install` command (with `"dry_run": true` first, then again with the `approval`
@@ -164,8 +163,9 @@ Every toolpath form is laid out the same way:
    Prism), circles (Drilling, Thread Milling), lines (Fluting), or both (Quick Engrave); a body for
    3D toolpaths. Only what is picked is cut, each shape with its own holes, whatever else is in the
    sketch.
-3. **Tool**: a dropdown of tool numbers, only the Tool Database's tools this toolpath can use,
-   starting with the tool picked in the Tool Database panel. Its hint names the tool.
+3. **Tool**: a dropdown of the Tool Database's tools this toolpath can use, by number and name
+   ("T2 - 1/4 in end mill"), starting with the tool picked in the Tool Database panel. Only tools
+   with a tool number are listed; **None** uses the settings below as they are.
 4. The toolpath's own settings.
 5. **Customizable Tool Settings**: the tool's sizes, speeds and feeds, filled from the library;
    change one to override it for this toolpath. Click the heading to fold it away.

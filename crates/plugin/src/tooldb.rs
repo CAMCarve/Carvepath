@@ -231,10 +231,22 @@ fn find_remembered<'a>(tools: &'a [(String, String, Tool)], key: &str) -> Option
     })
 }
 
-/// Tool dropdowns offer T1 to this. SolidCraft only shows choices the manifest declares (a hook
-/// can narrow them, never add), so it must match `$defs/tool`'s `oneOf` exactly: a hook naming an
-/// undeclared choice is refused whole, and the form loses its tool's defaults. A test checks it.
-const TOOL_CHOICES: u32 = 99;
+/// The most choices SolidCraft takes from a hook for one field (`"x-solidcraft-choices": "hook"`,
+/// SolidCraft 0.61.0+): a longer list is ignored whole, and the form loses its tool's defaults.
+const MAX_CHOICES: usize = 256;
+
+/// The longest title SolidCraft shows for a choice; a longer one is ignored with its whole list.
+const MAX_TITLE: usize = 256;
+
+/// A Tool dropdown choice: the tool number sent, titled with the tool's name.
+fn tool_choice(number: u32, name: &str) -> Value {
+    let flat: String = name.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+    let mut title = format!("T{number} - {}", flat.trim());
+    if title.chars().count() > MAX_TITLE {
+        title = title.chars().take(MAX_TITLE - 1).collect::<String>() + "…";
+    }
+    json!({ "const": format!("T{number}"), "title": title })
+}
 
 /// The Tool choice that names no Tool Database tool: the form's own sizes, speeds and feeds are
 /// used as they are. Offered last and never the default; another plugin running a toolpath form
@@ -268,29 +280,28 @@ pub fn form_defaults(entry: &str, values: &Value, units: setup::JobUnits, out: &
         }
         listing.push_str(&item);
     }
-    // A Tool dropdown of tool numbers: only the numbered tools this toolpath can use.
+    // A Tool dropdown of the numbered tools this toolpath can use, each titled with its name.
     let mut chosen: Option<String> = None;
     if let Some(kinds) = crate::form::tools_for(entry) {
-        let mut numbers: Vec<u32> = tools
-            .iter()
-            .filter(|(_, _, t)| kinds.contains(&t.kind))
-            .filter_map(|(_, _, t)| t.number)
-            .filter(|n| (1..=TOOL_CHOICES).contains(n))
-            .collect();
-        numbers.sort_unstable();
-        numbers.dedup();
-        let mut choices: Vec<String> = numbers.iter().map(|n| format!("T{n}")).collect();
-        if choices.is_empty() {
-            out["tool"]["choices"] = json!([NO_TOOL]);
+        let mut numbered: Vec<(u32, &str)> =
+            tools.iter().filter(|(_, _, t)| kinds.contains(&t.kind)).filter_map(|(_, name, t)| Some((t.number?, name.as_str()))).collect();
+        numbered.sort_by_key(|(n, _)| *n);
+        numbered.dedup_by_key(|(n, _)| *n);
+        numbered.truncate(MAX_CHOICES - 1);
+        let none = json!({ "const": NO_TOOL, "title": "None: use the settings below" });
+        if numbered.is_empty() {
+            out["tool"]["choices"] = json!([none]);
             out["tool"]["hint"] = json!(format!(
                 "No tool on {machine} in the Tool Database can cut this: add one there and give it a tool number, or set the tool below"
             ));
             return;
         }
+        let offered: Vec<String> = numbered.iter().map(|(n, _)| format!("T{n}")).collect();
         // The tool picked in the Tool Database panel, when this toolpath can use it.
         let picked = selected().and_then(|id| tools.iter().find(|(tid, _, _)| *tid == id)).and_then(|(_, _, t)| t.number).map(|n| format!("T{n}"));
-        let default = picked.filter(|t| choices.contains(t)).unwrap_or_else(|| choices[0].clone());
-        choices.push(NO_TOOL.into());
+        let default = picked.filter(|t| offered.contains(t)).unwrap_or_else(|| offered[0].clone());
+        let mut choices: Vec<Value> = numbered.iter().map(|(n, name)| tool_choice(*n, name)).collect();
+        choices.push(none);
         out["tool"]["default"] = json!(default);
         out["tool"]["choices"] = json!(choices);
         chosen = Some(default);
@@ -1330,18 +1341,27 @@ mod tests {
     }
 
     #[test]
-    fn tool_choices_match_the_manifest() {
+    fn the_tool_field_takes_its_choices_from_the_hook() {
+        // SolidCraft refuses the annotation beside `oneOf` or `enum` at install.
         let manifest: Value = serde_json::from_str(include_str!("../../../packaging/plugin/plugin.json")).unwrap_or(Value::Null);
-        let declared: Vec<String> = manifest["$defs"]["tool"]["oneOf"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default()
-            .iter()
-            .filter_map(|o| o["const"].as_str().map(String::from))
-            .collect();
-        let mut offered: Vec<String> = (1..=TOOL_CHOICES).map(|n| format!("T{n}")).collect();
-        offered.push(NO_TOOL.into());
-        assert_eq!(declared, offered, "the manifest's Tool choices are T1 to TOOL_CHOICES, in order, then NO_TOOL");
+        let tool = &manifest["$defs"]["tool"];
+        assert_eq!(tool["type"], json!("string"));
+        assert_eq!(tool["x-solidcraft-choices"], json!("hook"));
+        assert!(tool.get("oneOf").is_none() && tool.get("enum").is_none(), "the hook lists the choices");
+        assert_eq!(manifest["min_host_version"], json!("0.62.0"), "titled hook choices need 0.61.0, no-dialog buttons 0.62.0");
+    }
+
+    #[test]
+    fn a_tool_choice_sends_its_number_and_shows_its_name() {
+        assert_eq!(tool_choice(2, "1/4 in end mill"), json!({ "const": "T2", "title": "T2 - 1/4 in end mill" }));
+        // A title is one printable line of at most 256 characters, or SolidCraft drops the list.
+        let odd = tool_choice(150, "  two\nlines\t ");
+        assert_eq!(odd["title"], json!("T150 - two lines"));
+        let long = tool_choice(7, &"é".repeat(400));
+        let title = long["title"].as_str().unwrap_or_default();
+        assert_eq!(title.chars().count(), MAX_TITLE);
+        assert!(title.starts_with("T7 - é") && title.ends_with('…'));
+        assert_eq!(long["const"], json!("T7"));
     }
 
     #[test]

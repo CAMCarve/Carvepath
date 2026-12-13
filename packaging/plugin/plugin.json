@@ -1,7 +1,7 @@
 {
   "id": "carvepath",
   "name": "Carvepath",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "updates": {
     "github": "CAMCarve/Carvepath"
   },
@@ -2127,7 +2127,8 @@
           "properties": {},
           "x-solidcraft-icon": "icons/toolpaths.svg",
           "description": "Open the Toolpaths panel for this design.",
-          "additionalProperties": true
+          "additionalProperties": true,
+          "x-solidcraft-dialog": false
         },
         "slots": [
           {
@@ -2152,7 +2153,8 @@
           "type": "object",
           "properties": {},
           "description": "Edit the toolpath picked (or double-clicked) in the Toolpaths list: reopen its form filled in",
-          "additionalProperties": true
+          "additionalProperties": true,
+          "x-solidcraft-dialog": false
         },
         "model_group": false
       },
@@ -2167,7 +2169,8 @@
           "type": "object",
           "properties": {},
           "description": "Move the toolpath picked in the Toolpaths list one place earlier",
-          "additionalProperties": true
+          "additionalProperties": true,
+          "x-solidcraft-dialog": false
         },
         "model_group": false
       },
@@ -2182,7 +2185,8 @@
           "type": "object",
           "properties": {},
           "description": "Move the toolpath picked in the Toolpaths list one place later",
-          "additionalProperties": true
+          "additionalProperties": true,
+          "x-solidcraft-dialog": false
         },
         "model_group": false
       },
@@ -2197,7 +2201,8 @@
           "type": "object",
           "properties": {},
           "description": "Delete the toolpath picked in the Toolpaths list, and its drawing",
-          "additionalProperties": true
+          "additionalProperties": true,
+          "x-solidcraft-dialog": false
         },
         "model_group": false
       },
@@ -2212,7 +2217,8 @@
           "type": "object",
           "properties": {},
           "description": "Make the picked toolpath again from its settings and the design as it is now, and redraw it with the moves between its passes",
-          "additionalProperties": true
+          "additionalProperties": true,
+          "x-solidcraft-dialog": false
         },
         "model_group": false
       },
@@ -2227,7 +2233,8 @@
           "type": "object",
           "properties": {},
           "description": "Make again every toolpath the Toolpaths panel marks Changed, from its settings and the design as it is now",
-          "additionalProperties": true
+          "additionalProperties": true,
+          "x-solidcraft-dialog": false
         },
         "model_group": false
       },
@@ -2350,7 +2357,8 @@
           "description": "Show the Tool Database panel with this design's tool database",
           "x-solidcraft-icon": "icons/tool-database.svg",
           "x-solidcraft-field-order": "declared",
-          "additionalProperties": true
+          "additionalProperties": true,
+          "x-solidcraft-dialog": false
         },
         "slots": [],
         "dialog_hook": false
@@ -2367,7 +2375,8 @@
           "properties": {},
           "description": "Add a tool to the Tool Database, in the group of the tool being edited",
           "x-solidcraft-icon": "icons/tool-new.svg",
-          "additionalProperties": true
+          "additionalProperties": true,
+          "x-solidcraft-dialog": false
         },
         "model_group": false
       },
@@ -2383,7 +2392,8 @@
           "properties": {},
           "description": "Copy the tool being edited in the Tool Database",
           "x-solidcraft-icon": "icons/tool-copy.svg",
-          "additionalProperties": true
+          "additionalProperties": true,
+          "x-solidcraft-dialog": false
         },
         "model_group": false
       },
@@ -2399,7 +2409,8 @@
           "properties": {},
           "description": "Move the tool being edited to Deleted tools; deleting it there removes it for good",
           "x-solidcraft-icon": "icons/tool-delete.svg",
-          "additionalProperties": true
+          "additionalProperties": true,
+          "x-solidcraft-dialog": false
         },
         "model_group": false
       },
@@ -2415,7 +2426,8 @@
           "properties": {},
           "description": "Edit the tool picked (or double-clicked) in the Tool Database list, in a dialog",
           "x-solidcraft-icon": "icons/tool-edit.svg",
-          "additionalProperties": true
+          "additionalProperties": true,
+          "x-solidcraft-dialog": false
         },
         "model_group": false
       },
@@ -2774,7 +2786,7 @@
       "workspaces": []
     }
   },
-  "min_host_version": "0.59.0",
+  "min_host_version": "0.62.0",
   "$defs": {
     "units": {
       "type": "string",
@@ -2837,309 +2849,7 @@
       "type": "string",
       "title": "Tool",
       "description": "From the Tool Database, by its number on this machine; its sizes, speeds and feeds fill the settings below",
-      "oneOf": [
-        {
-          "const": "T1"
-        },
-        {
-          "const": "T2"
-        },
-        {
-          "const": "T3"
-        },
-        {
-          "const": "T4"
-        },
-        {
-          "const": "T5"
-        },
-        {
-          "const": "T6"
-        },
-        {
-          "const": "T7"
-        },
-        {
-          "const": "T8"
-        },
-        {
-          "const": "T9"
-        },
-        {
-          "const": "T10"
-        },
-        {
-          "const": "T11"
-        },
-        {
-          "const": "T12"
-        },
-        {
-          "const": "T13"
-        },
-        {
-          "const": "T14"
-        },
-        {
-          "const": "T15"
-        },
-        {
-          "const": "T16"
-        },
-        {
-          "const": "T17"
-        },
-        {
-          "const": "T18"
-        },
-        {
-          "const": "T19"
-        },
-        {
-          "const": "T20"
-        },
-        {
-          "const": "T21"
-        },
-        {
-          "const": "T22"
-        },
-        {
-          "const": "T23"
-        },
-        {
-          "const": "T24"
-        },
-        {
-          "const": "T25"
-        },
-        {
-          "const": "T26"
-        },
-        {
-          "const": "T27"
-        },
-        {
-          "const": "T28"
-        },
-        {
-          "const": "T29"
-        },
-        {
-          "const": "T30"
-        },
-        {
-          "const": "T31"
-        },
-        {
-          "const": "T32"
-        },
-        {
-          "const": "T33"
-        },
-        {
-          "const": "T34"
-        },
-        {
-          "const": "T35"
-        },
-        {
-          "const": "T36"
-        },
-        {
-          "const": "T37"
-        },
-        {
-          "const": "T38"
-        },
-        {
-          "const": "T39"
-        },
-        {
-          "const": "T40"
-        },
-        {
-          "const": "T41"
-        },
-        {
-          "const": "T42"
-        },
-        {
-          "const": "T43"
-        },
-        {
-          "const": "T44"
-        },
-        {
-          "const": "T45"
-        },
-        {
-          "const": "T46"
-        },
-        {
-          "const": "T47"
-        },
-        {
-          "const": "T48"
-        },
-        {
-          "const": "T49"
-        },
-        {
-          "const": "T50"
-        },
-        {
-          "const": "T51"
-        },
-        {
-          "const": "T52"
-        },
-        {
-          "const": "T53"
-        },
-        {
-          "const": "T54"
-        },
-        {
-          "const": "T55"
-        },
-        {
-          "const": "T56"
-        },
-        {
-          "const": "T57"
-        },
-        {
-          "const": "T58"
-        },
-        {
-          "const": "T59"
-        },
-        {
-          "const": "T60"
-        },
-        {
-          "const": "T61"
-        },
-        {
-          "const": "T62"
-        },
-        {
-          "const": "T63"
-        },
-        {
-          "const": "T64"
-        },
-        {
-          "const": "T65"
-        },
-        {
-          "const": "T66"
-        },
-        {
-          "const": "T67"
-        },
-        {
-          "const": "T68"
-        },
-        {
-          "const": "T69"
-        },
-        {
-          "const": "T70"
-        },
-        {
-          "const": "T71"
-        },
-        {
-          "const": "T72"
-        },
-        {
-          "const": "T73"
-        },
-        {
-          "const": "T74"
-        },
-        {
-          "const": "T75"
-        },
-        {
-          "const": "T76"
-        },
-        {
-          "const": "T77"
-        },
-        {
-          "const": "T78"
-        },
-        {
-          "const": "T79"
-        },
-        {
-          "const": "T80"
-        },
-        {
-          "const": "T81"
-        },
-        {
-          "const": "T82"
-        },
-        {
-          "const": "T83"
-        },
-        {
-          "const": "T84"
-        },
-        {
-          "const": "T85"
-        },
-        {
-          "const": "T86"
-        },
-        {
-          "const": "T87"
-        },
-        {
-          "const": "T88"
-        },
-        {
-          "const": "T89"
-        },
-        {
-          "const": "T90"
-        },
-        {
-          "const": "T91"
-        },
-        {
-          "const": "T92"
-        },
-        {
-          "const": "T93"
-        },
-        {
-          "const": "T94"
-        },
-        {
-          "const": "T95"
-        },
-        {
-          "const": "T96"
-        },
-        {
-          "const": "T97"
-        },
-        {
-          "const": "T98"
-        },
-        {
-          "const": "T99"
-        },
-        {
-          "const": "none",
-          "title": "None: use the settings below"
-        }
-      ],
+      "x-solidcraft-choices": "hook",
       "x-solidcraft-section": "Tool"
     },
     "stepover": {
