@@ -1,5 +1,10 @@
 # Carvepath
 
+> **Deprecated.** Carvepath is no longer developed: no new features or fixes are planned, and
+> no new releases will follow 0.5.0. Existing installs and the toolpaths saved in your designs
+> keep working as they are, on the SolidCraft releases 0.5.0 supports. The code stays here under
+> its licence for anyone who wants to read it or build on it.
+
 Cut your [SolidCraft](https://github.com/tangency-labs/solidcraft) designs on a CNC router: set up
 the job and tools, add toolpaths, and export G-code. Carvepath is a pair of SolidCraft plugins; the
 toolpaths are kept in the design and written out as G-code files, each named after its toolpaths.

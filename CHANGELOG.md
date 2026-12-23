@@ -4,6 +4,11 @@ Carvepath is released as two SolidCraft plugins, each from its own repository: *
 (`CAMCarve/Carvepath`) and **Export G-code** (`CAMCarve/carvepath-exporter`). Both are built
 from this repository and released together.
 
+## Unreleased
+
+- Deprecated: Carvepath is no longer developed. No new features, fixes or releases are planned
+  after 0.5.0; existing installs and saved toolpaths keep working as they are (#2).
+
 ## 0.5.0: Tool dropdowns by name, buttons without an empty dialog
 
 Carvepath now needs **SolidCraft 0.62.0** or newer (it needed 0.59.0); older releases refuse to
