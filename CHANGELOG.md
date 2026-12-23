@@ -8,6 +8,8 @@ from this repository and released together.
 
 - Deprecated: Carvepath is no longer developed. No new features, fixes or releases are planned
   after 0.5.0; existing installs and saved toolpaths keep working as they are (#2).
+- Changed: the deprecation notice forwards users to Routing, the specialty tab built into
+  SolidCraft that replaces Carvepath, and to its README for installation.
 
 ## 0.5.0: Tool dropdowns by name, buttons without an empty dialog
 
